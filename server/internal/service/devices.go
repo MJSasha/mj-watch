@@ -65,14 +65,16 @@ func (s *Server) deviceProfile(w http.ResponseWriter, r *http.Request, i identit
 		// Identify an installation, never merge distinct devices sharing a model or alias.
 		_, err = tx.Exec("DELETE FROM devices WHERE user_id=? AND id<>? AND id IN (SELECT device_id FROM device_installations WHERE user_id=? AND installation=?)", i.User, i.Device, i.User, v.Installation)
 		if err == nil {
-			_, err = tx.Exec("INSERT INTO device_installations VALUES(?,?,?) ON CONFLICT(user_id,installation) DO UPDATE SET device_id=excluded.device_id", i.User, v.Installation, i.Device)
+			_, err = tx.Exec(`INSERT INTO device_installations VALUES(?,?,?) ON CONFLICT(user_id,installation)
+				DO UPDATE SET device_id=excluded.device_id WHERE device_id<>excluded.device_id`, i.User, v.Installation, i.Device)
 		}
 		if err != nil {
 			fail(w, 503, "database_unavailable")
 			return
 		}
 	}
-	_, err = tx.Exec("INSERT INTO device_profiles(device_id,type) VALUES(?,?) ON CONFLICT(device_id) DO UPDATE SET type=excluded.type", i.Device, v.Type)
+	_, err = tx.Exec(`INSERT INTO device_profiles(device_id,type) VALUES(?,?) ON CONFLICT(device_id)
+		DO UPDATE SET type=excluded.type WHERE type<>excluded.type`, i.Device, v.Type)
 	if err == nil && reportedVersion {
 		_, err = tx.Exec(`INSERT INTO device_app_versions(device_id,name,code) VALUES(?,?,?)
 			ON CONFLICT(device_id) DO UPDATE SET name=excluded.name,code=excluded.code

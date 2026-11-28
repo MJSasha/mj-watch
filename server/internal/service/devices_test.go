@@ -111,6 +111,37 @@ func TestDeviceAppVersionVisibleToAdminAndPreservedForLegacyProfile(t *testing.T
 	}
 }
 
+func TestIdenticalDeviceProfileDoesNotRewriteRows(t *testing.T) {
+	s, owner := fixture(t)
+	profile := map[string]any{"type": "phone", "installationId": "installation-11111111", "appVersionName": "0.12.57", "appVersionCode": 1319}
+	update := func() {
+		t.Helper()
+		if code, body := call(t, s, owner, "PUT", "devices/self/profile", profile); code != 200 {
+			t.Fatal(code, body)
+		}
+	}
+	update()
+	if _, err := s.DB.Exec("CREATE TABLE profile_writes(table_name TEXT)"); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"device_profiles", "device_installations", "device_app_versions"} {
+		if _, err := s.DB.Exec(fmt.Sprintf("CREATE TRIGGER count_%s AFTER UPDATE ON %s BEGIN INSERT INTO profile_writes VALUES('%s'); END", table, table, table)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update()
+	var writes int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM profile_writes").Scan(&writes); err != nil || writes != 0 {
+		t.Fatalf("unchanged profile wrote %d rows: %v", writes, err)
+	}
+	profile["type"] = "tablet"
+	update()
+	var got string
+	if err := s.DB.QueryRow("SELECT table_name FROM profile_writes").Scan(&got); err != nil || got != "device_profiles" {
+		t.Fatalf("expected a device type update, got %q: %v", got, err)
+	}
+}
+
 func TestConcurrentDeviceRefreshIsAtomic(t *testing.T) {
 	s, _ := fixture(t)
 	tokens := []string{}
