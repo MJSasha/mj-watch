@@ -27,3 +27,26 @@ fun isLastAdmin(user:ManagedUser,users:List<ManagedUser>)=user.role=="admin"&&!u
 fun validManagedUserName(name:String)=name.trim().isNotEmpty()&&name.trim().toByteArray(Charsets.UTF_8).size<=100
 
 fun validDeviceName(value:String):Boolean {val name=value.trim();return name.codePointCount(0,name.length) in 1..32&&name.codePoints().noneMatch {Character.isISOControl(it)}}
+
+class DeviceProfileReporter {
+    private data class Report(
+        val scope: String,
+        val url: String,
+        val deviceId: String,
+        val serverEpoch: String,
+        val serverVersion: String,
+        val profile: String,
+    )
+
+    private var acknowledged: Report? = null
+
+    // Called from the serialized sync loop.
+    suspend fun report(config: Config, me: JSONObject, profile: JSONObject, send: suspend () -> Unit) {
+        val report = Report(config.scope, config.managedUrl, me.optString("deviceId", ""),
+            me.optString("serverEpoch", ""), me.optString("serverVersion", ""), profile.toString())
+        if (report == acknowledged) return
+        acknowledged = null
+        send()
+        if (report.deviceId.isNotBlank() && report.serverEpoch.isNotBlank()) acknowledged = report
+    }
+}

@@ -25,6 +25,7 @@ class ManagedController(private val context:android.content.Context,private val 
  fun storePreferences(c:Config){val prefs=context.getSharedPreferences("playback-preferences",0);val row=JSONObject().put("metadataProvider",if(c.managed)"none" else c.metadataProvider).put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null));context.getSharedPreferences("profile-playback-preferences",0).edit().putString(if(c.managed)c.scope else "direct",row.toString()).apply()}
  private suspend fun restorePreferences(c:Config){val server=if(c.historyEnabled)db.syncDao().entity(c.scope,"preferences","profile")?.takeUnless{it.deleted}?.json else null;val stored=context.getSharedPreferences("profile-playback-preferences",0).getString(if(c.managed)c.scope else "direct",null);if(!c.managed&&server==null&&stored==null)return;val value=JSONObject(server ?: stored ?: "{}");context.getSharedPreferences("playback-preferences",0).edit().putString("quality",value.optString("quality","Все")).putString("audio-language",value.optString("audioLanguage").takeIf{it.isNotBlank()&&it!="null"}).putString("subtitle-language",value.optString("subtitleLanguage").takeIf{it.isNotBlank()&&it!="null"&&it!="off"}).putBoolean("subtitles-off",value.optString("subtitleLanguage","off")=="off").apply()}
  private val syncMutex=Mutex()
+ private val deviceProfileReporter = DeviceProfileReporter()
  private var syncJob:Job?=null;private var observer:Job?=null
  init {scope.launch {var previous:Config?=null;settings.config.collectLatest {c->if(previous?.scope!=c.scope||previous?.connectionMode!=c.connectionMode){previous?.let{storePreferences(it)};restorePreferences(c)};if(previous?.scope!=c.scope||previous?.managedUrl!=c.managedUrl)qr.cancelPhone();val moved=previous?.scope==c.scope&&previous?.managedUrl!=c.managedUrl
    val old=mutable.value
@@ -165,7 +166,12 @@ class ManagedController(private val context:android.content.Context,private val 
    if(type != "tv" && me.optBoolean("deviceAppVersion")) {
     profile.put("appVersionName", updates.versionName).put("appVersionCode", updates.versionCode)
    }
-   runCatching {api.authorized("devices/self/profile", "PUT", profile)}
+   try {
+    deviceProfileReporter.report(c, me, profile) { api.authorized("devices/self/profile", "PUT", profile) }
+   } catch(e:CancellationException) { throw e }
+   catch(e:ServerMove) { throw e }
+   catch(e:ManagedSessionExpired) { throw e }
+   catch(_:Exception) {} // Profile registration is retried on the next sync.
    SyncEngine(api,db.syncDao()).sync(me)
    if(settings.config.first().let {it.scope!=c.scope||it.managedUrl!=c.managedUrl})return@withLock false
    restorePreferences(c)

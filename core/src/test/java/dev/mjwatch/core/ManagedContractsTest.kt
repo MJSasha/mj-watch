@@ -17,6 +17,42 @@ import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 class ManagedContractsTest {
+ @Test fun profileRegistrationSkipsOnlyAcknowledgedProfilesForTheSameDeviceAndServer()=runBlocking {
+  val reporter=DeviceProfileReporter()
+  val config=Config(managedUrl="https://profile.example",serverId="server",userId="viewer")
+  val me=JSONObject().put("deviceId","device").put("serverEpoch","epoch")
+  val phone=JSONObject().put("type","phone")
+  val tablet=JSONObject().put("type","tablet")
+  var sends=0
+  suspend fun report(c:Config=config, profile:JSONObject=phone) {
+   reporter.report(c,me,profile) { sends++ }
+  }
+
+  report()
+  report()
+  assertEquals(1,sends)
+
+  val error=runCatching {
+   reporter.report(config,me,tablet) { throw IOException("response lost") }
+  }.exceptionOrNull()
+  assertTrue(error is IOException)
+  report()
+  report(profile=tablet)
+  assertEquals(3,sends)
+
+  me.put("serverEpoch","restored")
+  report(profile=tablet)
+  me.put("deviceId","new-device")
+  report(profile=tablet)
+  report(config.copy(managedUrl="https://moved.example"),tablet)
+  assertEquals(6,sends)
+
+  me.remove("deviceId")
+  report()
+  report()
+  assertEquals(8,sends)
+ }
+
  @Test fun onlyExplicitRejectionOfRefreshRequiresSigningInAgain() {
   val rejectedBody="""{"code":"login_required"}"""
   val rejected=HttpFailure(401,responseBody=rejectedBody)
