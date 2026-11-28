@@ -51,6 +51,11 @@ class MobilePlayerDesignTest {
         val folder=File(instrumentation.targetContext.getExternalFilesDir(null),"mobile-player-design/"+
             InstrumentationRegistry.getArguments().getString("evidenceDir","phone")).apply {mkdirs()}
         val device=UiDevice.getInstance(instrumentation)
+        val fullscreenHint = androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)got it"))
+        device.wait(androidx.test.uiautomator.Until.findObject(fullscreenHint), 5_000)?.let {
+            it.click()
+            Assert.assertTrue(device.wait(androidx.test.uiautomator.Until.gone(fullscreenHint), 5_000))
+        }
         fun capture(name:String) {
             ui.waitForIdle()
             if (name == "episode-panel" || name == "video-menu") device.waitForIdle()
@@ -60,10 +65,15 @@ class MobilePlayerDesignTest {
         ui.onNodeWithText("Сезон 1 · Серия 1").assertIsDisplayed()
         val timeline=ui.onNodeWithTag("player-timeline")
         val timelineBounds=timeline.fetchSemanticsNode().boundsInRoot
-        fun text(label:String)=checkNotNull(device.wait(
-            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(label)),5000))
-        fun closePanel()=checkNotNull(device.wait(
-            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.desc("Закрыть")),5000)).click()
+        fun text(label: String) = checkNotNull(device.wait(
+            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(label)), 5_000)
+        ) { "Missing visible panel text: $label" }
+        fun closePanel() {
+            device.waitForIdle()
+            checkNotNull(device.wait(
+                androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.desc("Закрыть")), 5_000)
+            ) { "Missing panel close button" }.click()
+        }
         ui.onNodeWithTag("player-episodes").performClick()
         text("Сейчас")
         capture("episode-panel")
