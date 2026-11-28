@@ -27,7 +27,7 @@ class UsersTvUiTest {
         val config=Config(connectionMode="managed",managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),theme="dark")
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         val secrets=SecretStore(c);secrets.put("ca:${endpoint(config.managedUrl).origin()}",response.getString("ca"));ManagedApi(config,secrets).saveTokens(response)
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {SyncEngine(ManagedApi(config,secrets),db.syncDao()).connect()}finally{db.close()}
         Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("settings")
     }}

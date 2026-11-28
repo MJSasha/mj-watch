@@ -411,9 +411,13 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
     val candidates=result?.releases?.ifEmpty {listOfNotNull(fallback)}
         ?: if(m==null) listOfNotNull(release) else null
     val retrySearch = {
-        result=null
+        if (page>0 && more && error.isNotEmpty()) {
+            loadingNext=true
+        } else {
+            result=null
+            page=0
+        }
         error=""
-        page=0
         retry++
         Unit
     }

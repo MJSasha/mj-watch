@@ -87,10 +87,7 @@ class MovieReleaseSearch private constructor(
     suspend fun loadMore(fetch: suspend (String, Int, String?) -> SearchResult): MovieReleaseSearch {
         val page = pending.firstOrNull() ?: return this
         val next = fetch(page.query, page.offset, page.cursor)
-        val remaining = when {
-            next.failures.isNotEmpty() && next.releases.isEmpty() -> pending
-            else -> listOfNotNull(page.next(next)) + pending.drop(1)
-        }
+        val remaining = if (next.failures.isNotEmpty()) pending else listOfNotNull(page.next(next)) + pending.drop(1)
         return MovieReleaseSearch(matcher, remaining, SearchResult(
             matcher.rank(result.releases + next.releases), next.failures,
             more = remaining.isNotEmpty(), nextCursor = remaining.firstOrNull()?.cursor))

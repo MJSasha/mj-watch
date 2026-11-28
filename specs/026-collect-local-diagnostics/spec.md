@@ -1,54 +1,75 @@
-# Feature Specification: Collect Local Diagnostics
+# Feature Specification: Send Device Diagnostics
 
-**Feature Branch**: `main` (documentation baseline)
+**Feature Branch**: `main`
 
 **Created**: 2026-11-28
 
 **Status**: Draft
 
-**Input**: Document the existing MJ Watch behavior for collect local diagnostics.
+**Input**: Send phone, tablet, and TV diagnostic events to the managed server for investigation.
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Collect Local Diagnostics (Priority: P1)
+### User Story 1 - Share Device Diagnostics (Priority: P1)
 
-As a viewer investigating a playback or connection issue, I want to choose whether to record recent diagnostics and copy them when needed.
+A viewer can enable diagnostic uploads on a signed-in device to help the owner investigate
+playback, connection, and other supported failures.
 
-**Why this priority**: The first scenario delivers the primary user goal.
+**Acceptance Scenarios**
 
-**Independent Test**: Run the first acceptance scenario from a clean starting state. Reset
-the specified data or account state before running each subsequent scenario.
+1. **Given** a signed-in device with uploads disabled, **when** a supported failure occurs,
+   **then** the app does not collect or send its diagnostic event.
+2. **Given** a phone, tablet, or TV with uploads enabled, **when** a supported failure occurs,
+   **then** the app queues the event in memory and submits a small batch to its managed server.
+3. **Given** the connection fails or the viewer changes accounts, **when** diagnostics are
+   pending, **then** the app continues its normal work without creating a persistent local report.
 
-**Acceptance Scenarios**:
+### User Story 2 - Investigate from the Server (Priority: P2)
 
-1. **Given** local diagnostics are disabled, **When** the viewer reproduces a supported failure before enabling collection, **Then** the app must leave collection disabled and avoid recording that failure.
-2. **Given** local diagnostics are enabled, **When** the viewer triggers supported events and copies the report, **Then** the app must provide the bounded recent events and app and device context.
-3. **Given** an error contains a sensitive URL, filename, search term, or raw exception text, **When** the event is recorded through diagnostics, **Then** the app must exclude sensitive values from the copied report.
+The server owner can review recent events in Server Resources and page through the available
+history.
+
+**Acceptance Scenarios**
+
+1. **Given** devices have submitted valid events, **when** the owner requests the journal,
+   **then** the server shows paginated events with time, device, app version, and diagnostic fields.
+2. **Given** a non-owner is signed in, **when** that viewer requests the journal, **then** the
+   server denies the read.
+3. **Given** more than 1,000 events arrive or records expire, **when** maintenance runs,
+   **then** the journal retains only the newest 1,000 events received within seven days.
 
 ### Edge Cases
 
-- Diagnostic collection is available in managed account settings and in local device settings in direct mode.
+- Uploads are unavailable in direct mode. Existing local-only consent does not enable uploads.
+- If a connection or queue is unavailable, some events may be lost. Diagnostic requests must
+  exclude URLs, filenames, search terms, raw exception text, and credentials.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: If local diagnostics are disabled, the app MUST leave collection disabled and avoid recording that failure when the viewer reproduces a supported failure before enabling collection.
-- **FR-002**: If local diagnostics are enabled, the app MUST provide the bounded recent events and app and device context when the viewer triggers supported events and copies the report.
-- **FR-003**: If an error contains a sensitive URL, filename, search term, or raw exception text, the app MUST exclude sensitive values from the copied report when the event is recorded through diagnostics.
+- **FR-001**: Require explicit opt-in for uploads from the device's active managed account.
+- **FR-002**: Use a bounded in-memory queue and authenticated batches. Persist events on the server.
+- **FR-003**: Accept only supported events and bounded diagnostic fields, and grant journal
+  read access only to owners.
+- **FR-004**: Provide a paginated device journal and enforce the count and age limits.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: In acceptance scenario 1, verify the following result. No new diagnostic event is created for the disabled run.
-- **SC-002**: In acceptance scenario 2, verify the following result. At most 20 recent events appear after generating more than 20.
-- **SC-003**: In acceptance scenario 3, verify the following result. The generated test secrets are absent from the report.
+- **SC-001**: No events are submitted from a signed-out or non-consenting device.
+- **SC-002**: An opted-in device sends at most 20 events per request and creates no local log.
+- **SC-003**: A non-owner cannot read events. The owner can distinguish phone, tablet, and TV records.
+- **SC-004**: A burst above 1,000 events and a period above seven days respect both retention limits.
 
 ## Assumptions
 
-- Diagnostics stay on the device until the viewer deliberately copies the report.
+- The device and server both support diagnostic uploads. Diagnostic history belongs to that
+  server and need not survive a host move.
 
 ## Sources
 
-- [AccountScreens.kt](../../design-system/src/main/java/dev/mjwatch/designsystem/AccountScreens.kt), [Diagnostics.kt](../../core/src/main/java/dev/mjwatch/core/Diagnostics.kt), [CHANGELOG.md](../../CHANGELOG.md)
+- [Android diagnostics](../../core/src/main/java/dev/mjwatch/core/Diagnostics.kt)
+- [Server diagnostics](../../server/internal/service/client_diagnostics.go)
+- [Server resources](../../design-system/src/main/java/dev/mjwatch/designsystem/ServerResourcesScreen.kt)

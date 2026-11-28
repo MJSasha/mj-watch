@@ -22,7 +22,7 @@ class OpenIssuesUiTest {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("home")
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {
             db.syncDao().clearEntities(config.scope);db.syncDao().clearOutbox(config.scope)
             db.syncDao().put(SyncCursor(config.scope,"fixture",1))

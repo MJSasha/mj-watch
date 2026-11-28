@@ -102,6 +102,8 @@ Phone/TV → video parameters → Buffer shows buffered seconds, recommended tar
 
 Both services use the native `mjwatch` journal namespace: 16 MiB persistent budget, 8 MiB runtime budget, seven-day retention and message-rate limits. Journald's normal allocation/rotation overhead applies. One namespaced journald instance serves both processes; host/default logging settings are unchanged. Diagnostics include slow/failed request category/status/duration, stream outcomes and minute-level available RAM/Go heap/disk/active-view snapshots. Application diagnostics omit request paths, queries, bodies and credentials. TorrServer's upstream logs may contain torrent names/hashes; logs are administrator data.
 
+Phone, tablet and TV clients can opt in to sending diagnostic events from their account settings. The former local-only preference does not enable uploads. Clients send at most 20 events every 30 seconds while events are pending and discard failed batches. The server accepts authenticated batches into a bounded queue and writes them once a minute to a separate `client-diagnostics.db`. It keeps up to 1,000 events for seven days. Device diagnostics are local to the host and are excluded from account backups and host moves. Owners can browse pages on **My server → Server resources → Device diagnostics**, or use `GET /api/v1/admin/diagnostics` and pass `nextBefore` back as `before`. Events contain fixed diagnostic fields, an account-scoped device ID, platform and version.
+
 ```sh
 journalctl --namespace=mjwatch -u mjwatch.service -u mjwatch-torrserver.service --since '-30 min'
 # Unit lifecycle/restarts and kernel OOM diagnostics remain in the host journal:

@@ -25,7 +25,7 @@ class UserManagementUiTest {
         val config=Config(connectionMode="managed",managedUrl=bootstrap.getString("url"),serverId=bootstrap.getString("serverId"),userId=bootstrap.getString("userId"),theme=InstrumentationRegistry.getArguments().getString("theme") ?: "dark")
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         val secrets=SecretStore(c);secrets.put("ca:${endpoint(config.managedUrl).origin()}",bootstrap.getString("ca"));ManagedApi(config,secrets).saveTokens(bootstrap)
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {db.dao().clearLegacyHistory();SyncEngine(ManagedApi(config,secrets),db.syncDao()).connect()}finally{db.close()}
         Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("settings")
     }}

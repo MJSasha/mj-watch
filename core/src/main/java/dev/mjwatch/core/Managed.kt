@@ -2,14 +2,24 @@ package dev.mjwatch.core
 
 import android.content.Context
 import androidx.room.*
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.*
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
 import org.json.*
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import javax.net.ssl.*
 import java.security.KeyStore
@@ -17,6 +27,8 @@ import java.security.cert.CertificateFactory
 
 @Entity(tableName="syncEntity",primaryKeys=["scope","kind","entityKey"])
 data class SyncEntity(val scope:String,val kind:String,val entityKey:String,val json:String,val revision:Long,val deleted:Boolean=false)
+@Entity(tableName="snapshotEntity",primaryKeys=["scope","kind","entityKey"])
+data class SnapshotEntity(@Embedded val value:SyncEntity)
 @Entity(tableName="outbox")
 data class OutboxEntry(@PrimaryKey val id:String,val scope:String,val kind:String,val entityKey:String,val json:String,val baseRevision:Long,val operation:String,val serverEpoch:String,val historyEpoch:Long,val playSession:String="",val sequence:Long=0,val created:Long=System.currentTimeMillis(),val conflict:String="")
 @Entity(tableName="syncCursor")
@@ -36,27 +48,28 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
  @Query("DELETE FROM syncCursor WHERE scope=:scope") suspend fun clearCursor(scope:String)
  @Query("DELETE FROM outbox WHERE scope=:scope") suspend fun clearOutbox(scope:String)
  @Query("DELETE FROM outbox WHERE scope=:scope AND kind IN ('opening','progress')") suspend fun clearHistoryOutbox(scope:String)
+ @Insert(onConflict=OnConflictStrategy.REPLACE) suspend fun stageSnapshot(rows:List<SnapshotEntity>)
+ @Query("SELECT * FROM snapshotEntity WHERE scope=:scope AND kind=:kind AND entityKey=:key")
+ suspend fun snapshotEntity(scope:String,kind:String,key:String):SyncEntity?
+ @Query("DELETE FROM snapshotEntity WHERE scope=:scope") suspend fun clearSnapshot(scope:String)
+ @Query("INSERT INTO syncEntity (scope,kind,entityKey,json,revision,deleted) SELECT scope,kind,entityKey,json,revision,deleted FROM snapshotEntity WHERE scope=:scope")
+ suspend fun copySnapshot(scope:String)
  @Transaction suspend fun clearProfile(scope:String) {
   clearEntities(scope)
+  clearSnapshot(scope)
   clearOutbox(scope)
   clearCursor(scope)
  }
- @Transaction suspend fun pull(scope:String,entities:List<SyncEntity>,cursor:SyncCursor,snapshot:Boolean) {
+ @Transaction suspend fun pull(scope:String,entities:List<SyncEntity>,cursor:SyncCursor) {
   val pending=pending(scope).associateBy {it.kind to it.entityKey}
-  if(snapshot) {
-   val retained=pending.values.map {p->entity(scope,p.kind,p.entityKey)
-    ?: SyncEntity(scope,p.kind,p.entityKey,p.json,p.baseRevision,p.operation=="delete")}
-   clearEntities(scope)
-   retained.forEach {put(it)}
-  }
   entities.forEach {e->if(e.kind to e.entityKey !in pending) put(e)}
   put(cursor)
  }
- @Transaction suspend fun applySnapshot(scope:String,entities:List<SyncEntity>,cursor:SyncCursor) {
-  val server=entities.associateBy {it.kind to it.entityKey}
+ @Transaction suspend fun applySnapshot(cursor:SyncCursor) {
+  val scope=cursor.scope
   for ((key,events) in pending(scope).groupBy {it.kind to it.entityKey}) {
    val newest=events.last()
-   val remote=server[key]
+   val remote=snapshotEntity(scope,key.first,key.second)
    when {
     // Changes made before the first snapshot belong to this account, but have no known revision.
     newest.serverEpoch.isEmpty() -> {
@@ -76,7 +89,14 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
     }
    }
   }
-  pull(scope,entities,cursor,true)
+  val retained=pending(scope).associateBy {it.kind to it.entityKey}.values.map {p->
+   entity(scope,p.kind,p.entityKey) ?: SyncEntity(scope,p.kind,p.entityKey,p.json,p.baseRevision,p.operation=="delete")
+  }
+  clearEntities(scope)
+  copySnapshot(scope)
+  retained.forEach {put(it)}
+  put(cursor)
+  clearSnapshot(scope)
  }
  @Transaction suspend fun stage(events:List<OutboxEntry>,entities:List<SyncEntity>) {
   events.forEach {put(it)}
@@ -113,11 +133,11 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
   return retry
  }
 
- @Transaction suspend fun resolveSnapshot(request:OutboxEntry,entities:List<SyncEntity>,cursor:SyncCursor,useLocal:Boolean) {
+ @Transaction suspend fun resolveSnapshot(request:OutboxEntry,cursor:SyncCursor,useLocal:Boolean) {
   val related=pending(cursor.scope).filter {it.kind==request.kind&&it.entityKey==request.entityKey}
   if(request.scope!=cursor.scope||related.none {it.id==request.id}) return
   val latest=related.last()
-  val remote=entities.firstOrNull {it.kind==latest.kind&&it.entityKey==latest.entityKey}
+  val remote=snapshotEntity(cursor.scope,latest.kind,latest.entityKey)
   related.forEach {acknowledge(it.id)}
   val restore=useLocal&&(latest.operation!="delete"||remote?.deleted==false)
   if(restore) {
@@ -127,7 +147,7 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
     historyEpoch=cursor.historyEpoch,operation=operation,conflict=""))
    put(SyncEntity(cursor.scope,latest.kind,latest.entityKey,latest.json,revision,latest.operation=="delete"))
   }
-  applySnapshot(cursor.scope,entities,cursor)
+  applySnapshot(cursor)
   if(!restore&&remote==null) put(SyncEntity(cursor.scope,latest.kind,latest.entityKey,"{}",0,true))
  }
 }
@@ -248,10 +268,25 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
    }
   }
  }
- suspend fun downloadBackup(id:String,password:String,out:java.io.OutputStream) {
-  require(id.matches(Regex("[A-Za-z0-9_-]+\\.mjwb")));authorized("me")
-  val request=Request.Builder().url(base.child("api/v1/admin/backups/$id/download")).post(JSONObject().put("password",password).toString().toRequestBody("application/json".toMediaType())).build()
-  client.newBuilder().callTimeout(0,java.util.concurrent.TimeUnit.SECONDS).build().newCall(request).execute().use {response->if(!response.isSuccessful)throw HttpFailure(response.code);val input=response.body ?: throw IOException("Пустой архив");require(input.contentLength()<=2L*1024*1024*1024);input.byteStream().use {source->val buffer=ByteArray(32768);var total=0L;while(true){val n=source.read(buffer);if(n<0)break;total+=n;require(total<=2L*1024*1024*1024);out.write(buffer,0,n)}}}
+ suspend fun downloadBackup(id:String,password:String,expectedSize:Long,out:OutputStream)=coroutineScope {
+  require(id.matches(Regex("[A-Za-z0-9_-]+\\.mjwb")))
+  if(expectedSize !in 1L..(2L*1024*1024*1024)) throw IOException("Недопустимый размер резервной копии")
+  authorized("me")
+  val request=Request.Builder().url(base.child("api/v1/admin/backups/$id/download"))
+   .header("Accept-Encoding","identity")
+   .post(JSONObject().put("password",password).toString().toRequestBody("application/json".toMediaType())).build()
+  val call=client.newBuilder().callTimeout(0,java.util.concurrent.TimeUnit.SECONDS).build().newCall(request)
+  val cancelCall=launch(start=CoroutineStart.UNDISPATCHED) {
+   try {awaitCancellation()} finally {call.cancel()}
+  }
+  try {
+   call.execute().use {response->
+    if(!response.isSuccessful) throw HttpFailure(response.code)
+    val body=response.body ?: throw IOException("Пустой архив")
+    if(body.contentLength()>=0&&body.contentLength()!=expectedSize) throw IOException("Размер резервной копии изменился. Обновите список")
+    body.byteStream().use {copyBackup(it,out,expectedSize)}
+   }
+  } finally {cancelCall.cancel()}
  }
  private fun access()=secrets.get("access:${base.origin()}:${config.scope}")
  private suspend fun refreshIfCurrent(previous:String)=refreshMutex.withLock {
@@ -308,6 +343,19 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
   return try {send(previous)} catch(e:HttpFailure) {if(e.status!=401)throw e;refreshIfCurrent(previous);send(access())}
  }
 
+}
+internal suspend fun copyBackup(input:InputStream,out:OutputStream,expectedSize:Long) {
+ val buffer=ByteArray(32768)
+ var remaining=expectedSize
+ while(true) {
+  currentCoroutineContext().ensureActive()
+  val count=input.read(buffer)
+  if(count<0) break
+  if(count>remaining) throw IOException("Размер резервной копии не совпадает с ожидаемым")
+  out.write(buffer,0,count)
+  remaining-=count
+ }
+ if(remaining!=0L) throw IOException("Резервная копия скачана не полностью")
 }
 class ManagedGateway(private val api:ManagedApi,private val releases:TorznabRepository):StreamGateway {
  override suspend fun check():String {api.authorized("me");return "MJWatch: подключение проверено"}
@@ -466,7 +514,7 @@ class SyncEngine internal constructor(
    }
    current=next
    val rows=parse(result)
-   mutex.withLock {dao.pull(scope,rows,current,false)}
+   mutex.withLock {dao.pull(scope,rows,current)}
   } while(result.optBoolean("more"))
  }
  private suspend fun pushRejection(event:OutboxEntry):HttpFailure? = try {
@@ -496,18 +544,32 @@ class SyncEngine internal constructor(
   snapshot()
   result
  }
- private suspend fun completeSnapshot(fresh:Boolean=false):JSONObject {var result=authorized(if(fresh)"snapshot?fresh=1" else "snapshot");val all=JSONArray();while(true){val rows=result.getJSONArray("entities");for(i in 0 until rows.length())all.put(rows.getJSONObject(i));if(!result.optBoolean("more"))return result.put("entities",all);result=authorized("snapshot?snapshotId=${result.getString("snapshotId")}&offset=${result.getInt("nextOffset")}")}}
  private fun JSONObject.syncCursor()=SyncCursor(scope,getString("serverEpoch"),getLong("historyEpoch"),getLong("cursor"))
- private suspend fun snapshot(fresh:Boolean=false) {
-  val result=completeSnapshot(fresh)
-  val rows=parse(result)
-  mutex.withLock {dao.applySnapshot(scope,rows,result.syncCursor())}
+ private suspend fun withSnapshot(fresh:Boolean,apply:suspend (SyncCursor)->Unit) {
+  dao.clearSnapshot(scope)
+  try {
+   var page=authorized(if(fresh)"snapshot?fresh=1" else "snapshot")
+   val cursor=page.syncCursor()
+   val id=page.optString("snapshotId")
+   var offset=0
+   while(true) {
+    check(page.syncCursor()==cursor&&page.optString("snapshotId")==id) {"Снимок истории изменился. Повторите синхронизацию"}
+    val rows=parse(page)
+    dao.stageSnapshot(rows.map(::SnapshotEntity))
+    if(!page.optBoolean("more")) break
+    val next=page.getInt("nextOffset")
+    check(id.isNotBlank()&&next>offset&&next-offset==rows.size) {"Некорректная страница истории"}
+    offset=next
+    page=authorized("snapshot?snapshotId=$id&offset=$offset")
+   }
+   mutex.withLock {apply(cursor)}
+  } finally {
+   withContext(NonCancellable) {dao.clearSnapshot(scope)}
+  }
  }
+ private suspend fun snapshot(fresh:Boolean=false)=withSnapshot(fresh,dao::applySnapshot)
  suspend fun resolve(p:OutboxEntry,useLocal:Boolean)=networkMutex.withLock {
-  val result=completeSnapshot(true)
-  val rows=parse(result)
-  val cursor=result.syncCursor()
-  mutex.withLock {dao.resolveSnapshot(p,rows,cursor,useLocal)}
+  withSnapshot(true) {dao.resolveSnapshot(p,it,useLocal)}
  }
 }
 private fun HttpFailure.responseCode()=runCatching {JSONObject(responseBody ?: "{}").optString("code")}.getOrDefault("")

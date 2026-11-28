@@ -11,6 +11,9 @@ import kotlinx.coroutines.channels.Channel
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.io.IOException
 
 enum class ServerMoveStatus { CHECKING, RETRY, CONNECTED }
 
@@ -132,11 +135,12 @@ class ManagedController(private val context:android.content.Context,private val 
   mutable.update {it.copy(data=data,message="Операция подтверждена сервером")}
   if(reload!=null){val fresh=api.authorized(reload);mutable.update {it.copy(data=fresh)}}
  }
- fun logout(clearCache:Boolean)=run {
+ fun logout(clearCache:Boolean,onComplete:()->Unit={})=run {
   check(!PlaybackActivity.hasActivePlayback()) {"Остановите воспроизведение перед выходом"}
   val c=config();syncJob?.cancel();observer?.cancel();runCatching {api(c).authorized("auth/logout","POST")};val origin=endpoint(c.managedUrl).origin();secrets.put("access:$origin:${c.scope}","");secrets.put("refresh:$origin:${c.scope}","")
   if(clearCache) SyncEngine(api(c),db.syncDao()).clearCache()
   settings.save(c.copy(connectionMode="direct",serverId="",userId=""));mutable.value=ManagedState(message="Вы вышли из аккаунта")
+  withContext(Dispatchers.Main.immediate) {onComplete()}
  }
  fun direct(deleteHistory:Boolean)=run {check(!PlaybackActivity.hasActivePlayback()) {"Остановите воспроизведение перед сменой режима"};val c=config();if(c.managed){syncJob?.cancel();val origin=endpoint(c.managedUrl).origin();runCatching {api(c).authorized("auth/logout","POST")};secrets.put("access:$origin:${c.scope}","");secrets.put("refresh:$origin:${c.scope}","")};if(deleteHistory)db.dao().clearLegacyHistory();settings.handleLegacyHistory();val provider=if(c.managed)JSONObject(context.getSharedPreferences("profile-playback-preferences",0).getString("direct","{}") ?: "{}").optString("metadataProvider","none") else c.metadataProvider;settings.save(c.copy(connectionMode="direct",serverId="",userId="",metadataProvider=provider));mutable.value=ManagedState()}
  suspend fun record(c:Config,kind:String,key:String,json:JSONObject,operation:String="put") {
@@ -182,7 +186,28 @@ class ManagedController(private val context:android.content.Context,private val 
    false
   }
  }
- fun downloadBackup(id:String,password:String,out:java.io.OutputStream)=run {out.use {api().downloadBackup(id,password,it)};mutable.update {it.copy(message="Зашифрованный архив скачан")}}
+ private fun deleteBackupDocument(uri:Uri):Boolean =
+  runCatching {DocumentsContract.deleteDocument(context.contentResolver,uri)}.getOrDefault(false)
+ fun downloadBackup(id:String,password:String,expectedSize:Long,uri:Uri) {
+  if(state.value.busy) {
+   scope.launch(Dispatchers.IO) {
+    val deleted=deleteBackupDocument(uri)
+    mutable.update {it.copy(message=if(deleted) "Дождитесь завершения операции и повторите скачивание" else "Скачивание не началось. Удалите пустой файл резервной копии")}
+   }
+   return
+  }
+  run {
+   try {
+    val out=context.contentResolver.openOutputStream(uri,"wt") ?: throw IOException("Не удалось открыть файл резервной копии")
+    out.use {api().downloadBackup(id,password,expectedSize,it)}
+   } catch(e:Exception) {
+    val deleted=deleteBackupDocument(uri)
+    if(e is CancellationException||deleted) throw e
+    throw IOException("${safeError(e)}. Удалите неполный файл резервной копии",e)
+   }
+   mutable.update {it.copy(message="Зашифрованный архив скачан")}
+  }
+ }
  fun syncNow()=run {sync(config())}
  fun resolve(p:OutboxEntry,useLocal:Boolean)=run {SyncEngine(api(),db.syncDao()).resolve(p,useLocal);sync(config())}
  fun importLegacy()=run {val c=config();require(c.historyEnabled);val engine=SyncEngine(api(c),db.syncDao());db.dao().library().first().filter {it.openedAt>0}.forEach {engine.enqueue("opening",it.id,it.syncJson())};db.dao().library().first().filter {it.bookmarked}.forEach {engine.enqueue("favorite",it.id,it.syncJson())};db.dao().progress().first().forEach {engine.enqueue("progress",it.key,it.syncJson())};engine.sync();mutable.update {it.copy(message="Импорт завершён")}}

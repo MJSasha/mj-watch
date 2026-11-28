@@ -32,7 +32,7 @@ class SeriesResumeUiTest {
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("history")
         SecretStore(c).put("release:${config.scope}:${release.id}",release.json())
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {
             db.syncDao().clearEntities(config.scope);db.syncDao().clearOutbox(config.scope)
             db.syncDao().put(SyncCursor(config.scope,"fixture",1))
@@ -63,7 +63,7 @@ class SeriesResumeUiTest {
     @Test fun earlierServerAckKeepsCompletedLocalEpisode()=runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
-            .addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+            .addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {
             val dao=db.syncDao()
             val engine=SyncEngine(ManagedApi(config,SecretStore(context)),dao)
@@ -123,7 +123,7 @@ class SeriesResumeUiTest {
             progress?.key==initial.contentKey && progress.completed
         }
         val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
-            .addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+            .addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {
             val writes=runBlocking {db.syncDao().pending(config.scope)}.filter {it.entityKey==initial.contentKey}
             Assert.assertTrue(writes.isNotEmpty())

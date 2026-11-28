@@ -19,6 +19,8 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, path string, i id
 		s.latestServerSupply(w, r)
 	case strings.HasPrefix(path, "admin/host/"):
 		s.management(w, r, strings.TrimPrefix(path, "admin/host/"), i)
+	case path == "admin/diagnostics" && r.Method == http.MethodGet:
+		s.listClientDiagnostics(w, r)
 	case path == "admin/resources" && r.Method == http.MethodGet:
 		s.hostResources(w)
 	case path == "admin/jacred" && r.Method == http.MethodGet:

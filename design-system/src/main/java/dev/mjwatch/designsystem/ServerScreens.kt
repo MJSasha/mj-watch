@@ -218,8 +218,8 @@ private enum class JacredSection(val title: String) {
    "server-history"->{
     Text("История и резервные копии",fontSize=26.sp,fontWeight=FontWeight.Bold)
     SettingsGroup(tv){SettingsActionRow(Icons.Outlined.Schedule,"Хранение и расписание копий","Срок истории, размер базы и ежедневные копии",tv){model.page("server-retention")}}
-    var downloadId by remember{mutableStateOf("")};var password by remember{mutableStateOf("")};val context=LocalContext.current
-    val downloader=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->if(uri!=null){val out=context.contentResolver.openOutputStream(uri);if(out!=null)controller.downloadBackup(downloadId,password,out)};password=""}
+    var downloadId by rememberSaveable{mutableStateOf("")};var downloadSize by rememberSaveable{mutableLongStateOf(0L)};var password by remember{mutableStateOf("")}
+    val downloader=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->if(uri!=null)controller.downloadBackup(downloadId,password,downloadSize,uri);password=""}
     var passphrase by remember{mutableStateOf("")}
     SettingsCard("Создать резервную копию",Icons.Outlined.Backup,tv){
      ServerSecret(passphrase,{passphrase=it},"Парольная фраза архива · от 16 символов")
@@ -235,7 +235,7 @@ private enum class JacredSection(val title: String) {
        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
        Text(backup.getString("id"),style=MaterialTheme.typography.labelLarge)
        Text(sizeLabel(backup.getLong("size")),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-       Action("Скачать зашифрованную копию",tv,secondary=true,enabled=password.isNotBlank()&&!managed.busy){downloadId=backup.getString("id");downloader.launch(downloadId)}
+       Action("Скачать зашифрованную копию",tv,secondary=true,enabled=password.isNotBlank()&&!managed.busy){downloadId=backup.getString("id");downloadSize=backup.getLong("size");downloader.launch(downloadId)}
       }
      }
     }

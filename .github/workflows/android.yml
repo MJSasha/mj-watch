@@ -2,9 +2,9 @@ name: Android
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "design/**", "STATUS.md", "README.md"]
+    paths-ignore: ["docs/**", "design/**", "README.md", "AGENTS.md", "specs/**", ".specify/**", ".agents/**", ".codex/**", ".mcp.json"]
   pull_request:
-    paths-ignore: ["docs/**", "design/**", "STATUS.md", "README.md"]
+    paths-ignore: ["docs/**", "design/**", "README.md", "AGENTS.md", "specs/**", ".specify/**", ".agents/**", ".codex/**", ".mcp.json"]
   workflow_dispatch:
 permissions:
   contents: read

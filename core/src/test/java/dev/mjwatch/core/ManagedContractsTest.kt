@@ -5,12 +5,15 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 class ManagedContractsTest {
@@ -48,9 +51,9 @@ class ManagedContractsTest {
    val second=first.copy(id="second",json="{\"positionMs\":2000}",baseRevision=1,created=1)
    dao.put(first);dao.put(second);assertEquals(listOf("first","second"),dao.pending("A").map{it.id});assertTrue(dao.pending("B").isEmpty())
    dao.put(SyncEntity("A","progress","key",second.json,0));dao.put(SyncEntity("B","progress","key","{\"positionMs\":8000}",2))
-   dao.pull("A",listOf(SyncEntity("A","progress","key","{\"positionMs\":9000}",9)),SyncCursor("A","epoch",1,10),false)
+   dao.pull("A",listOf(SyncEntity("A","progress","key","{\"positionMs\":9000}",9)),SyncCursor("A","epoch",1,10))
    assertEquals(2000,JSONObject(dao.entity("A","progress","key")!!.json).getInt("positionMs"));assertEquals(8000,JSONObject(dao.entity("B","progress","key")!!.json).getInt("positionMs"));assertEquals(10L,dao.cursor("A")!!.cursor)
-   dao.pull("A",emptyList(),SyncCursor("A","new-epoch",2,11),true);assertEquals(second.json,dao.entity("A","progress","key")!!.json);assertNotNull(dao.entity("B","progress","key"))
+   dao.applySnapshot(SyncCursor("A","new-epoch",2,11));assertEquals(second.json,dao.entity("A","progress","key")!!.json);assertNotNull(dao.entity("B","progress","key"))
   }finally{db.close()}
  }
  @Test fun scopedMetadataDoesNotReuseAnotherProfilesImageOrigin()=runBlocking {
@@ -129,7 +132,8 @@ class ManagedContractsTest {
    assertEquals(3,dao.pending(scope).size)
 
    val older=SyncEntity(scope,"progress",progress.key,progress.syncJson().toString(),4)
-   dao.applySnapshot(scope,listOf(older),SyncCursor(scope,"epoch",1,4))
+   dao.stageSnapshot(listOf(SnapshotEntity(older)))
+   dao.applySnapshot(SyncCursor(scope,"epoch",1,4))
    val queued=dao.pending(scope)
    val pendingProgress=queued.single {it.kind=="progress"}
    assertEquals(2,queued.size)
@@ -139,14 +143,73 @@ class ManagedContractsTest {
 
    val tombstone=older.copy(json="{}",revision=5,deleted=true)
    val cleared=SyncCursor(scope,"epoch",2,5)
-   dao.applySnapshot(scope,listOf(tombstone),cleared)
+   dao.stageSnapshot(listOf(SnapshotEntity(tombstone)))
+   dao.applySnapshot(cleared)
    assertTrue(dao.pending(scope).all {it.conflict.isNotBlank()&&it.historyEpoch==1L})
    val other=SyncEntity(scope,"opening","other",opening.copy(id="other").syncJson().toString(),1)
-   dao.resolveSnapshot(pendingProgress,listOf(tombstone,other),cleared.copy(cursor=9),useLocal=false)
+   dao.stageSnapshot(listOf(tombstone,other).map(::SnapshotEntity))
+   dao.resolveSnapshot(pendingProgress,cleared.copy(cursor=9),useLocal=false)
    assertNull(dao.resumeProgress(scope,opening.id,progress.key))
    assertEquals(other,dao.entity(scope,"opening","other"))
    assertEquals(9L,dao.cursor(scope)?.cursor)
   } finally {db.close()}
+ }
+
+ @Test fun interruptedSnapshotLeavesLibraryCursorAndPendingChangesIntact()=runBlocking {
+  val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),WatchDatabase::class.java).build()
+  try {
+   val dao=db.syncDao()
+   val scope="server:viewer"
+   val old=SyncEntity(scope,"opening","old","{}",1)
+   val local=SyncEntity(scope,"favorite","local","{}",0)
+   val pending=OutboxEntry("pending",scope,"favorite","local","{}",0,"put","old",1)
+   val cursor=SyncCursor(scope,"old",1,1)
+   dao.put(old)
+   dao.stage(listOf(pending),listOf(local))
+   dao.put(cursor)
+   val remoteCursor=JSONObject().put("serverEpoch","new").put("historyEpoch",1).put("cursor",90)
+   fun page(first:Int,last:Int,more:Boolean)=JSONObject(remoteCursor.toString()).put("snapshotId","fixture")
+    .put("more",more).put("nextOffset",last+1).put("entities",JSONArray().apply {
+     for (n in first..last) put(JSONObject().put("kind","opening").put("entityKey","item-$n")
+      .put("value",JSONObject()).put("revision",1).put("deleted",false))
+    })
+   var interrupted=true
+   val engine=SyncEngine(scope,dao) {path,_,_->
+    when(path) {
+     "snapshot?fresh=1" -> page(0,31,true)
+     "snapshot?snapshotId=fixture&offset=32" -> {
+      assertNotNull(dao.snapshotEntity(scope,"opening","item-0"))
+      assertNull(dao.entity(scope,"opening","item-0"))
+      assertEquals(old,dao.entity(scope,"opening","old"))
+      if(interrupted) throw IOException("Connection lost")
+      page(32,39,false)
+     }
+     "sync?cursor=90&serverEpoch=new" -> JSONObject(remoteCursor.toString()).put("entities",JSONArray())
+     else -> error("Unexpected request $path")
+    }
+   }
+   assertTrue(runCatching {engine.sync(remoteCursor)}.exceptionOrNull() is IOException)
+   assertEquals(cursor,dao.cursor(scope))
+   assertEquals(old,dao.entity(scope,"opening","old"))
+   assertEquals(listOf(pending),dao.pending(scope))
+   assertNull(dao.snapshotEntity(scope,"opening","item-0"))
+   interrupted=false
+   engine.sync(remoteCursor)
+   assertEquals(SyncCursor(scope,"new",1,90),dao.cursor(scope))
+   assertEquals(41,dao.entities(scope).first().size)
+   assertNull(dao.entity(scope,"opening","old"))
+   assertEquals(local,dao.entity(scope,"favorite","local"))
+   assertEquals("pending",dao.pending(scope).single().id)
+   assertNull(dao.snapshotEntity(scope,"opening","item-0"))
+  } finally {db.close()}
+ }
+
+ @Test fun backupTransferRejectsTruncatedAndOversizedStreams()=runBlocking {
+  val out=ByteArrayOutputStream()
+  copyBackup(byteArrayOf(1,2,3).inputStream(),out,3)
+  assertArrayEquals(byteArrayOf(1,2,3),out.toByteArray())
+  assertTrue(runCatching {copyBackup(byteArrayOf(1,2).inputStream(),ByteArrayOutputStream(),3)}.exceptionOrNull() is IOException)
+  assertTrue(runCatching {copyBackup(byteArrayOf(1,2,3,4).inputStream(),ByteArrayOutputStream(),3)}.exceptionOrNull() is IOException)
  }
 
  @Test fun failedSyncBacksOffAndHealthySyncResetsImmediately(){

@@ -29,7 +29,7 @@ class IssueFixesUiTest {
         context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         context.getSharedPreferences("playback-preferences",0).edit().clear().commit()
         Settings(context).handleLegacyHistory();Settings(context).save(config);Settings(context).destination("settings")
-        val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+        val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {
             db.syncDao().clearEntities(config.scope);db.syncDao().clearOutbox(config.scope)
             db.syncDao().put(SyncCursor(config.scope,"fixture",1))

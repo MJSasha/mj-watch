@@ -573,6 +573,17 @@ func TestBackupOnLiveWALAndRestoreInvalidatesCredentials(t *testing.T) {
 	if bytes.Contains(raw, []byte("SQLite format")) || bytes.Contains(raw, []byte(token)) {
 		t.Fatal("unencrypted archive")
 	}
+	const ownerPassword = "owner-fixture-password"
+	if code, body := call(t, s, token, "POST", "admin/owner/password", map[string]string{"password": ownerPassword}); code != 200 {
+		t.Fatal(code, body)
+	}
+	request := httptest.NewRequest("POST", "/api/v1/admin/backups/test.mjwb/download", strings.NewReader(`{"password":"`+ownerPassword+`"}`))
+	request.Header.Set("Authorization", "Bearer "+token)
+	recorder := httptest.NewRecorder()
+	s.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Length") != strconv.Itoa(len(raw)) || !bytes.Equal(recorder.Body.Bytes(), raw) {
+		t.Fatalf("backup response status=%d length=%s bytes=%d", recorder.Code, recorder.Header().Get("Content-Length"), recorder.Body.Len())
+	}
 	dest := filepath.Join(dir, "restored")
 	if e := ExtractBackup(archive, "incorrect-passphrase", dest); e == nil {
 		t.Fatal("wrong passphrase accepted")

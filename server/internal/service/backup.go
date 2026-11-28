@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -365,8 +366,16 @@ func (s *Server) backups(w http.ResponseWriter, r *http.Request, path string, i 
 			return
 		}
 		defer f.Close()
+		info, e := f.Stat()
+		if e != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+			fail(w, 503, "backup_storage")
+			return
+		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		io.CopyBuffer(w, f, make([]byte, 32768))
+		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+		if _, e := io.CopyN(w, f, info.Size()); e != nil {
+			panic(http.ErrAbortHandler)
+		}
 		return
 	}
 	fail(w, 404, "not_found")

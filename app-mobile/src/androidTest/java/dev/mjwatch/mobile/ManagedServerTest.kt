@@ -28,7 +28,7 @@ class ManagedServerTest {
   val response=JSONObject(java.net.URL("http://127.0.0.1:18444/bootstrap").readText())
   val config=Config(connectionMode="managed",managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),theme="dark")
   val secrets=SecretStore(context);secrets.put("ca:${endpoint(config.managedUrl).origin()}",response.getString("ca"));val api=ManagedApi(config,secrets);api.saveTokens(response)
-  val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+  val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
   try {api.authorized("history","DELETE");db.syncDao().clearOutbox(config.scope);db.syncDao().clearEntities(config.scope);db.syncDao().clearCursor(config.scope);SyncEngine(api,db.syncDao()).sync()}finally{db.close()}
   Settings(context).save(config);Settings(context).destination("settings")
  }}
@@ -75,7 +75,7 @@ class ManagedServerTest {
   instrumentation.runOnMainSync{val f=PlaybackActivity::class.java.getDeclaredField("player").apply{isAccessible=true};val video=f.get(player) as androidx.media3.common.Player;Assert.assertTrue(video.duration>0);video.seekTo(2000);video.pause()}
   Thread.sleep(1500);screenshot("managed-first-frame");instrumentation.runOnMainSync{player!!.finish()};Thread.sleep(1800)
   val context=instrumentation.targetContext
-  runBlocking {val config=Settings(context).config.first();val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build();try {val engine=SyncEngine(ManagedApi(config,SecretStore(context)),db.syncDao());withTimeout(25000){do{engine.sync();if(db.syncDao().pending(config.scope).any {it.conflict.isNotBlank()})error("Unexpected isolated-fixture conflict");if(db.syncDao().pending(config.scope).isEmpty())break;delay(500)}while(true)};val snapshot=ManagedApi(config,SecretStore(context)).authorized("snapshot?fresh=1");val entities=snapshot.getJSONArray("entities");Assert.assertTrue("Progress reached actual SQLite server",(0 until entities.length()).any {val e=entities.getJSONObject(it);e.getString("kind")=="progress"&&e.getJSONObject("value").optString("releaseId")=="fixture:managed:phone"&&e.getJSONObject("value").getLong("positionMs")>=1900})}finally{db.close()}}
+  runBlocking {val config=Settings(context).config.first();val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build();try {val engine=SyncEngine(ManagedApi(config,SecretStore(context)),db.syncDao());withTimeout(25000){do{engine.sync();if(db.syncDao().pending(config.scope).any {it.conflict.isNotBlank()})error("Unexpected isolated-fixture conflict");if(db.syncDao().pending(config.scope).isEmpty())break;delay(500)}while(true)};val snapshot=ManagedApi(config,SecretStore(context)).authorized("snapshot?fresh=1");val entities=snapshot.getJSONArray("entities");Assert.assertTrue("Progress reached actual SQLite server",(0 until entities.length()).any {val e=entities.getJSONObject(it);e.getString("kind")=="progress"&&e.getJSONObject("value").optString("releaseId")=="fixture:managed:phone"&&e.getJSONObject("value").getLong("positionMs")>=1900})}finally{db.close()}}
   compose.runOnIdle{model.page("settings")};screenshot("settings-after-playback")
  }
 }
@@ -90,7 +90,7 @@ class DirectPrivacyTest {
  @get:Rule(order=1)val compose=createAndroidComposeRule<MainActivity>()
  @Test fun directOpeningAndPlayerNeverWriteHistory(){
   val instrumentation=InstrumentationRegistry.getInstrumentation();val context=instrumentation.targetContext
-  val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+  val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
   val before=runBlocking{db.dao().library().first().map {it.id to it.openedAt} to db.dao().progress().first()}
   lateinit var model:WatchModel;compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java];model.metadata(Metadata("tmdb:movie:privacy","Privacy fixture",null,null));model.open(Release("fixture:privacy","Privacy fixture","fixture"))}
   instrumentation.runOnMainSync{context.startActivity(android.content.Intent(context,PlaybackActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("uri","asset:///demo.mp4").putExtra("releaseId","fixture:privacy").putExtra("path","privacy.mp4").putExtra("fileId",17))}

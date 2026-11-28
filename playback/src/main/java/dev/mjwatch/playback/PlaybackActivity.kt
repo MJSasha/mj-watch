@@ -173,7 +173,7 @@ class PlaybackActivity : ComponentActivity() {
         remoteContentId=intent.getStringExtra("remoteContentId").orEmpty()
         contentIdentity=intent.getStringExtra("contentKey") ?: ""
         releaseId=intent.getStringExtra("releaseId") ?: ""; path=intent.getStringExtra("path") ?: ""; fileId=intent.getIntExtra("fileId",0)
-        db=Room.databaseBuilder(applicationContext, WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).enableMultiInstanceInvalidation().build()
+        db=Room.databaseBuilder(applicationContext, WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
         window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
         val root=FrameLayout(this).apply {setBackgroundColor(android.graphics.Color.BLACK)}
         val backdrop=VideoBackdrop(this)

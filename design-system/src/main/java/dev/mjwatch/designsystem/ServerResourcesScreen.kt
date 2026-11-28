@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Speed
@@ -35,6 +36,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
@@ -83,6 +86,59 @@ internal fun ServerResourcesScreen(config: Config, secrets: SecretStore, tv: Boo
         }
     }
     ServerResourcesPanel(data, history, error, loading, tv) { refresh++ }
+    key(config.scope, config.managedUrl) { ClientDiagnosticsHistory(config, secrets, tv) }
+}
+
+@Composable
+private fun ClientDiagnosticsHistory(config: Config, secrets: SecretStore, tv: Boolean) {
+    SettingsDisclosure("Диагностика устройств", "События телефона, планшета и ТВ", Icons.Outlined.Info, tv) {
+        val scope = rememberCoroutineScope()
+        var events by remember { mutableStateOf<JSONArray?>(null) }
+        var before by remember { mutableLongStateOf(0) }
+        var loading by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf("") }
+        fun load(cursor: Long) {
+            loading = true
+            error = ""
+            scope.launch {
+                try {
+                    val data = withContext(Dispatchers.IO) {
+                        val query = if (cursor > 0) "?before=$cursor" else ""
+                        ManagedApi(config, secrets).authorized("admin/diagnostics$query")
+                    }
+                    events = data.getJSONArray("events")
+                    before = data.optLong("nextBefore")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    when ((failure as? HttpFailure)?.status) {
+                        401, 403 -> { events = null; before = 0 }
+                    }
+                    error = if ((failure as? HttpFailure)?.status == 404) "Обновите сервер для просмотра журнала" else safeError(failure)
+                } finally {
+                    loading = false
+                }
+            }
+        }
+        Action("Последние события", tv, secondary = true, enabled = !loading, loading = loading) { load(0) }
+        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+        val page = events
+        if (page != null && page.length() == 0) SettingsHint("На сервере пока нет событий")
+        val format = remember { DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(ZoneId.systemDefault()) }
+        if (page != null) for (index in 0 until page.length()) {
+            val row = page.getJSONObject(index)
+            val device = when (row.optString("deviceType")) { "tv" -> "ТВ"; "tablet" -> "Планшет"; else -> "Телефон" }
+            val time = format.format(Instant.ofEpochSecond(row.optLong("at")))
+            Text("$time · $device · ${row.optString("event")}", style = MaterialTheme.typography.titleSmall)
+            val fields = row.optJSONObject("fields")
+            val details = fields?.let { values -> values.keys().asSequence().joinToString("  ") { "$it=${values.optString(it)}" } }.orEmpty()
+            Text("${row.optString("deviceId").take(8)} · MJWatch ${row.optString("appVersion")} · Android API ${row.optInt("sdk")}",
+                style = MaterialTheme.typography.bodySmall)
+            if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+        }
+        if (before > 0) Action("Более ранние события", tv, secondary = true, enabled = !loading) { load(before) }
+    }
 }
 
 @Composable

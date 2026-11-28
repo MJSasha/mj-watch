@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Collect Local Diagnostics
+# Specification Quality Checklist: Send Device Diagnostics
 
 **Purpose**: Validate the documented behavior before planning.
 

@@ -1,6 +1,6 @@
 # MJ Watch Feature Specifications
 
-This catalog describes existing behavior at repository revision `b01d1c5` (Android 0.12.57).
+This catalog starts from revision `b01d1c5` (Android 0.12.57) and includes later changes where documented.
 Each numbered folder contains one feature specification and its requirements checklist.
 The acceptance scenarios describe checks that can be run against the app or server.
 
@@ -37,7 +37,7 @@ The acceptance scenarios describe checks that can be run against the app or serv
 - 023 [Set Appearance and Navigate](023-set-appearance-navigation/spec.md)
 - 024 [Configure Catalog Access](024-configure-catalog-access/spec.md)
 - 025 [Update the Android App](025-update-android-app/spec.md)
-- 026 [Collect Local Diagnostics](026-collect-local-diagnostics/spec.md)
+- 026 [Send Device Diagnostics](026-collect-local-diagnostics/spec.md)
 
 ## Managed server administration
 

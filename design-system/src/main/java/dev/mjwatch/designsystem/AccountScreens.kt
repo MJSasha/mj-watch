@@ -46,28 +46,22 @@ import org.json.JSONObject
 
 @Composable private fun DiagnosticsSettings(diagnostics:Diagnostics,tv:Boolean) {
     val enabled by diagnostics.enabled.collectAsStateWithLifecycle()
+    val available by diagnostics.available.collectAsStateWithLifecycle()
     val scope=rememberCoroutineScope()
     var message by remember {mutableStateOf("")}
-    SettingsDisclosure("Диагностика","Локальный журнал ошибок",Icons.Outlined.Info,tv) {
-        SettingsToggle("Собирать диагностику",enabled,{value ->
-            scope.launch {
-                try {
-                    diagnostics.setEnabled(value)
-                    message=""
-                } catch (_:java.io.IOException) {
-                    message="Не удалось сохранить настройку"
+    SettingsDisclosure("Диагностика","Отправка на сервер MJWatch",Icons.Outlined.Info,tv) {
+        if (available) {
+            SettingsToggle("Отправлять диагностику",enabled,{value ->
+                scope.launch {
+                    try {
+                        diagnostics.setEnabled(value)
+                        message=""
+                    } catch (_:java.io.IOException) {
+                        message="Не удалось сохранить настройку"
+                    }
                 }
-            }
-        },description="До 20 событий на этом устройстве. Отправка только вручную.")
-        Action("Скопировать диагностику",tv,secondary=true) {
-            scope.launch {
-                try {
-                    message=if(diagnostics.copyReport()) "Диагностика скопирована" else "Журнал пока пуст"
-                } catch (_:java.io.IOException) {
-                    message="Не удалось прочитать журнал"
-                }
-            }
-        }
+            },description="События этого устройства отправляются владельцу сервера. При сбое сети часть записей может быть потеряна.")
+        } else SettingsHint("Для отправки диагностики войдите в аккаунт на сервере MJWatch.")
         if(message.isNotEmpty()) SettingsHint(message)
     }
 }
@@ -87,7 +81,7 @@ import org.json.JSONObject
         Text("Данные и неотправленные изменения останутся доступны только этому аккаунту после повторного входа.",color=MaterialTheme.colorScheme.onSurfaceVariant)
         PreferenceChoice("Удалить историю и очередь с устройства",!keepData,tv){keepData=false}
         Text("Локальные история, избранное и неотправленные изменения аккаунта будут удалены. Данные на сервере сохранятся.",color=MaterialTheme.colorScheme.onSurfaceVariant)
-    }},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={logout=false;controller.logout(!keepData);model.page("connection-choice")}){Text("Выйти")}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={logout=false}){Text("Отмена")}})
+    }},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),enabled=!managed.busy,onClick={logout=false;controller.logout(!keepData) {model.page("connection-choice")}}){Text("Выйти")}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={logout=false}){Text("Отмена")}})
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(when(s.page){"managed-devices"->"Устройства";"managed-pairing"->"Подключить устройство";else->managed.me?.optString("name") ?: "Аккаунт"},fontSize=26.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).semantics {heading()})

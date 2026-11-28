@@ -45,7 +45,8 @@ class MovieReleasesTest {
                 1 -> SearchResult(listOf(release("exact", "Шрек (2001) BluRay")), more = true, nextCursor = "focused")
                 2 -> SearchResult(listOf(release("exact", "Шрек (2001) BluRay"), release("yearless", "Шрек 720p")), more = true, nextCursor = "broad")
                 3 -> SearchResult(emptyList(), listOf("tracker: offline"))
-                4 -> SearchResult(listOf(release("wrong", "Шрек 2 (2004) BluRay")))
+                4 -> SearchResult(listOf(release("partial", "Шрек (2001) 2160p")), listOf("tracker: offline"))
+                5 -> SearchResult(listOf(release("wrong", "Шрек 2 (2004) BluRay")))
                 else -> SearchResult(listOf(release("new", "Shrek (2001) 1080p", 10)))
             }
         }
@@ -55,12 +56,16 @@ class MovieReleasesTest {
         val failed = initial.loadMore(fetch)
         assertEquals(initial.result.releases, failed.result.releases)
         assertEquals(listOf("tracker: offline"), failed.result.failures)
-        val final = failed.loadMore(fetch).loadMore(fetch).result
+        assertEquals("broad", failed.result.nextCursor)
+        val partial = failed.loadMore(fetch)
+        assertEquals(listOf("exact", "partial", "yearless"), partial.result.releases.map { it.id })
+        assertEquals("broad", partial.result.nextCursor)
+        val final = partial.loadMore(fetch).loadMore(fetch).result
         assertFalse(final.more)
-        assertEquals(listOf("new", "exact", "yearless"), final.releases.map { it.id })
+        assertEquals(listOf("new", "exact", "partial", "yearless"), final.releases.map { it.id })
         assertEquals(listOf(
             Triple("Шрек 2001", 0, null), Triple("Шрек", 0, null), Triple("Шрек", 1, "broad"),
-            Triple("Шрек", 1, "broad"), Triple("Шрек 2001", 1, "focused"),
+            Triple("Шрек", 1, "broad"), Triple("Шрек", 1, "broad"), Triple("Шрек 2001", 1, "focused"),
         ), requests)
     }
 

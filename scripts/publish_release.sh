@@ -12,6 +12,30 @@ if [[ "${MJWATCH_DRY_RUN:-false}" == true ]]; then
   exit 0
 fi
 [[ "${GITHUB_REF:-}" == refs/heads/main ]]
+skip_reason=$(gh release download --repo "$GITHUB_REPOSITORY" --pattern update.json --output - | python3 -c '
+import json
+import re
+import sys
+from pathlib import Path
+
+def version(manifest):
+    name, code = manifest["versionName"], manifest["versionCode"]
+    if not isinstance(name, str) or not re.fullmatch(r"\d+\.\d+\.\d+", name) or type(code) is not int or not 0 < code < 2**31:
+        raise SystemExit("Invalid release version in update.json")
+    return tuple(map(int, name.split("."))), code
+
+published = json.load(sys.stdin)
+candidate = json.loads(Path(sys.argv[1]).read_text())
+latest_name, latest_code = version(published)
+candidate_name, candidate_code = version(candidate)
+if candidate_name <= latest_name or candidate_code <= latest_code:
+    print("Skipping publication. Candidate {} ({}), latest {} ({}).".format(
+        candidate["versionName"], candidate_code, published["versionName"], latest_code))
+' "$out/update.json")
+if [[ -n "$skip_reason" ]]; then
+  echo "$skip_reason"
+  exit 0
+fi
 VERSION_NAME=$(sed -n 's/^mjwatchVersionName=//p' gradle.properties)
 CHANGES=$(awk -v version="$VERSION_NAME" '
   $0 == "## " version {current=1; next}

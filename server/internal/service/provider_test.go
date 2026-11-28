@@ -229,6 +229,50 @@ func TestSnapshotWatermarkPaginationAndOwnership(t *testing.T) {
 		t.Fatal("shared snapshot expired before its TTL")
 	}
 }
+
+func TestFreshSnapshotKeepsOtherDevicesPaging(t *testing.T) {
+	s, phone := fixture(t)
+	other, err := Bootstrap(s.DB, "owner", "TV")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv := other["accessToken"].(string)
+	i, _ := s.identity(phone)
+	for n := 0; n < 33; n++ {
+		if _, err := s.DB.Exec("INSERT INTO entities VALUES(?, 'opening', ?, '{}', 1, 0, '', 0)", i.User, fmt.Sprintf("item-%03d", n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, first := call(t, s, phone, "GET", "snapshot?fresh=1", nil)
+	if code != http.StatusOK || first["more"] != true {
+		t.Fatal(code, first)
+	}
+	// A library change between requests requires a new snapshot for the TV.
+	mutation := Mutation{MutationID: Token(), Kind: "opening", Key: "later", Operation: "put",
+		Value: json.RawMessage(`{"title":"Later"}`), ServerEpoch: first["serverEpoch"].(string), HistoryEpoch: i.Epoch}
+	if code, body := call(t, s, phone, "POST", "mutations", mutation); code != http.StatusOK {
+		t.Fatal(code, body)
+	}
+	code, second := call(t, s, tv, "GET", "snapshot?fresh=1", nil)
+	if code != http.StatusOK || second["snapshotId"] == first["snapshotId"] || second["more"] != true {
+		t.Fatal(code, second)
+	}
+	for _, view := range []struct {
+		token string
+		first map[string]any
+		count int
+	}{{phone, first, 1}, {tv, second, 2}} {
+		code, page := call(t, s, view.token, "GET", "snapshot?snapshotId="+view.first["snapshotId"].(string)+"&offset=32", nil)
+		if code != http.StatusOK || len(page["entities"].([]any)) != view.count || page["cursor"] != view.first["cursor"] || page["more"] != false {
+			t.Fatal(code, page)
+		}
+	}
+	code, reused := call(t, s, phone, "GET", "snapshot?fresh=1", nil)
+	if code != http.StatusOK || reused["snapshotId"] != second["snapshotId"] {
+		t.Fatal("unchanged snapshot was not reused", code, reused)
+	}
+}
+
 func TestRetentionProducesTombstonesWithoutDeletingFavorites(t *testing.T) {
 	s, owner := fixture(t)
 	i, _ := s.identity(owner)

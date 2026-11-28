@@ -20,7 +20,7 @@ class CatalogSectionsUiTest {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         c.getSharedPreferences("playback-preferences",0).edit().clear().commit()
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).build()
+        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {
             for(section in CatalogSection.entries) {
                 val item=Metadata("tmdb:${if(section==CatalogSection.SERIES)"tv" else "movie"}:${900000+section.ordinal}","Карточка: ${section.label}",null,"Описание ${section.label}",kind=if(section==CatalogSection.SERIES)"tv" else "movie",animation=section in listOf(CatalogSection.ANIME,CatalogSection.CARTOONS),originalLanguage=if(section==CatalogSection.ANIME)"ja" else "ru")

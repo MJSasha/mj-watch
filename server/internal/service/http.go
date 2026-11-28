@@ -73,6 +73,7 @@ type Server struct {
 	managementSocket  string
 	searchWebSessions map[string]searchWebSession
 	searchWebClients  map[string]int
+	clientDiagnostics chan diagnosticBatch
 }
 
 func New(db *sql.DB, c Config) *Server {
@@ -80,7 +81,7 @@ func New(db *sql.DB, c Config) *Server {
 	memory := resources.Read()
 	recommended := memory.Streams()
 	streams, perUser := ReadStreamSettings(db).Effective(recommended)
-	return &Server{maxStreams: streams, maxStreamsPerUser: perUser, recommendedStreams: recommended, passwordSlots: make(chan struct{}, min(2, recommended)), playbackSlots: make(chan struct{}, recommended), uploadSlots: make(chan struct{}, min(2, recommended)), dummyPassword: dummy, DB: db, Config: c, Client: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, rates: map[string][]time.Time{}, streams: make(map[streamKey]*activeStream), stoppedStreams: make(map[streamKey]time.Time)}
+	return &Server{maxStreams: streams, maxStreamsPerUser: perUser, recommendedStreams: recommended, passwordSlots: make(chan struct{}, min(2, recommended)), playbackSlots: make(chan struct{}, recommended), uploadSlots: make(chan struct{}, min(2, recommended)), dummyPassword: dummy, DB: db, Config: c, Client: &http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, rates: map[string][]time.Time{}, streams: make(map[streamKey]*activeStream), stoppedStreams: make(map[streamKey]time.Time), clientDiagnostics: make(chan diagnosticBatch, 16)}
 }
 func (s *Server) limit(key string, n int, period time.Duration) bool {
 	s.mu.Lock()
@@ -218,6 +219,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case path == "diagnostics" && r.Method == "POST":
+		s.submitClientDiagnostics(w, r, i)
 	case path == "search/releases" && r.Method == "GET":
 		s.releaseSearch(w, r, i)
 	case path == "search/prowlarr-download" && r.Method == "GET":

@@ -8,7 +8,8 @@ import (
 )
 
 func (s *Server) snapshot(w http.ResponseWriter, r *http.Request, i identity) {
-	if r.URL.Query().Get("fresh") == "1" && !s.limit("fresh-snapshot:"+i.User, 6, time.Minute) {
+	fresh := r.URL.Query().Get("fresh") == "1"
+	if fresh && !s.limit("fresh-snapshot:"+i.User, 6, time.Minute) {
 		fail(w, 429, "rate_limited")
 		return
 	}
@@ -30,17 +31,23 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request, i identity) {
 	defer tx.Rollback()
 	var watermark, history int64
 	var epoch string
-	if id == "" && r.URL.Query().Get("fresh") != "1" {
-		tx.QueryRow("SELECT id FROM snapshots WHERE user_id=? AND created>? LIMIT 1", i.User, time.Now().Unix()-300).Scan(&id)
+	now := time.Now().Unix()
+	if id == "" {
+		// A fresh request may share a snapshot only at the current watermark.
+		// Older snapshots remain available to devices still reading their pages.
+		tx.QueryRow(`SELECT id FROM snapshots WHERE user_id=? AND created>?
+			AND history_epoch=(SELECT epoch FROM users WHERE id=?)
+			AND server_epoch=(SELECT value FROM settings WHERE key='server_epoch')
+			AND (NOT ? OR watermark=(SELECT COALESCE(MAX(cursor),0) FROM changes))
+			ORDER BY created DESC, rowid DESC LIMIT 1`, i.User, now-300, i.User, fresh).Scan(&id)
 	}
 	if id == "" {
-		tx.Exec("DELETE FROM snapshots WHERE user_id=?", i.User)
 		id = Token()
-		tx.Exec("DELETE FROM snapshots WHERE created<?", time.Now().Unix()-3600)
+		tx.Exec("DELETE FROM snapshots WHERE created<?", now-3600)
 		tx.QueryRow("SELECT COALESCE(MAX(cursor),0) FROM changes").Scan(&watermark)
 		tx.QueryRow("SELECT epoch FROM users WHERE id=?", i.User).Scan(&history)
 		tx.QueryRow("SELECT value FROM settings WHERE key='server_epoch'").Scan(&epoch)
-		if _, e = tx.Exec("INSERT INTO snapshots VALUES(?,?,?,?,?,?)", id, i.User, watermark, history, epoch, time.Now().Unix()); e == nil {
+		if _, e = tx.Exec("INSERT INTO snapshots VALUES(?,?,?,?,?,?)", id, i.User, watermark, history, epoch, now); e == nil {
 			_, e = tx.Exec(`INSERT INTO snapshot_entities SELECT ?,ROW_NUMBER() OVER(ORDER BY kind,key)-1,kind,key,value,revision,deleted FROM entities WHERE user_id=?`, id, i.User)
 		}
 		if e != nil {
@@ -48,7 +55,7 @@ func (s *Server) snapshot(w http.ResponseWriter, r *http.Request, i identity) {
 			return
 		}
 	} else {
-		if e = tx.QueryRow("SELECT watermark,history_epoch,server_epoch FROM snapshots WHERE id=? AND user_id=? AND created>?", id, i.User, time.Now().Unix()-3600).Scan(&watermark, &history, &epoch); e != nil {
+		if e = tx.QueryRow("SELECT watermark,history_epoch,server_epoch FROM snapshots WHERE id=? AND user_id=? AND created>?", id, i.User, now-3600).Scan(&watermark, &history, &epoch); e != nil {
 			fail(w, 409, "resync_required")
 			return
 		}

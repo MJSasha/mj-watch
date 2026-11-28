@@ -34,7 +34,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private val settings=Settings(app)
     val diagnostics=Diagnostics.get(app)
     val secrets=SecretStore(app)
-    private val db=Room.databaseBuilder(app,WatchDatabase::class.java,"watch.db").addMigrations(WatchDatabase.MIGRATION_1_2,WatchDatabase.MIGRATION_2_3).enableMultiInstanceInvalidation().build()
+    private val db=Room.databaseBuilder(app,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
     val dao=db.dao()
     data class LibrarySnapshot(val context:String="",val entries:List<LibraryEntry> = emptyList(),val positions:List<Progress> = emptyList(),val metadata:Map<String,Metadata> = emptyMap()) {
         val titles=libraryTitles(entries,metadata)
@@ -285,7 +285,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     fun retryReleaseSearch() {
         val current=state.value
         if(current.page=="releases") {
-            if(current.releaseSeason!=null && current.selectedMetadata!=null) findSeriesReleases(current.selectedMetadata,current.releaseSeason,
+            if(current.selectedMetadata?.kind=="movie" && movieSearch?.result?.more==true && current.failures.isNotEmpty()) loadMore()
+            else if(current.releaseSeason!=null && current.selectedMetadata!=null) findSeriesReleases(current.selectedMetadata,current.releaseSeason,
                 current.releaseEpisode,current.episodeTargetId,current.episodeDownload)
             else if(current.selectedMetadata?.kind=="movie") findReleases()
             else search(current.query,releasesOnly=true)

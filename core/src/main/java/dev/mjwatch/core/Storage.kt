@@ -49,7 +49,7 @@ data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedA
     @Transaction suspend fun clearLegacyHistory() {clearLegacyProgress();preserveLegacyFavorites();clearLegacyOpenings()}
     @Query("DELETE FROM library WHERE id=:id") suspend fun delete(id: String)
 }
-@Database(entities = [LibraryEntry::class, Progress::class,CachedMetadata::class,SyncEntity::class,OutboxEntry::class,SyncCursor::class], version = 3, exportSchema = false)
+@Database(entities = [LibraryEntry::class, Progress::class,CachedMetadata::class,SyncEntity::class,OutboxEntry::class,SyncCursor::class,SnapshotEntity::class], version = 4, exportSchema = false)
 abstract class WatchDatabase : RoomDatabase() {
     abstract fun dao(): WatchDao
     abstract fun syncDao(): SyncDao
@@ -67,14 +67,24 @@ abstract class WatchDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS metadataCache (id TEXT NOT NULL, json TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
             }
         }
+        private val MIGRATION_3_4=object:androidx.room.migration.Migration(3,4) {
+            override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS snapshotEntity (scope TEXT NOT NULL, kind TEXT NOT NULL, entityKey TEXT NOT NULL, json TEXT NOT NULL, revision INTEGER NOT NULL, deleted INTEGER NOT NULL, PRIMARY KEY(scope,kind,entityKey))")
+            }
+        }
+        val MIGRATIONS get() = arrayOf(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4)
     }
 }
 private val Context.configStore by preferencesDataStore("config", corruptionHandler=androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {emptyPreferences()})
-private val diagnosticsKey = booleanPreferencesKey("diagnostics")
+private val diagnosticsUploadKey = stringPreferencesKey("diagnostics-upload-scope")
 class Settings(private val context: Context) {
-    internal val diagnosticsEnabled = context.configStore.data.map { it[diagnosticsKey] ?: false }.distinctUntilChanged()
-    internal suspend fun setDiagnosticsEnabled(enabled: Boolean) {
-        context.configStore.edit { it[diagnosticsKey] = enabled }
+    internal val diagnosticsUploadScope = context.configStore.data.map { it[diagnosticsUploadKey] }.distinctUntilChanged()
+
+    internal suspend fun setDiagnosticsUpload(scope: String, enabled: Boolean) {
+        context.configStore.edit {
+            if (enabled) it[diagnosticsUploadKey] = scope
+            else if (it[diagnosticsUploadKey] == scope) it.remove(diagnosticsUploadKey)
+        }
     }
     val legacyHistoryHandled=context.configStore.data.map {it[booleanPreferencesKey("legacy-history-handled")] ?: false}
     suspend fun handleLegacyHistory(){context.configStore.edit {it[booleanPreferencesKey("legacy-history-handled")]=true}}

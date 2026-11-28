@@ -114,6 +114,7 @@ func (s *Server) Maintain(ctx context.Context) {
 	}
 }
 func (s *Server) maintenanceTick(ctx context.Context, now time.Time) {
+	s.maintainClientDiagnostics(now)
 	// Expired ephemeral data is safe to discard; changes/mutations retain replay semantics.
 	for _, query := range []string{
 		"DELETE FROM cache WHERE expires<?", "DELETE FROM snapshots WHERE created<?",
