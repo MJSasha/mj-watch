@@ -281,7 +281,7 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
   }
   try {
    call.execute().use {response->
-    if(!response.isSuccessful) throw HttpFailure(response.code)
+    if(!response.isSuccessful) throw response.toHttpFailure()
     val body=response.body ?: throw IOException("Пустой архив")
     if(body.contentLength()>=0&&body.contentLength()!=expectedSize) throw IOException("Размер резервной копии изменился. Обновите список")
     body.byteStream().use {copyBackup(it,out,expectedSize)}

@@ -80,6 +80,25 @@ class OfflineTransferTest {
         }
     }
 
+    @Test fun rateLimitPreservesRetryDelayAndPartialDownload() = runBlocking {
+        MockWebServer().use { server ->
+            val part = temporary.newFile()
+            val partial = payload.copyOf(41)
+            part.writeBytes(partial)
+            val errorBody = """{"code":"rate_limited"}"""
+            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "30").setBody(errorBody))
+            val request = Request.Builder().url(server.url("/stream")).build()
+
+            val failure = runCatching { transferOfflineFile(OkHttpClient(), request, part, 257) {} }.exceptionOrNull()
+            assertTrue(failure is HttpFailure)
+            failure as HttpFailure
+            assertEquals(429, failure.status)
+            assertEquals(30L, failure.retryAfterSeconds)
+            assertEquals(errorBody, failure.responseBody)
+            assertArrayEquals(partial, part.readBytes())
+        }
+    }
+
     @Test fun recoveryRejectsChangedTorrentFilePathOrLength() = runBlocking {
         val hash = "1".repeat(40)
         val file = TorrentFile(3, "S01E04.mp4", 128)

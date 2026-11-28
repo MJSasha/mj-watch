@@ -37,7 +37,7 @@ internal suspend fun transferOfflineFile(
         }
         try {
             call.execute().use { response ->
-                if (response.code != 200 && response.code != 206) throw HttpFailure(response.code)
+                if (response.code != 200 && response.code != 206) throw response.toHttpFailure()
                 val body = response.body ?: throw OfflineProblem("Сервер вернул пустой файл")
                 val mime = body.contentType()?.type
                 if (mime == "text" || body.contentType()?.subtype in setOf("json", "xml", "html"))

@@ -50,6 +50,16 @@ fun guardedClient(config: Config): OkHttpClient {
         }.build()
 }
 class HttpFailure(val status:Int,val retryAfterSeconds:Long?=null,val responseBody:String?=null):IOException(when(status) {401 -> "HTTP 401: сервер требует авторизацию";403 -> "HTTP 403: сервер запрещает доступ. Проверьте доступность API из вашей сети и требования сервиса";429 -> "HTTP 429: слишком частые запросы. ${retryAfterSeconds?.let {"Повторите через $it с"} ?: "Подождите и повторите поиск"}";in 300..399 -> "HTTP $status: перенаправление запрещено; укажите конечный адрес";else -> "Сервер ответил HTTP $status"})
+internal fun Response.toHttpFailure(): HttpFailure {
+    val retry = header("Retry-After")?.let { value ->
+        value.toLongOrNull() ?: runCatching {
+            java.time.ZonedDateTime.parse(value, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond() -
+                java.time.Instant.now().epochSecond
+        }.getOrNull()
+    }?.coerceAtLeast(0)
+    val details = try { peekBody(65536).string() } catch (_: IOException) { null }
+    return HttpFailure(code, retry, details)
+}
 suspend fun OkHttpClient.bytes(request: Request, limit: Long = 10L*1024*1024, allowMagnetRedirect:Boolean=false): ByteArray = suspendCancellableCoroutine { c ->
     val call=newCall(request); c.invokeOnCancellation { call.cancel() }
     call.enqueue(object : Callback {
@@ -61,10 +71,7 @@ suspend fun OkHttpClient.bytes(request: Request, limit: Long = 10L*1024*1024, al
                     require(location.length<=65536);validateMagnet(location)
                     if(c.isActive) c.resume(location.toByteArray());return
                 }
-                if(!r.isSuccessful) {
-                    val retry=r.header("Retry-After")?.let {value -> value.toLongOrNull() ?: runCatching {java.time.ZonedDateTime.parse(value,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond()-java.time.Instant.now().epochSecond}.getOrNull()}?.coerceAtLeast(0)
-                    throw HttpFailure(r.code,retry,r.peekBody(65536).string())
-                }
+                if(!r.isSuccessful) throw r.toHttpFailure()
                 val b=r.body ?: throw IOException("Пустой ответ")
                 require(b.contentLength() <= limit) { "Ответ превышает лимит" }
                 val output=java.io.ByteArrayOutputStream(); b.byteStream().use { input ->
