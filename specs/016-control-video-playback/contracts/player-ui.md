@@ -1,0 +1,10 @@
+# Player UI Contract
+
+Use the [approved reference](../design/approved-player.png) for composition and styling. The image is the design target. Validation uses the running build for the revision under review.
+
+- In the visible player header put the title and `Сезон 1 · Серия 2` on one line when they fit. On a compact display, keep the episode text readable by wrapping it or truncating the title first. A film shows its title. If only the episode is known, show the episode alone. Use a clean file label in the episode list when no number is available.
+- Open the panel from the right over the full-size video. Use the approved dark blurred surface, rounded rows and a green-to-blue highlight. Keep the timeline's x/y position, length, hit area and progress mapping independent of panel state. The panel may obscure the right section and intercept input while open.
+- Use the same panel treatment for series, video settings, and audio/subtitles. Episodes use text rows without thumbnails. Where multiple seasons are available, allow selection by season and open on the current episode. Mark the current episode with `Сейчас`. Selecting a different row calls the existing switch action once.
+- TV focus has a distinct visible outline. Opening moves focus into the panel. Back closes the innermost menu first and restores focus to its opener. On touch, provide accessible rows and an explicit close control. Ensure panel content scrolls at compact heights and large font sizes.
+- Keep the softened playback icons, thin rounded gradient fill, muted remaining/buffered track, and white thumb with soft halo from the approved final image. Draw buffered progress only when the player exposes a valid buffered position. Preserve play/pause, jump, seek, and accessibility semantics.
+- Blur only the video layer within the panel. A dark scrim supplies readable contrast immediately, including on unavailable and protected surfaces. Controls remain sharp and film playback remains usable through the same settings.

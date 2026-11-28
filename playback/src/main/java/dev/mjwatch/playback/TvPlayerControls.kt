@@ -14,16 +14,18 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -43,7 +45,6 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
@@ -54,6 +55,7 @@ import kotlinx.coroutines.delay
     onBackHandler:((()->Unit)?)->Unit, mediaInteraction:Int=0, now:()->Long={SystemClock.uptimeMillis()},
     startup:PlaybackStatus?=null, artwork:PlaybackArtwork?=null, metrics:PlaybackLoadingMetrics?=null, progress:StartupLoadingProgress?=null,
     skipSegments:List<SkipSegment> = emptyList(), advanceAfterCredits:(Boolean)->Boolean={false},
+    episodeLabel:String="", onEpisodes:()->Unit={},
 ) {
     val statusRipple=LocalRippleConfiguration.current
     val windowFocused=LocalWindowInfo.current.isWindowFocused
@@ -67,7 +69,7 @@ import kotlinx.coroutines.delay
     var position by remember {mutableLongStateOf(0)}; var duration by remember {mutableLongStateOf(0)}
     var playing by remember {mutableStateOf(false)}; var ready by remember {mutableStateOf(false)}
     var seekable by remember {mutableStateOf(false)}
-    var episodePanel by remember {mutableStateOf(false)}
+    var bufferedPosition by remember { mutableLongStateOf(-1L) }
     var requestedFocus by remember {mutableStateOf(playFocus)}
     var modalReturn by remember {mutableStateOf(tracksFocus)}
     var lastFocused by remember {mutableStateOf(rootFocus)}
@@ -85,7 +87,7 @@ import kotlinx.coroutines.delay
     var centerHandled by remember {mutableStateOf(false)}
     var repeats by remember {mutableIntStateOf(0)}
     var timelineFocused by remember {mutableStateOf(false)}
-    val modal=externalPanel||episodePanel
+    val modal=externalPanel
     val splash=updateTransition(startup,label="Playback splash")
     val splashBlocking=startup!=null||splash.currentState!=null
     val blockingStatus=splashBlocking||status!=null&&!status.compact
@@ -114,7 +116,6 @@ import kotlinx.coroutines.delay
     fun back() {
         interact()
         when {
-            episodePanel -> episodePanel=false
             remote.preview!=null -> remote.cancelSeek()
             remote.prompt!=null && status==null -> dismissPrompt()
             else -> onBack()
@@ -137,7 +138,7 @@ import kotlinx.coroutines.delay
             player()?.let {p ->
                 position=p.currentPosition.coerceAtLeast(0);duration=p.duration.coerceAtLeast(0)
                 playing=p.playWhenReady;ready=p.playbackState==Player.STATE_READY||p.duration>0
-                seekable=p.isCurrentMediaItemSeekable
+                seekable=p.isCurrentMediaItemSeekable;bufferedPosition=p.bufferedPosition
                 val index=currentIndex
                 val queue=currentEpisodes
                 val episode=queue.getOrNull(index)
@@ -231,7 +232,7 @@ import kotlinx.coroutines.delay
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=28.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)) {
                     IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel;down=if(ready)playFocus else FocusRequester.Cancel}.tvPlayerFocus(!modal),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,"Назад")}
-                    Column(Modifier.weight(1f)) {Text(title,fontSize=18.sp,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis);Text(episodes.getOrNull(episodeIndex)?.path ?: "MJWatch",maxLines=1,overflow=TextOverflow.Ellipsis,fontSize=12.sp,color=Color(0xFFB3C6DE))}
+                    PlayerHeader(title,episodeLabel,Modifier.weight(1f))
                     if(ready) {
                         @Composable fun headerButton(target:FocusRequester)=Modifier.size(48.dp).then(controlFocus(target))
                             .focusProperties {down=playFocus}
@@ -241,7 +242,7 @@ import kotlinx.coroutines.delay
                                     true
                                 }
                             }.tvPlayerFocus(!modal)
-                        if(episodes.isNotEmpty()) IconButton(modifier=Modifier.testTag("player-episodes").then(headerButton(episodesFocus)),onClick={interact();openPanel(episodesFocus){episodePanel=true}}) {Icon(Icons.Outlined.List,"Выбор серии")}
+                        if(episodes.size>1) IconButton(modifier=Modifier.testTag("player-episodes").then(headerButton(episodesFocus)),onClick={interact();openPanel(episodesFocus,onEpisodes)}) {Icon(Icons.Outlined.List,"Выбор серии")}
                         IconButton(modifier=Modifier.testTag("player-tracks").then(headerButton(tracksFocus)),onClick={interact();openPanel(tracksFocus,onTracks)}) {Icon(Icons.Outlined.Subtitles,"Аудио и субтитры")}
                         IconButton(modifier=Modifier.testTag("player-video").focusProperties {right=FocusRequester.Cancel}.then(headerButton(videoFocus)),onClick={interact();openPanel(videoFocus,onVideo)}) {Icon(Icons.Outlined.Settings,"Параметры видео")}
                     }
@@ -269,17 +270,17 @@ import kotlinx.coroutines.delay
                                 else -> false
                             }
                         },thumb={},track={
-                            PlayerTimelineTrack(shown,duration,episodeSegments,PlayerMint,focused=timelineFocused&&!modal)
+                            PlayerTimelineTrack(shown,duration,episodeSegments,bufferedPosition,focused=timelineFocused&&!modal)
                         })
                         Text(playerTime(duration,shown),fontSize=12.sp,color=Color(0xFFF4F4FA),modifier=Modifier.widthIn(min=40.dp).testTag("player-duration"))
                     }
                     Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         @Composable fun buttonModifier(target:FocusRequester=remember {FocusRequester()})=Modifier.size(48.dp).then(controlFocus(target)).focusProperties {up=if(seekable)timelineFocus else backFocus;down=FocusRequester.Cancel}.tvPlayerFocus(!modal)
-                        if(episodes.size>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.testTag("player-previous-episode").focusProperties {left=FocusRequester.Cancel}.then(buttonModifier()),onClick={interact();onEpisode(episodeIndex-1)}) {Icon(Icons.Outlined.SkipPrevious,"Предыдущая серия")}
-                        IconButton(modifier=Modifier.focusProperties {if(episodeIndex<=0)left=FocusRequester.Cancel}.then(buttonModifier()),enabled=seekable,onClick={interact();seek(-1)}) {Icon(Icons.Outlined.Replay10,"Назад на 10 секунд")}
-                        IconButton(onClick={interact();player()?.let {if(it.playWhenReady)it.pause() else it.play()}},modifier=Modifier.size(width=52.dp,height=48.dp).testTag("player-play").then(buttonModifier(playFocus))) {Icon(if(playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,if(playing) "Пауза" else "Воспроизвести",Modifier.size(24.dp))}
-                        IconButton(modifier=buttonModifier(),enabled=seekable,onClick={interact();seek(1)}) {Icon(Icons.Outlined.Forward10,"Вперёд на 10 секунд")}
-                        if(episodes.size>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodes.lastIndex,modifier=Modifier.testTag("player-next-episode").then(buttonModifier()),onClick={interact();onEpisode(episodeIndex+1)}) {Icon(Icons.Outlined.SkipNext,"Следующая серия")}
+                        if(episodes.size>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.testTag("player-previous-episode").focusProperties {left=FocusRequester.Cancel}.then(buttonModifier()),onClick={interact();onEpisode(episodeIndex-1)}) {Icon(Icons.Rounded.SkipPrevious,"Предыдущая серия")}
+                        IconButton(modifier=Modifier.focusProperties {if(episodeIndex<=0)left=FocusRequester.Cancel}.then(buttonModifier()),enabled=seekable,onClick={interact();seek(-1)}) {Icon(Icons.Rounded.Replay10,"Назад на 10 секунд")}
+                        IconButton(onClick={interact();player()?.let {if(it.playWhenReady)it.pause() else it.play()}},modifier=Modifier.size(width=52.dp,height=48.dp).testTag("player-play").then(buttonModifier(playFocus))) {Icon(if(playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,if(playing) "Пауза" else "Воспроизвести",Modifier.size(24.dp))}
+                        IconButton(modifier=buttonModifier(),enabled=seekable,onClick={interact();seek(1)}) {Icon(Icons.Rounded.Forward10,"Вперёд на 10 секунд")}
+                        if(episodes.size>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodes.lastIndex,modifier=Modifier.testTag("player-next-episode").then(buttonModifier()),onClick={interact();onEpisode(episodeIndex+1)}) {Icon(Icons.Rounded.SkipNext,"Следующая серия")}
                     }
                     }
                 }
@@ -330,25 +331,7 @@ import kotlinx.coroutines.delay
                     PlaybackStatusOverlay(status,onRetry,onBack,focusAction=true,metrics=metrics,onAudioRecovery=onTracks)
                 }
             }
-            if(episodePanel&&episodes.isNotEmpty()) AlertDialog(onDismissRequest={episodePanel=false},title={Text("Выбор серии")},text={
-                val initialIndex=remember {episodeIndex.coerceIn(0,episodes.lastIndex)}
-                val listState=rememberLazyListState(initialFirstVisibleItemIndex=initialIndex)
-                val selectedFocus=remember {FocusRequester()}
-                LaunchedEffect(Unit) {withFrameNanos {};selectedFocus.requestFocus()}
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max=320.dp).testTag("player-episode-list"),state=listState) {
-                    itemsIndexed(episodes) {index,episode ->
-                        TextButton(modifier=(if(index==initialIndex)Modifier.focusRequester(selectedFocus) else Modifier).fillMaxWidth().tvPlayerFocus(true),
-                            onClick={episodePanel=false;interact();onEpisode(index)}) {
-                            val path=episode.path.replace('\\','/')
-                            Column(Modifier.fillMaxWidth()) {
-                                Text("${if(index==episodeIndex)"▶ " else ""}${path.substringAfterLast('/')}",maxLines=2,overflow=TextOverflow.Ellipsis)
-                                val directory=path.substringBeforeLast('/',"")
-                                if(directory.isNotEmpty()) Text(directory,style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            },confirmButton={TextButton(modifier=Modifier.tvPlayerFocus(true),onClick={episodePanel=false}) {Text("Закрыть")}})
+
         }
     }
 }

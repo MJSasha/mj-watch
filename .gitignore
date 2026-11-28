@@ -14,3 +14,9 @@ dist/
 
 core/src/main/assets/server/
 **/__pycache__/
+
+*.class
+*.iml
+*.log
+.env*
+out/

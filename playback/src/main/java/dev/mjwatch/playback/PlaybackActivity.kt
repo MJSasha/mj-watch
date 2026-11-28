@@ -10,11 +10,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.view.KeyEvent
+import android.view.PixelCopy
+import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -23,7 +28,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -49,6 +53,8 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
 private const val INITIAL_BUFFER_MS = 1500
+
+private fun formatPlaybackSpeed(speed: Float): String = "${speed.toString().removeSuffix(".0")}×"
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackActivity : ComponentActivity() {
@@ -138,6 +144,10 @@ class PlaybackActivity : ComponentActivity() {
     private var stablePlayback:Job?=null
     private var retries=0
     private var panel: android.app.AlertDialog?=null
+    private var panelBack: (() -> Unit)? = null
+    private var panelBackground: PlaybackMenuBackground? = null
+    private var panelFrame: PlaybackMenuFrame? = null
+    private var panelSession = 0
     private var startedAt=0L
     private lateinit var diagnostics: Diagnostics
     private var decoderRecoveryPending: DecoderFallback.Recovery? = null
@@ -180,6 +190,14 @@ class PlaybackActivity : ComponentActivity() {
         root.addView(backdrop,FrameLayout.LayoutParams(-1,-1))
         view=PlayerView(this).apply {setBackgroundColor(android.graphics.Color.TRANSPARENT);setShutterBackgroundColor(android.graphics.Color.BLACK);setShowSubtitleButton(true); setShowNextButton(false); setShowPreviousButton(false); setShowFastForwardButton(true); setShowRewindButton(true); controllerShowTimeoutMs=if((getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled) 0 else 4000 }
         val surface = view.videoSurfaceView as SurfaceView
+        surface.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = clearPanelFrame()
+            override fun surfaceDestroyed(holder: SurfaceHolder) = clearPanelFrame()
+        })
+        surface.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) clearPanelFrame()
+        }
         val content = surface.parent as FrameLayout
         val shutter = content.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)
         frozenFrame = VideoFreezeFrame(this)
@@ -187,7 +205,7 @@ class PlaybackActivity : ComponentActivity() {
         root.addView(view,FrameLayout.LayoutParams(-1,-1))
         view.useController=false
         overlay=androidx.compose.ui.platform.ComposeView(this).apply {setContent {
-            PlayerControls(player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status?.let {if(offline)it.copy(backLabel="К загрузкам") else it},onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks()},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=episodes.size,episodeIndex=episodeIndex,episodeLabel=episodes.getOrNull(episodeIndex)?.path.orEmpty(),onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=episodes,externalPanel=panelOpen||inPip,skipSegments=skipSegments,onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
+            PlayerControls(player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status?.let {if(offline)it.copy(backLabel="К загрузкам") else it},onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks()},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=episodes.size,episodeIndex=episodeIndex,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=episodes,externalPanel=panelOpen||inPip,skipSegments=skipSegments,onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
                 torrentStats,streamBytesPerSecond,intent.getIntExtra("trackerSeeders",-1).takeIf {it>=0},streamBytesReceived),progress=startupProgress)
         }}
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
@@ -544,6 +562,8 @@ class PlaybackActivity : ComponentActivity() {
         val config=playbackConfig ?: return false
         if(!::player.isInitialized||released||index==episodeIndex||episodeLoad?.isActive==true)return false
         if(!offline&&!validStreamUri(episode.uri,config))return false
+        panel?.dismiss()
+        clearPanelFrame()
         save(completed)
         val previousWrite=lastProgressWrite
         episodeLoad?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();handler.removeCallbacksAndMessages(null)
@@ -773,6 +793,58 @@ class PlaybackActivity : ComponentActivity() {
         player.trackSelectionParameters=updated.build()
     }
 
+    private fun episodeIdentity(index: Int): EpisodeNumber {
+        val parsed = episodeNumber(episodes[index].path)
+        val explicitSeason = intent.getIntExtra("segmentSeason", -1).takeIf { it >= 0 && index == episodeIndex }
+        val explicitEpisode = intent.getIntExtra("segmentEpisode", -1).takeIf { it >= 0 && index == episodeIndex }
+        val queueSeason = intent.getIntExtra(EXTRA_SEGMENT_QUEUE_SEASON, -1).takeIf { it >= 0 }
+        return EpisodeNumber(explicitSeason ?: parsed.season ?: queueSeason, explicitEpisode ?: parsed.episode)
+    }
+
+    private fun currentEpisodeLabel(): String {
+        val metadata = intent.getStringExtra("metadataId").orEmpty()
+        if (metadata.startsWith("tmdb:movie:")) return ""
+        val knownSeason = intent.getIntExtra("segmentSeason", -1).takeIf { it >= 0 }
+        val knownEpisode = intent.getIntExtra("segmentEpisode", -1).takeIf { it >= 0 }
+        val knownSeries = metadata.startsWith("tmdb:tv:") || knownSeason != null || knownEpisode != null
+        val identity = when {
+            episodeIndex in episodes.indices -> episodeIdentity(episodeIndex)
+            knownSeries -> episodeNumber(intent.getStringExtra("path").orEmpty()).let {
+                EpisodeNumber(knownSeason ?: it.season, knownEpisode ?: it.episode)
+            }
+            else -> return ""
+        }
+        return if (knownSeries || episodes.size > 1 || identity.season != null) {
+            playbackEpisodeLabel(identity.season, identity.episode)
+        } else ""
+    }
+
+    private fun showEpisodes() {
+        val identities = episodes.indices.map(::episodeIdentity)
+        val seasons = episodes.indices.groupBy { identities[it].season }
+        if (seasons.isEmpty()) return
+
+        fun seasonLabel(season: Int?) = season?.let { "Сезон $it" } ?: "Сезон неизвестен"
+        fun showSeason(season: Int?, focusSeasonPicker: Boolean = false) {
+            val indices = seasons.getValue(season)
+            val rows = indices.map { index ->
+                PlaybackMenuRow(episodes[index].episodeDisplayName(identities[index].episode),
+                    value = "Сейчас".takeIf { index == episodeIndex }, selected = index == episodeIndex)
+            }
+            val chooseSeason = if (seasons.size <= 1) null else seasonLabel(season) to {
+                val choices = seasons.keys.toList()
+                showPlaybackMenu("Сезоны", choices.map { PlaybackMenuRow(seasonLabel(it), opensMenu = true, selected = it == season) },
+                    selection = choices.indexOf(season), parent = { showSeason(season, focusSeasonPicker = true) }) { choice, _ ->
+                    showSeason(choices[choice])
+                }
+            }
+            showPlaybackMenu("Выбор серии", rows, selection = indices.indexOf(episodeIndex).coerceAtLeast(0),
+                headerAction = chooseSeason, focusHeaderAction = focusSeasonPicker) { row, _ -> switchEpisode(indices[row]) }
+        }
+        val currentSeason = identities.getOrNull(episodeIndex)?.season
+        showSeason(if (currentSeason in seasons) currentSeason else seasons.keys.first())
+    }
+
     private fun tracks() {
         if(!::player.isInitialized||released)return
         val audioRecovery = status?.audioRecovery == true
@@ -799,7 +871,7 @@ class PlaybackActivity : ComponentActivity() {
         val rows = if (audioRecovery) trackRows + PlaybackMenuRow("Продолжить без звука", Icons.Outlined.VolumeOff)
             else listOf(PlaybackMenuRow("Субтитры выключены", Icons.Outlined.SubtitlesOff,
                 selected=choices.none {(group,index)->group.type==C.TRACK_TYPE_TEXT&&group.isTrackSelected(index)})) + trackRows
-        showPlaybackMenu(if (audioRecovery) "Аудиодорожки" else "Аудио и субтитры",Icons.Outlined.Subtitles,rows) {which,_ ->
+        showPlaybackMenu(if (audioRecovery) "Аудиодорожки" else "Аудио и субтитры",rows) {which,_ ->
             val builder=player.trackSelectionParameters.buildUpon()
             val selected=visibleChoices.getOrNull(if (audioRecovery) which else which-1)
             val preferences=getSharedPreferences("playback-preferences",MODE_PRIVATE)
@@ -851,7 +923,7 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun handlePlaybackBack() {
-        panel?.let { it.dismiss(); return }
+        if (panel != null) { handlePanelBack(); return }
         val handleTvBack = tvBackHandler
         // The activity updates the status before the TV controls can recompose for the new episode.
         if (!intent.getBooleanExtra("mobile", true) && status?.compact != false && handleTvBack != null) {
@@ -862,7 +934,7 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun exitPlayback() {save();finish()}
-    private fun videoSettings() {
+    private fun videoSettings(selection: Int = 0) {
         if(!::player.isInitialized||released)return
         val preferences=getSharedPreferences("playback-preferences",MODE_PRIVATE)
         val heights=player.currentTracks.groups.filter {it.type==C.TRACK_TYPE_VIDEO}.flatMap {group->
@@ -874,28 +946,30 @@ class PlaybackActivity : ComponentActivity() {
         val autoNext=preferences.getBoolean("auto-next",true)
         val heightLimit=preferences.getInt("max-video-height",Int.MAX_VALUE)
         val rows=buildList {
-            add(PlaybackMenuRow("Скорость",Icons.Outlined.Speed,"${player.playbackParameters.speed}×",opensMenu=true))
+            add(PlaybackMenuRow("Скорость",Icons.Outlined.Speed,formatPlaybackSpeed(player.playbackParameters.speed),opensMenu=true))
             add(PlaybackMenuRow("Масштаб",Icons.Outlined.AspectRatio,fitLabels.getOrNull(fitModes.indexOf(view.resizeMode)),opensMenu=true))
-            add(PlaybackMenuRow("Автопереход",Icons.Outlined.SkipNext,if(autoNext)"Вкл" else "Выкл"))
+            add(PlaybackMenuRow("Автопереход",Icons.Outlined.SkipNext,if(autoNext)"Вкл" else "Выкл",selected=autoNext))
             add(PlaybackMenuRow("Пропуск фрагментов",Icons.Outlined.FastForward,opensMenu=true))
-            add(PlaybackMenuRow("Буфер",Icons.Outlined.Storage,"${bufferTargetBytes/1048576} МиБ",opensMenu=true))
+            add(PlaybackMenuRow("Буфер",Icons.Outlined.Storage,preferences.getInt("buffer-mib", 0).let { if (it == 0) "Авто" else "$it МиБ" },opensMenu=true))
             if(heights.size>1)add(PlaybackMenuRow("Качество",Icons.Outlined.HighQuality,
                 if(heightLimit==Int.MAX_VALUE)"Авто" else "До ${heightLimit}p",opensMenu=true))
         }
-        showPlaybackMenu("Параметры видео",Icons.Outlined.Settings,rows) {which,_ -> when(which) {
+        showPlaybackMenu("Параметры видео",rows,selection=selection) {which,_ ->
+            val returnToVideo = { videoSettings(which) }
+            when(which) {
             0 -> {
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
-                showPlaybackMenu("Скорость",Icons.Outlined.Speed,speeds.map {
-                    PlaybackMenuRow("${it}×",selected=player.playbackParameters.speed==it)
-                }) {selection,_ ->
+                showPlaybackMenu("Скорость",speeds.map {
+                    PlaybackMenuRow(formatPlaybackSpeed(it),selected=player.playbackParameters.speed==it)
+                }, parent = returnToVideo) {selection,_ ->
                     val speed=speeds[selection]
                     player.setPlaybackSpeed(speed)
                     preferences.edit().putFloat("speed",speed).apply()
                 }
             }
-            1 -> showPlaybackMenu("Масштаб",Icons.Outlined.AspectRatio,fitLabels.mapIndexed {index,label->
+            1 -> showPlaybackMenu("Масштаб",fitLabels.mapIndexed {index,label->
                 PlaybackMenuRow(label,selected=view.resizeMode==fitModes[index])
-            }) {selection,_ ->
+            }, parent = returnToVideo) {selection,_ ->
                 view.resizeMode=fitModes[selection]
                 preferences.edit().putInt("resize-mode",view.resizeMode).apply()
             }
@@ -908,7 +982,7 @@ class PlaybackActivity : ComponentActivity() {
                 val options=listOf(PlaybackMenuRow("Авто",value="${bufferPlan.recommendedBytes/1048576} МиБ",selected=saved==0))+
                     choices.map {PlaybackMenuRow("$it МиБ",value=if(it==maximum)"Максимум" else null,selected=it==saved)}
                 val buffered=((player.bufferedPosition-player.currentPosition).coerceAtLeast(0)/1000)
-                showPlaybackMenu("Буфер",Icons.Outlined.Storage,options,
+                showPlaybackMenu("Буфер",options, parent = returnToVideo,
                     subtitle="Загружено $buffered с. Размер применяется при следующем запуске видео.") {selection,_ ->
                     preferences.edit().putInt("buffer-mib",if(selection==0)0 else choices[selection-1]).apply()
                     Toast.makeText(this,"Буфер сохранён для следующего запуска видео",Toast.LENGTH_SHORT).show()
@@ -917,7 +991,7 @@ class PlaybackActivity : ComponentActivity() {
             5 -> {
                 val options=listOf(PlaybackMenuRow("Авто",selected=heightLimit==Int.MAX_VALUE))+
                     heights.map {PlaybackMenuRow("До ${it}p",selected=heightLimit==it)}
-                showPlaybackMenu("Качество",Icons.Outlined.HighQuality,options) {selection,_ ->
+                showPlaybackMenu("Качество",options,parent=returnToVideo) {selection,_ ->
                     val limit=if(selection==0)Int.MAX_VALUE else heights[selection-1]
                     save()
                     player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(Int.MAX_VALUE,limit).build()
@@ -927,7 +1001,7 @@ class PlaybackActivity : ComponentActivity() {
         }}
     }
 
-    private fun showSkipSettings(preferences:android.content.SharedPreferences) {
+    private fun showSkipSettings(preferences:android.content.SharedPreferences, selection: Int = 0) {
         val kinds=SegmentKind.entries
         val icons=listOf(Icons.Outlined.Movie,Icons.Outlined.History,Icons.Outlined.Subtitles,Icons.Outlined.SkipNext)
         val timing=preferences.autoSkip()
@@ -938,21 +1012,21 @@ class PlaybackActivity : ComponentActivity() {
             PlaybackMenuRow(durationTitle,Icons.Outlined.Timer,value=autoSkipDurationLabel(timing.seconds),opensMenu=true),
         )+
             kinds.mapIndexed {index,kind->PlaybackMenuRow(kind.label,icons[index],selected=preferences.segmentEnabled(kind))}
-        showPlaybackMenu("Пропуск фрагментов",Icons.Outlined.FastForward,options,toggleRows=true,onCredits={
+        showPlaybackMenu("Пропуск фрагментов",options,toggleRows=true,selection=selection,parent={videoSettings(3)},onCredits={
             runCatching {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://skipdb.tv/license")))}
         }) {index,checked->
             when(index) {
-                0 -> showPlaybackMenu(startTitle,Icons.Outlined.Timer,AutoSkipStart.entries.map {
+                0 -> showPlaybackMenu(startTitle,AutoSkipStart.entries.map {
                     PlaybackMenuRow(it.label,selected=it==timing.start)
-                }) {selection,_->
+                }, parent={showSkipSettings(preferences, 0)}) {selection,_->
                     preferences.edit().putString(AUTO_SKIP_START,AutoSkipStart.entries[selection].name).apply()
-                    showSkipSettings(preferences)
+                    showSkipSettings(preferences, 0)
                 }
-                1 -> showPlaybackMenu(durationTitle,Icons.Outlined.Timer,AUTO_SKIP_DURATIONS.map {
+                1 -> showPlaybackMenu(durationTitle,AUTO_SKIP_DURATIONS.map {
                     PlaybackMenuRow(autoSkipDurationLabel(it),selected=it==timing.seconds)
-                }) {selection,_->
+                }, parent={showSkipSettings(preferences, 1)}) {selection,_->
                     preferences.edit().putInt(AUTO_SKIP_SECONDS,AUTO_SKIP_DURATIONS[selection]).apply()
-                    showSkipSettings(preferences)
+                    showSkipSettings(preferences, 1)
                 }
                 else -> preferences.edit().putBoolean(kinds[index-2].preferenceKey(),checked).apply()
             }
@@ -960,25 +1034,92 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun showPlaybackMenu(
-        title:String, icon:ImageVector, rows:List<PlaybackMenuRow>, subtitle:String?=null,
-        toggleRows:Boolean=false, onCredits:(()->Unit)?=null, choose:(Int,Boolean)->Unit,
+        title: String,
+        rows: List<PlaybackMenuRow>,
+        subtitle: String? = null,
+        toggleRows: Boolean = false,
+        onCredits: (() -> Unit)? = null,
+        selection: Int = 0,
+        parent: (() -> Unit)? = null,
+        headerAction: Pair<String, () -> Unit>? = null,
+        focusHeaderAction: Boolean = false,
+        choose: (Int, Boolean) -> Unit,
     ) {
-        val mobile=intent.getBooleanExtra("mobile",true)
-        val dialog=createPlaybackMenu(this,title,icon,rows,!mobile,subtitle,toggleRows,onCredits,choose)
-        panel=dialog;panelOpen=true
+        val mobile = intent.getBooleanExtra("mobile", true)
+        val previous = panel
+        val background = PlaybackMenuBackground(this)
+        val dialog = createPlaybackMenu(this, title, rows, !mobile, subtitle, toggleRows, onCredits,
+            selection, background, animate = previous == null, headerAction = headerAction, focusHeaderAction = focusHeaderAction,
+            back = { handlePanelBack() }, choose = choose)
+        panel = dialog
+        panelBack = parent
+        panelOpen = true
+        panelBackground = background
+        dialog.setOnCancelListener { if (panel === dialog) parent?.invoke() }
         dialog.setOnDismissListener {
-            if(panel===dialog){
-                panel=null;panelOpen=false
-                if(mobile)overlay.requestFocus()
+            if (panel === dialog) {
+                panel = null
+                panelBack = null
+                panelOpen = false
+                clearPanelFrame()
+                panelBackground = null
+                if (mobile) overlay.requestFocus()
             }
         }
+        previous?.dismiss()
         dialog.show()
+        background.bind(panelFrame)
+        if (previous == null) capturePanelFrame()
     }
+
+    private fun handlePanelBack() {
+        val returnToParent = panelBack
+        if (returnToParent != null) returnToParent() else panel?.dismiss()
+    }
+
+    private fun clearPanelFrame() {
+        panelSession++
+        panelFrame = null
+        panelBackground?.bind(null)
+    }
+
+    private fun capturePanelFrame() {
+        if (Build.VERSION.SDK_INT < 31 || !firstFrame || released || inPip) return
+        val surface = view.videoSurfaceView as? SurfaceView ?: return
+        if (!surface.holder.surface.isValid || !surface.isShown || surface.width <= 0 || surface.height <= 0) return
+
+        val location = IntArray(2)
+        surface.getLocationOnScreen(location)
+        val bounds = Rect(location[0], location[1], location[0] + surface.width, location[1] + surface.height)
+        val scale = minOf(1f, 480f / maxOf(surface.width, surface.height))
+        val bitmap = Bitmap.createBitmap((surface.width * scale).toInt().coerceAtLeast(1),
+            (surface.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val request = ++panelSession
+        try {
+            PixelCopy.request(surface, bitmap, { result ->
+                surface.getLocationOnScreen(location)
+                if (result == PixelCopy.SUCCESS && request == panelSession && panel?.isShowing == true &&
+                    surface.holder.surface.isValid && location[0] == bounds.left &&
+                    location[1] == bounds.top && surface.width == bounds.width() && surface.height == bounds.height()) {
+                    val frame = PlaybackMenuFrame(bitmap, bounds)
+                    panelFrame = frame
+                    panelBackground?.bind(frame)
+                } else {
+                    bitmap.recycle()
+                }
+            }, Handler(Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            bitmap.recycle()
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) { if(::player.isInitialized&&!released) { outState.putLong("position",player.currentPosition); outState.putBoolean("playing",player.playWhenReady); outState.putFloat("speed",player.playbackParameters.speed);outState.putInt("resize-mode",view.resizeMode) }; super.onSaveInstanceState(outState) }
     override fun onStop() { if(::player.isInitialized&&!released&&!isInPictureInPictureMode) { player.pause(); save() }; super.onStop() }
-    override fun onPictureInPictureModeChanged(inPictureInPictureMode:Boolean,newConfig:Configuration) { super.onPictureInPictureModeChanged(inPictureInPictureMode,newConfig); inPip=inPictureInPictureMode; overlay.visibility=if(inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE }
+    override fun onPictureInPictureModeChanged(inPictureInPictureMode:Boolean,newConfig:Configuration) { super.onPictureInPictureModeChanged(inPictureInPictureMode,newConfig); inPip=inPictureInPictureMode; if(inPictureInPictureMode){panel?.dismiss();clearPanelFrame()}; overlay.visibility=if(inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE }
     private fun releasePlayer() {if(!released) {released=true;startupJob?.cancel();episodeLoad?.cancel();segmentLookup?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();session?.release();if(::player.isInitialized) player.release()}}
     override fun onDestroy() {
+        panel?.dismiss()
+        clearPanelFrame()
         artworkJob?.cancel()
         artwork?.loader?.shutdown()
         save()

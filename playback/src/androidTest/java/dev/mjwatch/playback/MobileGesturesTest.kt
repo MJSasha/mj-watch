@@ -33,6 +33,7 @@ class MobileGesturesTest {
     private val player=Proxy.newProxyInstance(Player::class.java.classLoader,arrayOf(Player::class.java)) {proxy,method,args->when(method.name) {
         "getCurrentPosition"->position
         "getDuration"->100_000L
+        "getBufferedPosition"->position
         "getPlaybackState"->Player.STATE_READY
         "isPlaying","getPlayWhenReady"->false
         "isCurrentMediaItemSeekable"->seekable
@@ -74,15 +75,13 @@ class MobileGesturesTest {
             compose.mainClock.advanceTimeBy(300)
             timeline.assertContentDescriptionContains("Опенинг, 0:20 – 0:30",substring=true)
             val pixels=compose.onNodeWithTag("player-timeline-track",useUnmergedTree=true).captureToImage().toPixelMap()
-            fun isBlue(fraction:Float):Boolean {
-                val x=(pixels.width*fraction).toInt()
-                return (pixels.height/2-3..pixels.height/2+3).any {y->
-                    val color=pixels[x,y]
-                    color.red<.5f&&color.green>.65f&&color.blue>.8f
-                }
+            val markerY = pixels.height / 2 - with(compose.density) { 2.dp.roundToPx() }
+            fun hasMarker(fraction: Float): Boolean {
+                val color = pixels[(pixels.width * fraction).toInt(), markerY]
+                return color.red < .5f && color.green > .65f && color.blue > .8f
             }
-            for(fraction in listOf(.05f,.25f,.70f,.95f))assertTrue("Missing range at $fraction",isBlue(fraction))
-            for(fraction in listOf(.15f,.35f,.80f))assertFalse("Range leaked into gap at $fraction",isBlue(fraction))
+            for (fraction in listOf(.05f, .25f, .70f, .95f)) assertTrue("Missing range at $fraction", hasMarker(fraction))
+            for (fraction in listOf(.15f, .35f, .80f)) assertFalse("Range leaked into gap at $fraction", hasMarker(fraction))
         }
         compose.waitUntil(5000) {compose.onAllNodesWithTag("player-timeline").fetchSemanticsNodes().isNotEmpty()}
         assertRanges()

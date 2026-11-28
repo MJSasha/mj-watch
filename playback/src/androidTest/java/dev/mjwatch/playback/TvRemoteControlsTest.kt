@@ -47,6 +47,7 @@ class TvRemoteControlsTest {
     private val fake=Proxy.newProxyInstance(Player::class.java.classLoader,arrayOf(Player::class.java)) {proxy,method,args -> when(method.name) {
         "getCurrentPosition" -> position
         "getDuration" -> 1_000_000L
+        "getBufferedPosition" -> position
         "isPlaying","getPlayWhenReady" -> playing
         "getPlaybackState" -> Player.STATE_READY
         "isCurrentMediaItemSeekable" -> true
@@ -62,7 +63,7 @@ class TvRemoteControlsTest {
         visible=shown
         compose.setContent {
             Box(Modifier.fillMaxSize().background(frame)) {
-            TvPlayerControls({fake},"Test",visible,false,status,{retries++}, {visible=it},{exits++},{panel=true},{panel=true},queue,0,{selected=it;transitions++},panel,{back=it},now={clock},startup=status.takeIf {startsWithSplash})
+            TvPlayerControls({fake},"Test",visible,false,status,{retries++}, {visible=it},{exits++},{panel=true},{panel=true},queue,0,{selected=it;transitions++},panel,{back=it},now={clock},startup=status.takeIf {startsWithSplash},onEpisodes={panel=true})
             BackHandler {if(panel)panel=false else back?.invoke()}
             }
         }
@@ -131,7 +132,7 @@ class TvRemoteControlsTest {
     }
     @Test fun episodePanelBackRestoresItsOpeningButton() {
         start(true);focus("player-episodes");key(Key.DirectionCenter)
-        compose.onNodeWithText("Выбор серии").assertExists()
+        assertTrue(panel)
         pressBack();compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithTag("player-episodes").assertIsFocused()
         assertEquals(0,selected)

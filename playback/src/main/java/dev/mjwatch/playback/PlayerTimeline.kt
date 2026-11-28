@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -34,17 +35,24 @@ internal fun PlayerTimelineTrack(
     position: Long,
     duration: Long,
     segments: List<SkipSegment>,
-    accent: Color,
+    bufferedPosition: Long,
     focused: Boolean = false,
 ) {
     Canvas(Modifier.fillMaxWidth().height(7.dp).testTag("player-timeline-track")) {
         val y = size.height / 2
         val x = size.width * (position.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
-        val thickness = (if (focused) 3.dp else 2.dp).toPx()
+        val thickness = 2.dp.toPx()
         val start = Offset(0f, y)
         val thumb = Offset(x, y)
-        drawLine(Color(0xFF78818A), start, Offset(size.width, y), thickness, StrokeCap.Round)
-        drawLine(accent, start, thumb, thickness, StrokeCap.Round)
+        drawLine(Color(0xFF68696B), start, Offset(size.width, y), thickness, StrokeCap.Round)
+        if (duration > 0 && bufferedPosition in position..duration) {
+            val bufferedX = size.width * (bufferedPosition.toFloat() / duration)
+            drawLine(Color(0xFFA7BBC9), start, Offset(bufferedX, y), thickness, StrokeCap.Round)
+        }
+        if (x > 0f) {
+            val fill = Brush.horizontalGradient(listOf(Color(0xFF45FF91), Color(0xFF00E5FF)), endX = x)
+            drawLine(fill, start, thumb, thickness, StrokeCap.Round)
+        }
 
         val markerHeight = 6.dp.toPx()
         for (segment in segments) {
@@ -59,10 +67,9 @@ internal fun PlayerTimelineTrack(
             )
         }
 
-        if (focused) {
-            drawCircle(Color(0xFF101722), 7.5.dp.toPx(), thumb)
-            drawCircle(Color(0xFFF4F4FA), 7.5.dp.toPx(), thumb, style = Stroke(1.5.dp.toPx()))
-        }
-        drawCircle(accent, (if (focused) 4.5.dp else 3.5.dp).toPx(), thumb)
+        drawCircle(PlayerMint.copy(alpha = .18f), 9.dp.toPx(), thumb)
+        if (focused) drawCircle(Color.White, 8.dp.toPx(), thumb, style = Stroke(1.5.dp.toPx()))
+        drawCircle(Color.White, 3.5.dp.toPx(), thumb)
+        drawCircle(PlayerMint, 3.5.dp.toPx(), thumb, style = Stroke(.6.dp.toPx()))
     }
 }

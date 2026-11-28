@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.playback.PlaybackActivity
 import dev.mjwatch.playback.PlaybackEpisode
@@ -144,6 +145,11 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_RIGHT);focused("player-video")
         key(KeyEvent.KEYCODE_DPAD_CENTER);capture("06-video-panel")
         selectDialog(0);capture("07-speed-panel")
+        key(KeyEvent.KEYCODE_BACK)
+        instrumentation.runOnMainSync {
+            val panel=field(activity()!!,"panel") as android.app.AlertDialog
+            Assert.assertEquals("Скорость",panel.listView.selectedItem)
+        }
         key(KeyEvent.KEYCODE_BACK);focused("player-video");capture("08-video-return")
         key(KeyEvent.KEYCODE_DPAD_DOWN);focused("player-play")
         key(KeyEvent.KEYCODE_DPAD_UP);focused("player-timeline");capture("09a-timeline-focused")
@@ -314,6 +320,8 @@ class TvPlayerBehaviorTest {
             Assert.assertFalse(preferences.getBoolean("skip-segment-intro",true))
         }
         key(KeyEvent.KEYCODE_BACK)
+        assertRows("Скорость","Масштаб","Автопереход","Пропуск фрагментов","Буфер")
+        key(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(5000) {
             runCatching {compose.onNodeWithTag("player-video").assertIsFocused();true}.getOrDefault(false)
         }
@@ -328,6 +336,7 @@ class TvPlayerBehaviorTest {
         val folder=java.io.File(instrumentation.targetContext.getExternalFilesDir(null),"issue-32-player/"+InstrumentationRegistry.getArguments().getString("evidenceDir","720p")).apply {mkdirs()}
         fun capture(name:String) {
             compose.waitForIdle()
+            if (name.endsWith("-dialog")) UiDevice.getInstance(instrumentation).waitForIdle()
             java.io.File(folder,"$name.png").outputStream().use {
                 Assert.assertTrue(instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
             }

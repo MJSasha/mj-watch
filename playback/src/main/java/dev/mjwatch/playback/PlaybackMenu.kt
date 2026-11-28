@@ -5,20 +5,29 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -28,6 +37,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import kotlin.math.roundToInt
 
 internal data class PlaybackMenuRow(
@@ -38,8 +50,6 @@ internal data class PlaybackMenuRow(
     val opensMenu: Boolean = false,
 )
 
-private const val SURFACE = 0xFF222232.toInt()
-private const val SURFACE_HIGH = 0xFF2B2C40.toInt()
 private const val TEXT = 0xFFF4F4FA.toInt()
 private const val MUTED = 0xFFB6BACD.toInt()
 private val ACCENT = PlayerMint.toArgb()
@@ -48,12 +58,17 @@ private val ACCENT = PlayerMint.toArgb()
 internal fun createPlaybackMenu(
     context: Context,
     title: String,
-    icon: ImageVector,
     rows: List<PlaybackMenuRow>,
     tv: Boolean,
     subtitle: String? = null,
     toggleRows: Boolean = false,
     onCredits: (() -> Unit)? = null,
+    selection: Int = 0,
+    background: PlaybackMenuBackground,
+    animate: Boolean,
+    headerAction: Pair<String, () -> Unit>?,
+    focusHeaderAction: Boolean,
+    back: () -> Unit,
     choose: (Int, Boolean) -> Unit,
 ): AlertDialog {
     val themed = ContextThemeWrapper(context, android.R.style.Theme_Material_Dialog_Alert)
@@ -63,6 +78,16 @@ internal fun createPlaybackMenu(
         setColor(color)
         cornerRadius = dp(radius).toFloat()
     }
+    fun highlight() = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(0xC01D7757.toInt(), 0xC0185274.toInt()),
+    ).apply { cornerRadius = dp(16).toFloat() }
+
+    fun focusBackground() = android.graphics.drawable.StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), surface(0x20FFFFFF, 12).apply { setStroke(dp(2), TEXT) })
+        addState(intArrayOf(), surface(android.graphics.Color.TRANSPARENT, 12))
+    }
+
     fun text(color: Int, size: Float, weight: Boolean = false) = TextView(themed).apply {
         setTextColor(color)
         textSize = size
@@ -95,11 +120,7 @@ internal fun createPlaybackMenu(
 
     val header = LinearLayout(themed).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(22), dp(18), dp(22), dp(12))
-        addView(iconView().apply {
-            background = surface(SURFACE_HIGH, 12)
-            bind(icon, ACCENT)
-        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
+        setPadding(dp(20), dp(8), dp(12), dp(8))
         addView(LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL
             addView(text(TEXT, 22f, weight = true).apply {
@@ -107,7 +128,15 @@ internal fun createPlaybackMenu(
                 ViewCompat.setAccessibilityHeading(this, true)
             })
             if (subtitle != null) addView(text(MUTED, 14f).apply { this.text = subtitle })
-        })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(iconView().apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Закрыть"
+            isFocusable = true
+            this.background = focusBackground()
+            bind(Icons.Outlined.Close, TEXT)
+            setOnClickListener { back() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
     }
 
     data class RowViews(val icon: ImageView, val label: TextView, val value: TextView, val end: ImageView)
@@ -117,7 +146,6 @@ internal fun createPlaybackMenu(
             val view = convertView ?: LinearLayout(themed).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = dp(52)
-                setPadding(dp(20), dp(6), dp(20), dp(6))
                 val row = RowViews(iconView(), text(TEXT, 16f), text(MUTED, 14f), iconView())
                 addView(row.icon, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(14) })
                 addView(row.label.apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
@@ -131,17 +159,24 @@ internal fun createPlaybackMenu(
             val row = rows[position]
             views.icon.visibility = if (row.icon == null) View.GONE else View.VISIBLE
             views.icon.bind(row.icon, if (checked[position]) ACCENT else MUTED)
+            view.background = InsetDrawable(
+                if (checked[position]) highlight() else surface(0x22FFFFFF, 16),
+                dp(2), dp(3), dp(2), dp(3),
+            )
+            view.setPadding(dp(20), dp(6), dp(20), dp(6))
             views.label.text = row.label
             ViewCompat.setStateDescription(view, when {
                 toggleRows && !row.opensMenu -> if (checked[position]) "Включено" else "Выключено"
                 checked[position] -> "Выбрано"
                 else -> null
             })
+            views.value.setTextColor(if (checked[position]) ACCENT else MUTED)
             views.value.text = row.value
+            views.value.maxWidth = dp(110)
             views.value.visibility = if (row.value == null) View.GONE else View.VISIBLE
             val end = when {
                 toggleRows && !row.opensMenu -> if (checked[position]) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank
-                checked[position] -> Icons.Outlined.Check
+                checked[position] && row.value == null -> Icons.Outlined.Check
                 row.opensMenu -> Icons.AutoMirrored.Outlined.KeyboardArrowRight
                 else -> null
             }
@@ -151,37 +186,108 @@ internal fun createPlaybackMenu(
         }
     }
 
-    val builder = AlertDialog.Builder(themed).setCustomTitle(header)
-    if (toggleRows) builder.setAdapter(adapter, null).setPositiveButton("Готово", null)
-    else builder.setAdapter(adapter) { _, index -> choose(index, true) }
+    val headerButton = headerAction?.let { (label, action) ->
+        text(TEXT, 16f).apply {
+            this.text = label
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(dp(16), 0, dp(16), 0)
+            isFocusable = true
+            this.background = focusBackground()
+            setOnClickListener { action() }
+        }
+    }
+    val panelHeader = LinearLayout(themed).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(header)
+        if (headerButton != null) {
+            addView(headerButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(4)) })
+        }
+    }
+    val builder = AlertDialog.Builder(themed).setCustomTitle(panelHeader).setAdapter(adapter, null)
     if (onCredits != null) builder.setNeutralButton("SkipDB · ODbL") { _, _ -> onCredits() }
     val dialog = builder.create()
-    // Install the list and set the final window bounds before the entrance animation starts.
     dialog.create()
+    dialog.setCanceledOnTouchOutside(false)
+    dialog.setOnKeyListener { _, keyCode, event ->
+        if (keyCode != KeyEvent.KEYCODE_BACK) return@setOnKeyListener false
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) back()
+        true
+    }
     dialog.window?.apply {
-        setBackgroundDrawable(surface(SURFACE, 20))
-        setDimAmount(.65f)
-        setLayout(dp(minOf(if (tv) 480 else 440, context.resources.configuration.screenWidthDp - 32)),
-            ViewGroup.LayoutParams.WRAP_CONTENT)
+        setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        setGravity(Gravity.RIGHT or Gravity.TOP)
+        WindowCompat.setDecorFitsSystemWindows(this, false)
+        val width = context.resources.configuration.screenWidthDp
+        setLayout(dp(maxOf(320, (width * .37f).roundToInt()).coerceAtMost(width)), ViewGroup.LayoutParams.MATCH_PARENT)
+        setWindowAnimations(if (animate) R.style.PlaybackPanelAnimation else 0)
+        val content = decorView.findViewById<FrameLayout>(android.R.id.content)
+        content.addView(background, 0, FrameLayout.LayoutParams(-1, -1))
+        WindowCompat.getInsetsController(this, decorView).hide(WindowInsetsCompat.Type.systemBars())
     }
     dialog.listView.apply {
         divider = null
-        setPadding(dp(8), 0, dp(8), dp(10))
-        selector = InsetDrawable(surface(SURFACE_HIGH, 12).apply {
-            if (tv) setStroke(dp(2), TEXT)
-        }, dp(2))
-        if (toggleRows) setOnItemClickListener { _, _, index, _ ->
-            if (rows[index].opensMenu) {
-                dialog.dismiss()
+        clipToPadding = false
+        setPadding(dp(16), 0, dp(16), dp(8))
+        setDrawSelectorOnTop(true)
+        selector = InsetDrawable(highlight().apply {
+            alpha = if (tv) 155 else 90
+            if (tv) setStroke(dp(3), TEXT)
+        }, dp(2), dp(3), dp(2), dp(3))
+        setOnItemClickListener { _, _, index, _ ->
+            if (toggleRows && !rows[index].opensMenu) {
+                checked[index] = !checked[index]
+                choose(index, checked[index])
+                adapter.notifyDataSetChanged()
+            } else {
                 choose(index, true)
-                return@setOnItemClickListener
+                if (!rows[index].opensMenu) dialog.dismiss()
             }
-            checked[index] = !checked[index]
-            choose(index, checked[index])
-            adapter.notifyDataSetChanged()
+        }
+        if (tv && !(focusHeaderAction && headerButton?.requestFocus() == true)) requestFocus()
+        if (rows.isNotEmpty()) {
+            val index = selection.coerceIn(rows.indices)
+            if (tv) setSelection(index) else setSelectionFromTop(index, 0)
         }
     }
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(ACCENT)
-    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(MUTED)
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
+        setTextColor(MUTED)
+        setOnClickListener { onCredits?.invoke() }
+    }
     return dialog
+}
+
+/** A frame belongs to a single panel session and is aligned in screen coordinates. */
+internal data class PlaybackMenuFrame(val bitmap: Bitmap, val bounds: Rect)
+
+internal class PlaybackMenuBackground(context: Context) : FrameLayout(context) {
+    private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.MATRIX }
+    private var boundFrame: PlaybackMenuFrame? = null
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        setBackgroundColor(android.graphics.Color.BLACK)
+        addView(image, LayoutParams(-1, -1))
+        addView(View(context).apply { setBackgroundColor(0xBA202122.toInt()) }, LayoutParams(-1, -1))
+    }
+
+    fun bind(frame: PlaybackMenuFrame?) {
+        boundFrame = frame
+        image.setImageDrawable(null)
+        if (Build.VERSION.SDK_INT < 31 || frame == null) return
+        doOnLayout {
+            if (boundFrame !== frame) return@doOnLayout
+            val location = IntArray(2)
+            getLocationOnScreen(location)
+            image.imageMatrix = Matrix().apply {
+                setScale(frame.bounds.width().toFloat() / frame.bitmap.width,
+                    frame.bounds.height().toFloat() / frame.bitmap.height)
+                postTranslate((frame.bounds.left-location[0]).toFloat(), (frame.bounds.top-location[1]).toFloat())
+            }
+            val radius = 22 * resources.displayMetrics.density
+            image.setRenderEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP))
+            image.setImageBitmap(frame.bitmap)
+        }
+    }
 }

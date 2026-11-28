@@ -48,3 +48,10 @@ class PlaybackQueue private constructor(private val file:AtomicFile,val token:St
         }
     }
 }
+
+internal fun playbackEpisodeLabel(season: Int?, episode: Int?): String =
+    listOfNotNull(season?.let { "Сезон $it" }, episode?.let { "Серия $it" }).joinToString(" · ")
+
+internal fun PlaybackEpisode.episodeDisplayName(episode: Int?): String =
+    episode?.let { "Серия $it" } ?: path.replace('\\', '/').substringAfterLast('/')
+        .filterNot(Char::isISOControl).trim().ifBlank { "Видео" }

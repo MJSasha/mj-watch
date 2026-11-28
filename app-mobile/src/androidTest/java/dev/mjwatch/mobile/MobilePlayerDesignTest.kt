@@ -33,7 +33,7 @@ class MobilePlayerDesignTest {
     @After fun closePlayer() {instrumentation.runOnMainSync {PlaybackActivity.stopActivePlayback()}}
 
     @Test fun nativePhoneChromeKeepsTouchActionsAndPlaybackWithoutActionLabels() {
-        val queue=(1..2).map {PlaybackEpisode("asset:///demo.mp4","Серия $it.mp4",it)}
+        val queue=(1..2).map {PlaybackEpisode("asset:///demo.mp4","Demo.S0${it}E0${it}.mp4",it)}
         instrumentation.targetContext.startActivity(Intent(instrumentation.targetContext,PlaybackActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("mobile",true).putExtra("uri",queue[0].uri)
             .putExtra("title","Тихая орбита · Проверка мобильного плеера").putExtra("path",queue[0].path)
@@ -50,8 +50,29 @@ class MobilePlayerDesignTest {
         ui.waitUntil(5000) {ui.onAllNodesWithContentDescription("Воспроизвести").fetchSemanticsNodes().isNotEmpty()}
         val folder=File(instrumentation.targetContext.getExternalFilesDir(null),"mobile-player-design/"+
             InstrumentationRegistry.getArguments().getString("evidenceDir","phone")).apply {mkdirs()}
-        fun capture(name:String) {ui.waitForIdle();Assert.assertTrue(UiDevice.getInstance(instrumentation).takeScreenshot(File(folder,"$name.png")))}
+        val device=UiDevice.getInstance(instrumentation)
+        fun capture(name:String) {
+            ui.waitForIdle()
+            if (name == "episode-panel" || name == "video-menu") device.waitForIdle()
+            Assert.assertTrue(device.takeScreenshot(File(folder,"$name.png")))
+        }
         capture("initial")
+        ui.onNodeWithText("Сезон 1 · Серия 1").assertIsDisplayed()
+        val timeline=ui.onNodeWithTag("player-timeline")
+        val timelineBounds=timeline.fetchSemanticsNode().boundsInRoot
+        fun text(label:String)=checkNotNull(device.wait(
+            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(label)),5000))
+        fun closePanel()=checkNotNull(device.wait(
+            androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.desc("Закрыть")),5000)).click()
+        ui.onNodeWithTag("player-episodes").performClick()
+        text("Сейчас")
+        capture("episode-panel")
+        text("Сезон 1").click()
+        text("Сезон 2")
+        closePanel()
+        text("Сейчас")
+        closePanel()
+        ui.waitUntil(5000) {runCatching {timeline.fetchSemanticsNode().boundsInRoot==timelineBounds}.getOrDefault(false)}
         for(label in listOf("Назад","Предыдущая серия","Назад на 10 секунд","Воспроизвести","Вперёд на 10 секунд","Следующая серия","Аудио и субтитры","Параметры видео","Картинка в картинке")) {
             try {ui.onNodeWithContentDescription(label).assertIsDisplayed().assertHasClickAction()
                 .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)}
@@ -68,8 +89,13 @@ class MobilePlayerDesignTest {
             dialog?.isShowing==true&&speedLabels.any {it.isShown}
         }}
         capture("video-menu")
-        ui.runOnUiThread {currentDialog()?.cancel()}
+        text("Скорость").click()
+        text("1×")
+        closePanel()
+        text("Масштаб")
+        closePanel()
         ui.waitUntil(5000) {ui.runOnUiThread {currentDialog()?.isShowing!=true}}
+        Assert.assertEquals(timelineBounds,timeline.fetchSemanticsNode().boundsInRoot)
         // Start visual evidence in touch mode even if the previous test used a TV remote.
         ui.onNodeWithTag("player-gestures").performTouchInput {click(center)}
         ui.waitUntil(5000) {ui.onAllNodesWithTag("player-play").fetchSemanticsNodes().isEmpty()}

@@ -141,14 +141,17 @@ class SeriesPlaybackUiTest {
                 instrumentation.runOnMainSync {
                     (field(player,"player") as Player).pause()
                 }
+                val device=UiDevice.getInstance(instrumentation)
+                fun visibleText(text:String)=device.wait(
+                    androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(text)),5000)
+                compose.onNodeWithText("Сезон 1 · Серия $count").assertIsDisplayed()
                 compose.onNodeWithTag("player-episodes").performClick()
-                val list=hasTestTag("player-episode-list")
-                val lastInPlayer=hasText(filename(count),substring=true) and hasAnyAncestor(list)
-                compose.waitUntil(5000) {compose.onAllNodes(lastInPlayer).fetchSemanticsNodes().isNotEmpty()}
-                compose.onNode(lastInPlayer).assertIsDisplayed()
-                compose.onNode(hasText(filename(1),substring=true) and hasAnyAncestor(list)).assertDoesNotExist()
-                compose.onNode(list).performScrollToIndex(0)
-                compose.onNode(hasText(filename(1),substring=true) and hasAnyAncestor(list)).assertIsDisplayed()
+                Assert.assertNotNull(visibleText("Сейчас"))
+                Assert.assertNotNull(visibleText("Серия $count"))
+                device.pressDPadUp()
+                device.pressDPadCenter()
+                Assert.assertSame(player,awaitEpisode(count-1))
+                compose.onNodeWithText("Сезон 1 · Серия ${count-1}").assertIsDisplayed()
             } finally {
                 instrumentation.runOnMainSync {player.finish()}
             }
