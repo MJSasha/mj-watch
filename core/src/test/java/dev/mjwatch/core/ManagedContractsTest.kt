@@ -27,6 +27,22 @@ class ManagedContractsTest {
   assertFalse(HttpFailure(401,responseBody="<html>Unauthorized</html>").isLoginRequired())
  }
 
+ @Test fun incompleteSessionResponseLeavesExistingCredentialsAlone() {
+  val context=RuntimeEnvironment.getApplication()
+  val config=Config(connectionMode="managed",managedUrl="https://session.example",serverId="server",userId="viewer")
+  val prefs=context.getSharedPreferences("credentials",android.content.Context.MODE_PRIVATE)
+  val key="refresh:${endpoint(config.managedUrl).origin()}:${config.scope}"
+  prefs.edit().putString(key,"existing-encrypted-value").commit()
+  val api=ManagedApi(config,SecretStore(context))
+  val incomplete=JSONObject().put("refreshToken","replacement")
+
+  val error=runCatching {api.saveTokens(incomplete)}.exceptionOrNull()
+
+  assertTrue(error is IOException)
+  assertEquals("Сервер вернул неполные данные сессии",error?.message)
+  assertEquals("existing-encrypted-value",prefs.getString(key,null))
+ }
+
  @Test fun oldConfigDefaultsToDirectAndExportsNeverTransferAccountTrust(){
   val old=decodeConfig("{\"schemaVersion\":1,\"torrServer\":\"http://192.168.1.2:8090\"}")
   assertEquals("direct",old.connectionMode);assertFalse(old.historyEnabled)

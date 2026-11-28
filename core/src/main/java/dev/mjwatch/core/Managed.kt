@@ -303,7 +303,14 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
   saveTokens(result)
  }
  suspend fun refresh()=refreshIfCurrent(access())
- fun saveTokens(result:JSONObject) {val key="${base.origin()}:${config.scope}";secrets.put("refresh:$key",result.getString("refreshToken"));secrets.put("access:$key",result.getString("accessToken"));secrets.put("expires:$key",(System.currentTimeMillis()+result.optLong("expiresIn",900)*1000).toString())}
+ fun saveTokens(result:JSONObject) {
+  val refresh=result.opt("refreshToken") as? String
+  val access=result.opt("accessToken") as? String
+  if(refresh.isNullOrBlank()||access.isNullOrBlank()) throw IOException("Сервер вернул неполные данные сессии")
+  val key="${base.origin()}:${config.scope}"
+  val expires=System.currentTimeMillis()+result.optLong("expiresIn",900)*1000
+  secrets.putAll(mapOf("refresh:$key" to refresh,"access:$key" to access,"expires:$key" to expires.toString()))
+ }
  /** Preserve rotated credentials when handing a verified bootstrap session to the account scope. */
  fun sessionTokens():JSONObject {
   val key="${base.origin()}:${config.scope}"
