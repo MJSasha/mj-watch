@@ -552,6 +552,17 @@ func TestRangeOwnershipAndStreamRevocation(t *testing.T) {
 		}
 	}
 }
+
+type observeResponseWrite struct {
+	*httptest.ResponseRecorder
+	beforeWrite func()
+}
+
+func (w observeResponseWrite) Write(data []byte) (int, error) {
+	w.beforeWrite()
+	return w.ResponseRecorder.Write(data)
+}
+
 func TestBackupOnLiveWALAndRestoreInvalidatesCredentials(t *testing.T) {
 	s, token := fixture(t)
 	dir := t.TempDir()
@@ -580,7 +591,18 @@ func TestBackupOnLiveWALAndRestoreInvalidatesCredentials(t *testing.T) {
 	request := httptest.NewRequest("POST", "/api/v1/admin/backups/test.mjwb/download", strings.NewReader(`{"password":"`+ownerPassword+`"}`))
 	request.Header.Set("Authorization", "Bearer "+token)
 	recorder := httptest.NewRecorder()
-	s.ServeHTTP(recorder, request)
+	s.passwordSlots = make(chan struct{}, 1)
+	s.ServeHTTP(observeResponseWrite{recorder, func() {
+		if recorder.Body.Len() > 0 {
+			return
+		}
+		code, body := call(t, s, "", "POST", "auth/login", map[string]string{
+			"name": "owner", "password": ownerPassword, "device": "second device",
+		})
+		if code != http.StatusOK {
+			t.Fatalf("sign-in during backup delivery: %d %v", code, body)
+		}
+	}}, request)
 	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Length") != strconv.Itoa(len(raw)) || !bytes.Equal(recorder.Body.Bytes(), raw) {
 		t.Fatalf("backup response status=%d length=%s bytes=%d", recorder.Code, recorder.Header().Get("Content-Length"), recorder.Body.Len())
 	}

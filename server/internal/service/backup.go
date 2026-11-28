@@ -351,12 +351,13 @@ func (s *Server) backups(w http.ResponseWriter, r *http.Request, path string, i 
 		s.DB.QueryRow("SELECT password FROM users WHERE id=?", i.User).Scan(&encoded)
 		select {
 		case s.passwordSlots <- struct{}{}:
-			defer func() { <-s.passwordSlots }()
 		default:
 			fail(w, 429, "authentication_busy")
 			return
 		}
-		if !CheckPassword(encoded, v.Password) {
+		verified := CheckPassword(encoded, v.Password)
+		<-s.passwordSlots
+		if !verified {
 			fail(w, 401, "reauthentication_required")
 			return
 		}
