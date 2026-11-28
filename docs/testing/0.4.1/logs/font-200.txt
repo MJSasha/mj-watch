@@ -1,8 +1,0 @@
-
-dev.mjwatch.mobile.SettingsUiTest:..
-
-Time: 8.41
-
-OK (2 tests)
-
-

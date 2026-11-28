@@ -10,6 +10,7 @@ tmp/
 dist/
 
 .codex-attachments/
+/.codegraph/
 
 core/src/main/assets/server/
 **/__pycache__/

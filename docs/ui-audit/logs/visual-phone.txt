@@ -1,8 +1,0 @@
-
-dev.mjwatch.mobile.AuditScreensTest:.
-
-Time: 15.742
-
-OK (1 test)
-
-

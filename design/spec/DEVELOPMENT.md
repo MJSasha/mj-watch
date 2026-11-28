@@ -16,8 +16,7 @@ MJAnime — источник визуального языка и UX-инвар�
 
 ## 2. Комплект дизайна и правило разрешения расхождений
 
-- `../archive/initial-v1/index.html`: альбом 24 статичных редактируемых макетов; навигация альбома работает, UI внутри кадров демонстрационный.
-- `../archive/initial-v1/screens/*.jpg`: 10 TV, 13 mobile, 1 tablet и обзорный борд.
+- [Первоначальные макеты и обзорный экран](https://github.com/MJSasha/mj-watch/tree/b01d1c52fa59d4d3eaba198cd9997bbdfed0a911/design/archive/initial-v1) доступны в истории Git.
 - [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md): размеры, компоненты, фокус, движение, доступность.
 - [FLOWS.md](FLOWS.md): экраны, переходы, Back, ошибки, состояния.
 - [INTEGRATIONS.md](INTEGRATIONS.md): контракты Jackett/TorrServer/метаданных, отмена и безопасность.

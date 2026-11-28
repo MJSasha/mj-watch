@@ -1,8 +1,0 @@
-
-dev.mjwatch.mobile.TabletTest:.
-
-Time: 3.428
-
-OK (1 test)
-
-
