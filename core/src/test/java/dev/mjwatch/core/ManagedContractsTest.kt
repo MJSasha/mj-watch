@@ -14,6 +14,16 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class ManagedContractsTest {
+ @Test fun onlyExplicitRejectionOfRefreshRequiresSigningInAgain() {
+  val rejectedBody="""{"code":"login_required"}"""
+  val rejected=HttpFailure(401,responseBody=rejectedBody)
+  assertTrue(rejected.isLoginRequired())
+  assertEquals("Сессия закончилась. Войдите заново.",safeError(ManagedSessionExpired("scope","https://fixture.invalid",rejected)))
+  assertFalse(HttpFailure(503,responseBody=rejectedBody).isLoginRequired())
+  assertFalse(HttpFailure(401,responseBody="""{"code":"invalid_credentials"}""").isLoginRequired())
+  assertFalse(HttpFailure(401,responseBody="<html>Unauthorized</html>").isLoginRequired())
+ }
+
  @Test fun oldConfigDefaultsToDirectAndExportsNeverTransferAccountTrust(){
   val old=decodeConfig("{\"schemaVersion\":1,\"torrServer\":\"http://192.168.1.2:8090\"}")
   assertEquals("direct",old.connectionMode);assertFalse(old.historyEnabled)

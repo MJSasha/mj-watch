@@ -14,7 +14,7 @@ import android.net.NetworkCapabilities
 
 enum class ServerMoveStatus { CHECKING, RETRY, CONNECTED }
 
-data class ManagedState(val statusCheckedAt:Long=0,val scope:String="",val busy:Boolean=false,val message:String="",val syncMessage:String="",val me:JSONObject?=null,val data:JSONObject?=null,val pairing:JSONObject?=null,val pairingSetup:ManagedTvSetup?=null,val pending:List<OutboxEntry> = emptyList(),val syncedAt:Long=0,val moveStatus:ServerMoveStatus?=null)
+data class ManagedState(val statusCheckedAt:Long=0,val scope:String="",val busy:Boolean=false,val message:String="",val syncMessage:String="",val me:JSONObject?=null,val data:JSONObject?=null,val pairing:JSONObject?=null,val pairingSetup:ManagedTvSetup?=null,val pending:List<OutboxEntry> = emptyList(),val syncedAt:Long=0,val moveStatus:ServerMoveStatus?=null,val reauthRequired:Boolean=false)
 class ManagedController(private val context:android.content.Context,private val scope:CoroutineScope,private val settings:Settings,private val secrets:SecretStore,private val db:WatchDatabase,private val updates:UpdateManager,private val config:()->Config) {
  private val mutable=MutableStateFlow(ManagedState());val state=mutable.asStateFlow()
  val users=UsersController(scope,secrets,config)
@@ -24,9 +24,10 @@ class ManagedController(private val context:android.content.Context,private val 
  private val syncMutex=Mutex()
  private var syncJob:Job?=null;private var observer:Job?=null
  init {scope.launch {var previous:Config?=null;settings.config.collectLatest {c->if(previous?.scope!=c.scope||previous?.connectionMode!=c.connectionMode){previous?.let{storePreferences(it)};restorePreferences(c)};if(previous?.scope!=c.scope||previous?.managedUrl!=c.managedUrl)qr.cancelPhone();val moved=previous?.scope==c.scope&&previous?.managedUrl!=c.managedUrl
-   previous=c;users.reset(c.scope);syncJob?.cancel();observer?.cancel()
    val old=mutable.value
-   mutable.value=ManagedState(scope=c.scope,me=old.me.takeIf {moved},moveStatus=old.moveStatus.takeIf {moved})
+   val reauth=old.reauthRequired&&previous?.scope==c.scope&&previous?.managedUrl==c.managedUrl
+   previous=c;users.reset(c.scope);syncJob?.cancel();observer?.cancel()
+   mutable.value=ManagedState(scope=c.scope,me=old.me.takeIf {moved||reauth},moveStatus=old.moveStatus.takeIf {moved},reauthRequired=reauth)
    if(c.historyEnabled) {
    observer=launch {db.syncDao().observePending(c.scope).collect {rows->if(config().scope==c.scope)mutable.update {it.copy(pending=rows)}}}
    syncJob=launch {
@@ -54,6 +55,12 @@ class ManagedController(private val context:android.content.Context,private val 
    }
  }}}}
  private fun api(c:Config=config())=ManagedApi(c,secrets)
+ internal fun requireReauth(error:ManagedSessionExpired) {
+  val current=config()
+  if(current.historyEnabled&&current.scope==error.scope&&current.managedUrl==error.url) mutable.update {
+   if(it.scope==error.scope) it.copy(reauthRequired=true,syncMessage=safeError(error)) else it
+  }
+ }
  fun run(action:suspend ()->Unit) {
   if(state.value.busy)return
   mutable.update {it.copy(busy=true,message="")}
@@ -62,7 +69,8 @@ class ManagedController(private val context:android.content.Context,private val 
    catch(e:CancellationException){throw e}
    catch(e:Exception){
     Diagnostics.get(context).failure(Diagnostics.Event.SERVER_ACTION,e)
-    mutable.update {it.copy(message=safeError(e))}
+    if(e is ManagedSessionExpired) requireReauth(e)
+    else mutable.update {it.copy(message=safeError(e))}
    } finally {mutable.update {it.copy(busy=false)}}
   }
  }
@@ -77,9 +85,23 @@ class ManagedController(private val context:android.content.Context,private val 
   val api=ManagedApi(c,secrets,caOverride)
   val me=api.request("me",headers=mapOf("Authorization" to "Bearer ${result.getString("accessToken")}"))
   if((expectedServerId.isNotBlank()&&me.getString("serverId")!=expectedServerId)||(expectedUserId.isNotBlank()&&me.getString("userId")!=expectedUserId)||(expectedName.isNotBlank()&&me.getString("name")!=expectedName))throw java.io.IOException("Телефон подтвердил другой аккаунт. Обновите QR и повторите вход.")
+  val current=config()
+  if(state.value.reauthRequired&&current.historyEnabled) {
+   check(me.getString("serverId")==current.serverId&&me.getString("userId")==current.userId) {
+    "Войдите в тот же аккаунт, чтобы восстановить синхронизацию."
+   }
+  }
   val saved=c.copy(serverId=me.getString("serverId"),userId=me.getString("userId"),metadataProvider="tmdb")
   // Snapshot establishes epochs before any local writes; old local history is imported only explicitly.
-  val savedApi=ManagedApi(saved,secrets,caOverride);savedApi.saveTokens(result);secrets.put("access:${api.base.origin()}:","");secrets.put("refresh:${api.base.origin()}:","");SyncEngine(savedApi,db.syncDao()).connect();if(caOverride!=null)secrets.put("ca:${api.base.origin()}",caOverride);settings.save(saved);settings.destination("home");mutable.update {it.copy(scope=saved.scope,me=me,data=null,message="Подключение проверено")}
+  val savedApi=ManagedApi(saved,secrets,caOverride)
+  savedApi.saveTokens(result)
+  secrets.put("access:${api.base.origin()}:","")
+  secrets.put("refresh:${api.base.origin()}:","")
+  SyncEngine(savedApi,db.syncDao()).connect()
+  if(caOverride!=null)secrets.put("ca:${api.base.origin()}",caOverride)
+  settings.save(saved)
+  settings.destination("home")
+  mutable.update {it.copy(scope=saved.scope,me=me,data=null,message="Подключение проверено",reauthRequired=false)}
  }
  fun load(path:String)=run {
   val api=api();val me=api.authorized("me")
@@ -143,7 +165,7 @@ class ManagedController(private val context:android.content.Context,private val 
    SyncEngine(api,db.syncDao()).sync(me)
    if(settings.config.first().let {it.scope!=c.scope||it.managedUrl!=c.managedUrl})return@withLock false
    restorePreferences(c)
-   mutable.update {it.copy(me=me,syncedAt=System.currentTimeMillis(),syncMessage=if(it.pending.any {p->p.conflict.isNotBlank()}) "Есть конфликт" else if(it.pending.isEmpty()) "Синхронизировано" else "Сохранено на устройстве",moveStatus=it.moveStatus?.let {ServerMoveStatus.CONNECTED})}
+   mutable.update {it.copy(me=me,syncedAt=System.currentTimeMillis(),syncMessage=if(it.pending.any {p->p.conflict.isNotBlank()}) "Есть конфликт" else if(it.pending.isEmpty()) "Синхронизировано" else "Сохранено на устройстве",moveStatus=it.moveStatus?.let {ServerMoveStatus.CONNECTED},reauthRequired=false)}
    true
   } catch(e:ServerMove) {
    mutable.update {it.copy(moveStatus=ServerMoveStatus.CHECKING,syncedAt=0,syncMessage="")}
@@ -153,7 +175,8 @@ class ManagedController(private val context:android.content.Context,private val 
    false
   } catch(e:CancellationException){throw e}
   catch(e:Exception){
-   if(mutable.value.scope==c.scope)mutable.update {
+   if(e is ManagedSessionExpired) requireReauth(e)
+   else if(mutable.value.scope==c.scope)mutable.update {
     it.copy(syncMessage=safeError(e),moveStatus=if(it.moveStatus==ServerMoveStatus.CHECKING)ServerMoveStatus.RETRY else it.moveStatus)
    }
    false

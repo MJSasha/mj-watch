@@ -75,6 +75,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -121,6 +122,9 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
 @Composable private fun WatchAppContent(model:WatchModel,tv:Boolean,scanQr:(()->Unit)?,startupSettled:Boolean) {
     val state by model.state.collectAsStateWithLifecycle()
     val remoteState by model.remote.collectAsStateWithLifecycle()
+    val reauthRequired by remember(model,state.config.scope) {
+        model.managed.state.map {it.scope==state.config.scope&&it.reauthRequired}
+    }.collectAsStateWithLifecycle(initialValue=false)
     if(!tv)RemoteReplacementDialog(model)
     val receiverActivity=androidx.activity.compose.LocalActivity.current
     LaunchedEffect(tv,state.config.profileKey,state.config.managedUrl) {if(tv&&receiverActivity!=null){dev.mjwatch.playback.RemoteReceiver.attach(receiverActivity);dev.mjwatch.playback.RemoteReceiver.start(receiverActivity.application,state.config)}}
@@ -382,11 +386,25 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,"Назад")}
                                 val title=when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->if(state.config.managed) "Поиск раздач" else "Jackett / JacRed";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-device"->"Настройки устройства";"files"->"Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,fontSize=if(tv) 30.sp else 24.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                                if(page=="home") HomeServerButton(state,model,tv)
+                                if(page=="home") HomeServerButton(state,model,tv,reauthRequired)
                                 else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge("ДЕМО",accent=true)
                             }
                         }
                         val inset=if(tv) tvUnit(40f) else 20.dp
+                        if(state.config.historyEnabled&&reauthRequired&&
+                            (top||page in setOf("settings-server","server-overview","managed-account"))) {
+                            Surface(
+                                Modifier.fillMaxWidth().padding(horizontal=inset,vertical=8.dp),
+                                shape=MaterialTheme.shapes.medium,color=colors.errorContainer,
+                            ) {
+                                Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)) {
+                                    Text("Сессия закончилась",style=MaterialTheme.typography.titleMedium,
+                                        modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
+                                    Text("Синхронизация приостановлена.",style=MaterialTheme.typography.bodyMedium)
+                                    TextButton(onClick={model.page("managed-login")},modifier=Modifier.tvFocusRing(tv)) {Text("Войти заново")}
+                                }
+                            }
+                        }
                         val edge=page in setOf("home","detail")||page=="releases"&&!tv||page=="settings"&&!state.configured&&!tv
                         Box(
                             Modifier.weight(1f).fillMaxWidth()
