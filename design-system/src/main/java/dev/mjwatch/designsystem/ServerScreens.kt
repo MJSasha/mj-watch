@@ -47,7 +47,7 @@ private enum class JacredSection(val title: String) {
 
 @Composable internal fun ServerScreen(s:WatchState,model:WatchModel,tv:Boolean,onBack:()->Unit=model::back,registerBack:((()->Unit)?)->Unit) {
  val keyboard=LocalSoftwareKeyboardController.current
- val controller=model.managed;val account by controller.state.collectAsState();val managed=if(account.scope==s.config.scope)account else account.copy(me=null,data=null,pending=emptyList());val page=s.page
+ val controller=model.managed;val account by controller.state.collectAsState();val managed=if(account.scope==s.config.scope)account else account.copy(me=null,data=null,pending=emptyList(),reauthRequired=false);val page=s.page
  var confirm by remember {mutableStateOf<Pair<String,()->Unit>?>(null)}
  var mobileQr by rememberSaveable(page) {mutableStateOf(false)}
  var tvLegacy by rememberSaveable(page) {mutableStateOf(false)}
@@ -79,9 +79,9 @@ private enum class JacredSection(val title: String) {
   confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=null;dirty=false;discard()}){Text("Отбросить")}},
   dismissButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=null}){Text("Продолжить редактирование")}})}
  confirm?.let {(text,action)->AlertDialog(onDismissRequest={confirm=null},title={Text("Подтвердите действие")},text={Text(text)},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null;action()}){Text("Подтвердить")}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null}){Text("Отмена")}})}
- LaunchedEffect(page,s.config.scope,managed.me){if(page=="managed-login"&&s.config.historyEnabled&&managed.me?.optString("userId")==s.config.userId){controller.cancelPairing();model.page("home")}}
+ LaunchedEffect(page,s.config.scope,managed.me,managed.reauthRequired){if(page=="managed-login"&&!managed.reauthRequired&&s.config.historyEnabled&&managed.me?.optString("userId")==s.config.userId){controller.cancelPairing();model.page("home")}}
  val load=when(page){"server-overview"->"admin/status";"server-users"->"admin/users";"server-tmdb"->"admin/tmdb";"server-jacred"->JACRED_OVERVIEW;"server-history"->"admin/backups";"server-retention"->"admin/settings";"server-maintenance","server-update"->"admin/status";"managed-account"->"devices";else->null}
- LaunchedEffect(page,s.config.scope,s.config.managedUrl){if(load!=null&&s.config.historyEnabled) {
+ LaunchedEffect(page,s.config.scope,s.config.managedUrl,managed.reauthRequired){if(load!=null&&s.config.historyEnabled&&!managed.reauthRequired) {
   do {controller.load(load);if(page=="server-overview")delay(15000)} while(page=="server-overview")
  }}
  val content:@Composable ()->Unit={Column(Modifier.fillMaxSize().verticalScroll(screenScroll).imePadding().padding(vertical=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -102,10 +102,10 @@ private enum class JacredSection(val title: String) {
     Action("Удалить прежнюю локальную историю",tv,secondary=true){confirm="Будут удалены прежние открытия и позиции. Избранное сохранится." to {controller.direct(true);model.page("settings-server")}}
    }
    "managed-login"->{
-    var url by rememberSaveable {mutableStateOf(s.config.managedUrl)};var name by rememberSaveable {mutableStateOf("")};var password by remember {mutableStateOf("")};var invite by remember {mutableStateOf("")};var ca by remember {mutableStateOf("")};var advanced by remember {mutableStateOf(false)}
-    LaunchedEffect(manualLogin) {
-     if(tv&&!manualLogin) {url=s.config.managedUrl;name="";password="";invite="";ca="";advanced=false}
-    }
+    var url by rememberSaveable(s.config.managedUrl,managed.reauthRequired) {mutableStateOf(s.config.managedUrl)}
+    var name by rememberSaveable(managed.reauthRequired) {mutableStateOf(if(managed.reauthRequired) managed.me?.optString("name").orEmpty() else "")}
+    var password by remember {mutableStateOf("")};var invite by remember {mutableStateOf("")};var ca by remember {mutableStateOf("")};var advanced by remember {mutableStateOf(false)}
+    if(managed.reauthRequired) Text("Сессия закончилась. Войдите в тот же аккаунт.",style=MaterialTheme.typography.bodyMedium)
     if(tv&&(tvLegacy||manualLogin))Action("Подключиться по QR",true,secondary=true){
      leaveOr {tvLegacy=false;manualLogin=false}
     }
@@ -169,8 +169,10 @@ private enum class JacredSection(val title: String) {
    }
    "server-overview"->{
     Text("Мой сервер",fontSize=28.sp,fontWeight=FontWeight.Bold)
+    if(!managed.reauthRequired) {
     ServerStatusOverview(s.config.managedUrl,managed.me?.optString("role"),managed.data?.takeIf {it.has("databaseHealthy")&&it.has("torrserverHealthy")},managed.busy,managed.message.isNotBlank(),managed.statusCheckedAt,tv){controller.load("admin/status")}
     if(managed.me?.optString("role")=="admin") SettingsGroup(tv){listOf(Triple("Ресурсы сервера","server-resources",Icons.Outlined.Speed),Triple("Пользователи","server-users",Icons.Outlined.People),Triple("TorrServer","server-torr",Icons.Outlined.Dns),Triple("Поиск раздач","server-jacred",Icons.Outlined.Search),Triple("TMDB и каталог","server-tmdb",Icons.Outlined.Movie),Triple("История и копии","server-history",Icons.Outlined.History),Triple("Обслуживание","server-maintenance",Icons.Outlined.Build)).forEach {(title,destination,icon)->SettingsActionRow(icon,title,when(destination){"server-resources"->"Процессор, память и диск";"server-users"->managed.data?.takeIf {it.has("users")}?.let {"Пользователей: ${it.getInt("users")}"} ?: "Не загружено";"server-tmdb"->managed.data?.optJSONObject("tmdb")?.let {if(it.optBoolean("credentialConfigured"))"Ключ настроен" else "Ключ не настроен"} ?: "Не загружено";else->"Настройки и состояние"},tv){model.page(destination)};SettingsDivider()}}
+    }
    }
    "server-tmdb"->{
     var enabled by remember {mutableStateOf(false)};var language by rememberSaveable {mutableStateOf("ru-RU")};var cache by rememberSaveable {mutableStateOf("256")};var credential by remember {mutableStateOf("")};var revision by remember {mutableStateOf("")}

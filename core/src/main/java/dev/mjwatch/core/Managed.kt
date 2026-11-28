@@ -203,6 +203,12 @@ fun managedImageClient(config: Config, secrets: SecretStore): OkHttpClient {
     return builder.build()
 }
 
+class ManagedSessionExpired(val scope:String,val url:String,cause:HttpFailure) :
+ IOException("Сессия закончилась. Войдите заново.",cause)
+
+internal fun HttpFailure.isLoginRequired():Boolean =
+ status==401 && runCatching {JSONObject(responseBody.orEmpty()).optString("code")}.getOrNull()=="login_required"
+
 class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=null) {
  companion object {private val refreshMutex=Mutex()}
  val client=managedClient(config,secrets,caOverride)
@@ -250,7 +256,16 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
  private fun access()=secrets.get("access:${base.origin()}:${config.scope}")
  private suspend fun refreshIfCurrent(previous:String)=refreshMutex.withLock {
   if(access()!=previous) return@withLock
-  val result=request("auth/refresh","POST",JSONObject().put("refreshToken",secrets.get("refresh:${base.origin()}:${config.scope}")));saveTokens(result)
+  val result=try {
+   request("auth/refresh","POST",JSONObject().put("refreshToken",secrets.get("refresh:${base.origin()}:${config.scope}")))
+  } catch(e:HttpFailure) {
+   if(e.isLoginRequired()) {
+    if(access()!=previous) return@withLock
+    throw ManagedSessionExpired(config.scope,config.managedUrl,e)
+   }
+   throw e
+  }
+  saveTokens(result)
  }
  suspend fun refresh()=refreshIfCurrent(access())
  fun saveTokens(result:JSONObject) {val key="${base.origin()}:${config.scope}";secrets.put("refresh:$key",result.getString("refreshToken"));secrets.put("access:$key",result.getString("accessToken"));secrets.put("expires:$key",(System.currentTimeMillis()+result.optLong("expiresIn",900)*1000).toString())}

@@ -16,11 +16,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 
-@Composable internal fun HomeServerButton(s:WatchState,model:WatchModel,tv:Boolean) {
+@Composable internal fun HomeServerButton(s:WatchState,model:WatchModel,tv:Boolean,reauthRequired:Boolean) {
     var online by remember(s.config) {mutableStateOf<Boolean?>(null)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(s.config,lifecycle) {
-        if(s.config.demo)return@LaunchedEffect
+    LaunchedEffect(s.config,lifecycle,reauthRequired) {
+        if(s.config.demo||reauthRequired)return@LaunchedEffect
         val api by lazy {ManagedApi(s.config,model.secrets)}
         val gateway by lazy {
             val client=guardedClient(s.config)
@@ -30,16 +30,19 @@ import androidx.lifecycle.repeatOnLifecycle
             while(isActive) {
                 online=try {withContext(Dispatchers.IO) {
                     if(s.config.managed)api.authorized("me") else gateway.check()
-                };true} catch(e:CancellationException){throw e} catch(e:Exception){false}
+                };true} catch(e:CancellationException){throw e}
+                catch(e:ManagedSessionExpired){model.managed.requireReauth(e);false}
+                catch(_:Exception){false}
                 delay(30000)
             }
         }
     }
-    val status=when(online){true->"Сервер доступен";false->"Нет связи с сервером";null->if(s.config.demo)"Демонстрация" else "Проверяем сервер"}
-    IconButton(onClick={model.page("settings-server")},modifier=Modifier.size(48.dp).tvFocusRing(tv).background(MaterialTheme.colorScheme.surface,CircleShape)) {
+    val status=if(reauthRequired) "Требуется повторный вход" else when(online){true->"Сервер доступен";false->"Нет связи с сервером";null->if(s.config.demo)"Демонстрация" else "Проверяем сервер"}
+    IconButton(onClick={model.page(if(reauthRequired)"managed-login" else "settings-server")},modifier=Modifier.size(48.dp).tvFocusRing(tv).background(MaterialTheme.colorScheme.surface,CircleShape)) {
         Box {
             Icon(Icons.Outlined.Dns,"Мой сервер · $status")
-            Box(Modifier.align(Alignment.BottomEnd).size(7.dp).background(when(online){true->MaterialTheme.colorScheme.primary;false->MaterialTheme.colorScheme.error;null->MaterialTheme.colorScheme.onSurfaceVariant},CircleShape))
+            val dot=when {reauthRequired||online==false->MaterialTheme.colorScheme.error;online==true->MaterialTheme.colorScheme.primary;else->MaterialTheme.colorScheme.onSurfaceVariant}
+            Box(Modifier.align(Alignment.BottomEnd).size(7.dp).background(dot,CircleShape))
         }
     }
 }
