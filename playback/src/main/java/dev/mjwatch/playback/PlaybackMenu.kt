@@ -230,7 +230,7 @@ internal fun createPlaybackMenu(
         divider = null
         clipToPadding = false
         setPadding(dp(16), 0, dp(16), dp(8))
-        setDrawSelectorOnTop(true)
+        setDrawSelectorOnTop(false)
         selector = InsetDrawable(highlight().apply {
             alpha = if (tv) 155 else 90
             if (tv) setStroke(dp(3), TEXT)
