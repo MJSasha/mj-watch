@@ -178,6 +178,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
             val releaseSheet=!tv&&width<840&&state.page=="releases"
             val page=if(releaseSheet) "detail" else state.page
             val top=page in (destinations.map {it.id}+"history")
+            val nestedRail=tv&&(page=="detail"||page=="releases")
             val cinematic=page in setOf("home","detail")
             val releaseSelection=state.query+":${state.releaseSeason}:${state.releaseEpisode}"
             val releaseKey="releases"+releaseSelection
@@ -192,6 +193,8 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
             val searchFieldFocus=remember {FocusRequester()}
             val settingsSectionFocus=remember {FocusRequester()}
             val screenFocus=remember {FocusRequester()}
+            val nestedContentFocus=remember {FocusRequester()}
+            val focusManager=LocalFocusManager.current
             val backFocus=remember {FocusRequester()}
             val windowFocused=LocalWindowInfo.current.isWindowFocused
             var screenFocused by remember {mutableStateOf(false)}
@@ -208,6 +211,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                 else -> state.originPage
             }
             val railDestination=pendingRailPage ?: displayedRailDestination
+            val nestedMenuFocus=if(nestedRail&&state.configured) railFocus.getValue(displayedRailDestination) else FocusRequester.Default
             fun enterContent(destination:String):Boolean = when(destination) {
                 "search" -> searchFieldFocus
                 "settings" -> settingsSectionFocus
@@ -250,6 +254,9 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
             }
             BackHandler(state.page=="home"&&!imeVisible) {exitRequested=true}
             BackHandler(state.page!="home"&&!imeVisible) {model.back()}
+            BackHandler(nestedRail&&railFocused&&!imeVisible) {
+                nestedContentFocus.requestFocus(FocusDirection.Right)
+            }
             BackHandler(tv&&top&&state.configured&&!imeVisible&&(!railFocused||railDestination!="home"||page!="home")) {
                 val returnTo=if(railFocused) "home" else page
                 pendingRailPage=null
@@ -335,7 +342,13 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                             railFocused=it.hasFocus
                             if(!it.hasFocus) railArrowHeld=false
                         }.focusProperties {
-                            onEnter={if(requestedFocusDirection==FocusDirection.Left) railFocus[railDestination]?.requestFocus()}
+                            onEnter={
+                                if(requestedFocusDirection==FocusDirection.Left) {
+                                    railFocus[railDestination]?.requestFocus()
+                                } else if(nestedRail&&(requestedFocusDirection==FocusDirection.Up||requestedFocusDirection==FocusDirection.Down)) {
+                                    cancelFocusChange()
+                                }
+                            }
                         }.focusGroup() else Modifier),horizontalAlignment=Alignment.CenterHorizontally) {
                         Text("MJ",color=colors.primary,fontSize=if(tv) 23.sp else 26.sp,fontWeight=FontWeight.Bold)
                         Spacer(Modifier.height(if(tv) 24.dp else 28.dp))
@@ -344,7 +357,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                             val selected=railDestination==d.id
                             val remoteNavigation=if(tv) Modifier.size(width=tvUnit(96f),height=72.dp)
                                 .focusRequester(railFocus.getValue(d.id))
-                                .focusProperties {canFocus=top}
+                                .focusProperties {canFocus=top||nestedRail}
                                 .onPreviewKeyEvent {event->
                                     val step=when(event.key) {
                                         Key.DirectionUp -> -1
@@ -355,7 +368,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                         step!=0 -> {
                                             railArrowHeld=event.type==KeyEventType.KeyDown
                                             if(railArrowHeld) railItems.getOrNull(index+step)?.let {next->
-                                                if(railFocus.getValue(next.id).requestFocus()) {
+                                                if(railFocus.getValue(next.id).requestFocus()&&top) {
                                                     pendingRailPage=next.id.takeUnless {it==displayedRailDestination}
                                                 }
                                             }
@@ -363,7 +376,8 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                         }
                                         event.key==Key.DirectionRight -> {
                                             if(event.type==KeyEventType.KeyDown&&event.nativeKeyEvent.repeatCount==0) {
-                                                openRailContent(d.id)
+                                                if(nestedRail) nestedContentFocus.requestFocus(FocusDirection.Right)
+                                                else openRailContent(d.id)
                                             }
                                             true
                                         }
@@ -371,13 +385,20 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                     }
                                 }
                             else Modifier.size(48.dp)
-                            RailButton(tv,d.icon,d.title,selected,Modifier.padding(vertical=6.dp).then(remoteNavigation)) {
-                                if(tv&&top) openRailContent(d.id)
+                            RailButton(tv,d.icon,d.title,selected,Modifier.padding(vertical=6.dp).then(remoteNavigation),previewOnFocus=!nestedRail) {
+                                if(tv&&(top||nestedRail)) openRailContent(d.id)
                                 else if(!tv) model.page(d.id)
                             }
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().imePadding().clipToBounds()
+                        .then(if(nestedRail&&state.configured) Modifier
+                            .onKeyEvent {event->
+                                event.key==Key.DirectionLeft&&event.type==KeyEventType.KeyDown&&
+                                    (focusManager.moveFocus(FocusDirection.Left)||
+                                        nestedMenuFocus.requestFocus())
+                            }
+                            .focusRequester(nestedContentFocus).focusRestorer().focusGroup() else Modifier)
                         .then(if(tv) Modifier else Modifier.softEntrance(screenKey))) {
                         if(!(tv&&(cinematic||page=="search"))&&page!="detail"&&!(tv&&page=="settings"&&!state.configured)) {
                             Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -411,7 +432,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                 .then(if(tv) Modifier.testTag("tv-screen-content").focusRequester(screenFocus).onFocusChanged {
                                     screenFocused=it.hasFocus
                                     if(it.hasFocus) bodyWasFocused=true
-                                }.focusGroup() else Modifier)
+                                }.then(if(nestedRail) Modifier.focusRestorer() else Modifier).focusGroup() else Modifier)
                                 .then(if(edge) Modifier else Modifier.padding(horizontal=inset))
                                 .then(if(releaseSheet) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                         ) {
@@ -442,8 +463,8 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                         Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {Heading("Поиск");Spacer(Modifier.height(16.dp));SearchScreen(state,model,false,searchScroll)}
                                         VerticalDivider()
                                         Box(Modifier.weight(1f).fillMaxHeight().background(colors.surface)) {DetailScreen(state,library,progress,model,false,compact=true)}
-                                    } else DetailScreen(state.copy(page=page),library,progress,model,tv)
-                                    "releases"->ReleasesScreen(state,model,tv)
+                                    } else DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus)
+                                    "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus)
                                     "files"->FilesScreen(state,model,tv)
                                     "preparing"->PreparingScreen(state,model,tv)
                                 }
@@ -506,10 +527,12 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
         Action(action,tv,if(tv) Modifier else Modifier.fillMaxWidth(),icon=Icons.Outlined.Search,onClick=onClick)
     }
 }
-@Composable private fun ReleaseCard(release:Release,tv:Boolean,focus:Boolean=false,selected:Boolean=false,onLongClick:(()->Unit)?=null,onClick:()->Unit) {
+@Composable private fun ReleaseCard(release:Release,tv:Boolean,focus:Boolean=false,selected:Boolean=false,
+    menuFocus:FocusRequester=FocusRequester.Default,onLongClick:(()->Unit)?=null,onClick:()->Unit) {
     val requester=remember {FocusRequester()}
     LaunchedEffect(focus) {if(tv&&focus) {withFrameNanos {};requester.requestFocus()}}
-    NativeCard(tv,Modifier.fillMaxWidth().focusRequester(requester),selected,onLongClick,onClick) {
+    NativeCard(tv,Modifier.fillMaxWidth().focusRequester(requester)
+        .then(if(menuFocus!=FocusRequester.Default) Modifier.focusProperties {left=menuFocus} else Modifier),selected,onLongClick,onClick) {
         Column(Modifier.fillMaxWidth().padding(if(tv) 18.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Text(release.title,fontSize=if(tv) 17.sp else 16.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             val codec = Regex("(?i)(HEVC|H[ .]?265|x265|H[ .]?264|x264|AV1)").find(release.title)?.value
@@ -981,6 +1004,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     sourceStatus:(@Composable () -> Unit)?=null,
     onLoadMore:()->Unit={model.loadMore()},
     onRetrySearch:()->Unit=model::retryReleaseSearch,
+    menuFocus:FocusRequester=FocusRequester.Default,
 ) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val preferences=LocalContext.current.getSharedPreferences("playback-preferences",0)
@@ -1079,7 +1103,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
     val header:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         if(!tv&&detailHeader==null&&LocalConfiguration.current.screenWidthDp<840) Heading("Выберите раздачу")
-        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.then(if(tv) Modifier.focusRestorer() else Modifier).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
             val quickQualities=listOf("Все","1080p","2160p","720p",if(tv)"Не указано" else filter).distinct()
             quickQualities.forEach {label->
                 Pill(if(label=="2160p") "4K" else label,filter==label,tv) {focusInitialRelease=false;filter=label}
@@ -1091,7 +1115,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 secondary=true,icon=Icons.Outlined.Tune) {focusInitialRelease=false;filters=true}
             if(activeFilters>0)TextButton(onClick={resetFilters()},modifier=Modifier.tvFocusRing(tv)){Text("Сбросить всё")}
         }
-        if(seasons.isNotEmpty()) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        if(seasons.isNotEmpty()) LazyRow(modifier=if(tv) Modifier.focusRestorer() else Modifier,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             item {Pill("Все сезоны",season==null,tv){focusInitialRelease=false;season=null}}
             items(seasons,key={it}) {number->Pill("Сезон $number",season==number,tv){focusInitialRelease=false;season=number}}
         }
@@ -1114,12 +1138,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if(displayed==null&&detailHeader==null) {
             if(scrollingHeader) Box(Modifier.padding(horizontal=detailInset)) {header()}
             Spacer(Modifier.weight(1f))
-        } else LazyColumn(Modifier.weight(1f).testTag("release-list"),state=releaseScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp+if(showActions) 0.dp else navigationClearance)) {
+        } else LazyColumn(Modifier.weight(1f).testTag("release-list").then(if(tv) Modifier.focusRestorer() else Modifier),state=releaseScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp+if(showActions) 0.dp else navigationClearance)) {
             if(detailHeader!=null) item(key="detail-header") {detailHeader()}
             if(scrollingHeader && sourceStatus==null) item(key="release-filters-header") {Box(Modifier.padding(horizontal=detailInset)) {header()}}
             val initialRelease=s.selected?.id?.takeIf {id -> releases.any {it.id==id}} ?: releases.firstOrNull()?.id
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
-                ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id) {
+                ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus) {
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,season,fromDetailTab=detailHeader!=null)
@@ -1901,8 +1925,8 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     LaunchedEffect(Unit) {if(tv&&restoreFocus) {withFrameNanos {};requester.requestFocus()}}
     SettingsGroup(tv) {Box(Modifier.focusRequester(requester).focusGroup()) {SettingsActionRow(Icons.Outlined.SystemUpdate,"Обновления",update.available?.let {"Доступна ${it.versionName} · сборка ${it.versionCode}"} ?: "Версия ${model.updates.versionName} · сборка ${model.updates.versionCode}",tv) {restoreFocus=true;model.page("settings-updates")}}}
 }
-@Composable private fun RailButton(tv:Boolean,icon:ImageVector,label:String,selected:Boolean,modifier:Modifier,onClick:()->Unit) {
+@Composable private fun RailButton(tv:Boolean,icon:ImageVector,label:String,selected:Boolean,modifier:Modifier,previewOnFocus:Boolean,onClick:()->Unit) {
     val colors=MaterialTheme.colorScheme;val shape=RoundedCornerShape(12.dp)
-    if(tv) androidx.tv.material3.IconButton(onClick=onClick,modifier=modifier.semantics {this.selected=selected;role=Role.Tab},shape=androidx.tv.material3.IconButtonDefaults.shape(shape=shape),scale=androidx.tv.material3.IconButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.IconButtonDefaults.colors(containerColor=if(selected) colors.primaryContainer else colors.background,contentColor=if(selected) colors.primary else colors.onSurface,focusedContainerColor=colors.primaryContainer,focusedContentColor=colors.primary),border=androidx.tv.material3.IconButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp))) {Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {Icon(icon,label,Modifier.size(24.dp),tint=androidx.tv.material3.LocalContentColor.current);Text(label,fontSize=11.sp,color=androidx.tv.material3.LocalContentColor.current,maxLines=1)}}
+    if(tv) androidx.tv.material3.IconButton(onClick=onClick,modifier=modifier.semantics {this.selected=selected;role=Role.Tab},shape=androidx.tv.material3.IconButtonDefaults.shape(shape=shape),scale=androidx.tv.material3.IconButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.IconButtonDefaults.colors(containerColor=if(selected) colors.primaryContainer else colors.background,contentColor=if(selected) colors.primary else colors.onSurface,focusedContainerColor=if(selected||previewOnFocus) colors.primaryContainer else colors.surfaceContainerHigh,focusedContentColor=if(selected||previewOnFocus) colors.primary else colors.onSurface),border=androidx.tv.material3.IconButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp))) {Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {Icon(icon,label,Modifier.size(24.dp),tint=androidx.tv.material3.LocalContentColor.current);Text(label,fontSize=11.sp,color=androidx.tv.material3.LocalContentColor.current,maxLines=1)}}
     else Surface(onClick=onClick,modifier=modifier.tvFocusRing(true,shape).semantics {this.selected=selected;role=Role.Tab},shape=shape,color=if(selected) colors.primaryContainer else colors.background,contentColor=if(selected) colors.primary else colors.onSurface) {Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {Icon(icon,label,Modifier.size(24.dp))}}
 }

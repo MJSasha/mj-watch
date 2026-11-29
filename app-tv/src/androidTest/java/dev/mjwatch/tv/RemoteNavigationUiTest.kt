@@ -196,13 +196,29 @@ class RemoteNavigationUiTest {
         remote.pressDPadCenter()
         compose.onNode(hasText("Сезон 1") and isFocused()).assertIsSelected()
         remote.pressDPadDown()
-        compose.onNodeWithTag("episode-1").assertIsFocused()
+        val firstEpisode=compose.onNodeWithTag("episode-1").assertIsFocused()
+        remote.pressDPadLeft()
+        compose.onNode(isFocused()).assert(hasText("Поиск") and isSelected())
+        remote.pressDPadDown()
+        compose.onNode(hasText("История") and isFocused()).assertExists()
+        compose.onNode(hasText("Поиск") and isSelected()).assertExists()
+        remote.pressDPadRight()
+        firstEpisode.assertIsFocused()
         remote.pressDPadRight()
         val episode=compose.onNodeWithTag("episode-2").assertIsFocused()
         shot("tv-episode-selection")
         remote.pressDPadCenter()
         compose.waitUntil(5000) {model.state.value.page=="releases"&&!model.state.value.busy}
         Assert.assertEquals(2,model.state.value.releaseEpisode)
+        val release=compose.onNode(hasText(DemoReleases.items.last().title) and hasAnyAncestor(hasTestTag("release-list")))
+        compose.waitUntil(5000) {runCatching {release.assertIsDisplayed()}.isSuccess}
+        release.performSemanticsAction(SemanticsActions.RequestFocus)
+        remote.pressDPadLeft()
+        compose.onNode(hasText("Поиск") and isSelected()).assertIsFocused()
+        remote.pressDPadDown()
+        compose.onNode(hasText("История") and isFocused()).assertExists()
+        remote.pressBack()
+        release.assertIsFocused()
         remote.pressBack()
         compose.waitUntil(5000) {model.state.value.page=="detail"}
         episode.assertIsFocused()
@@ -211,6 +227,15 @@ class RemoteNavigationUiTest {
         Assert.assertEquals("сериал",model.state.value.query)
         compose.waitUntil(5000) {compose.onAllNodes(hasText(DemoReleases.items.last().title) and isFocused()).fetchSemanticsNodes().isNotEmpty()}
         result.assertIsFocused()
+        remote.pressDPadCenter()
+        compose.waitUntil(5000) {model.state.value.page=="detail"}
+        compose.onNodeWithContentDescription("Назад").performSemanticsAction(SemanticsActions.RequestFocus)
+        remote.pressDPadLeft()
+        compose.onNode(hasText("Поиск") and isSelected()).assertIsFocused()
+        remote.pressDPadUp()
+        compose.onNode(hasText("Главная") and isFocused()).assertExists()
+        remote.pressDPadCenter()
+        compose.waitUntil(5000) {model.state.value.page=="home"}
     }
 
     @Test fun connectionScreensFocusTheirFirstUsefulControl() {

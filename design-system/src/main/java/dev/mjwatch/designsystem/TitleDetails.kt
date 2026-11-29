@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +55,7 @@ internal fun detailContentInset(wide:Boolean,width:Dp):Dp =
 @Composable
 internal fun DetailScreen(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, compact: Boolean = false
+    model: WatchModel, tv: Boolean, compact: Boolean = false, menuFocus: FocusRequester = FocusRequester.Default
 ) {
     val parentColors = MaterialTheme.colorScheme
     val palette = if (parentColors.background.luminance() < .5f) parentColors.copy(
@@ -62,7 +63,7 @@ internal fun DetailScreen(
     ) else parentColors
     MaterialTheme(colorScheme=palette) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
-            DetailContent(s,entries,progress,model,tv,compact,maxWidth)
+            DetailContent(s,entries,progress,model,tv,compact,maxWidth,menuFocus)
         }
     }
 }
@@ -70,7 +71,7 @@ internal fun DetailScreen(
 @Composable
 private fun DetailContent(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, compact: Boolean, panelWidth: Dp
+    model: WatchModel, tv: Boolean, compact: Boolean, panelWidth: Dp, menuFocus: FocusRequester
 ) {
     val release = s.selected
     val metadata = s.selectedMetadata
@@ -174,13 +175,14 @@ private fun DetailContent(
         tabStates.SaveableStateProvider(tab) {
             when {
                 tab == "Серии" && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,
-                    chooseEpisode=chooseEpisode,restoreEpisode=restoreEpisode,
+                    chooseEpisode=chooseEpisode,restoreEpisode=restoreEpisode,menuFocus=menuFocus,
                     onFocusPlaced={chooseEpisode=false;restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header)
                 tab == "Раздачи" -> DetailSources(s,model,tv,inset,header)
                 tab == "Актёры" && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
                 else -> LazyColumn(
-                    Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current),
+                    Modifier.fillMaxSize().then(if(tv) Modifier.focusRestorer() else Modifier),
+                    contentPadding = PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     item(key="detail-header") { header() }

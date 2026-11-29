@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -90,7 +91,8 @@ private fun episodeStill(path: String, config: Config): String? {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ManagedEpisodes(
     item: Metadata, config: Config, model: WatchModel, tv: Boolean, progress: List<Progress> = emptyList(),
-    chooseEpisode: Boolean, restoreEpisode: Int?, onFocusPlaced: () -> Unit, onOpenEpisode: (Int) -> Unit,
+    chooseEpisode: Boolean, restoreEpisode: Int?, menuFocus: FocusRequester,
+    onFocusPlaced: () -> Unit, onOpenEpisode: (Int) -> Unit,
     header: @Composable () -> Unit = {}
 ) {
     val catalog = remember(item.id, config) { model.episodeCatalog(item.id, config) }
@@ -167,19 +169,22 @@ private fun episodeStill(path: String, config: Config): String? {
                 }
             }
         }
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("detail-episode-grid"),
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("detail-episode-grid")
+            .then(if (tv) Modifier.focusRestorer() else Modifier),
             contentPadding = PaddingValues(bottom = (if (wide) 48.dp else 20.dp) + LocalFloatingNavigationClearance.current), verticalArrangement = Arrangement.spacedBy(gap)) {
             item("detail-header") { header() }
             if (!seasons.isNullOrEmpty()) item("seasons") {
                 val strip = rememberLazyListState(initialFirstVisibleItemIndex = seasons.orEmpty().indexOf(season).coerceAtLeast(0))
                 LazyRow(state = strip, contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("season-selector")) {
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("season-selector")
+                        .then(if (tv) Modifier.focusRestorer() else Modifier)) {
                     items(seasons.orEmpty(), key = { it }) { number ->
                         val selected = season == number
                         val shape = RoundedCornerShape(50)
                         val colors = MaterialTheme.colorScheme
                         val navigation = if (tv) Modifier
                             .then(if (selected) Modifier.focusRequester(seasonFocus) else Modifier)
+                            .focusProperties { if (number == seasons?.firstOrNull()) left = menuFocus }
                             .onPreviewKeyEvent { event ->
                                 if (event.key != Key.DirectionDown || groups.isEmpty()) false
                                 else {
@@ -251,6 +256,7 @@ private fun episodeStill(path: String, config: Config): String? {
                                 .then(if (index == 0 && episode == group.first()) Modifier.focusRequester(firstEpisodeFocus) else Modifier)
                                 .then(if (episode.number == restoreEpisode) Modifier.focusRequester(returnFocus) else Modifier)
                                 .focusProperties {
+                                    if (episode == group.first()) left = menuFocus
                                     if (index == 0 && listState.layoutInfo.visibleItemsInfo.any { it.key == "seasons" }) {
                                         up = seasonFocus
                                     }
