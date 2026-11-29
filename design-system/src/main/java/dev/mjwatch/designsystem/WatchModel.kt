@@ -86,6 +86,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private var work:Job?=null; private var generation=0;private var pageIndex=0
     private fun update(block:(WatchState)->WatchState) { mutable.update(block) }
     init {viewModelScope.launch {
+        dao.pruneMetadata()
         if(!settings.legacyHistoryHandled.first()){val records=dao.library().first().count {it.openedAt>0}+dao.progress().first().size;update {it.copy(legacyHistoryRecords=records)}}
         var first=true;var catalogSource:Triple<String,String,String>?=null
         combine(settings.config,settings.destination) {c,d->c to d}.collect {(c,d) ->

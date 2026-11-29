@@ -119,8 +119,10 @@ internal val updateWork = Mutex()
 internal fun android.content.pm.PackageInfo.appVersionCode(): Long =
     if(Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
 
+private fun updateDirectory(context: Context) = File(context.cacheDir, "updates")
+
 internal fun updateFile(context: Context, update: AppUpdate): File =
-    File(context.cacheDir, "updates/update-${update.versionCode}-${update.sha256}.apk")
+    File(updateDirectory(context), "update-${update.versionCode}-${update.sha256}.apk")
 
 internal fun cachedUpdateFile(context: Context, update: AppUpdate): File? =
     updateFile(context, update).takeIf { it.isFile && it.length() == update.size }
@@ -132,6 +134,8 @@ internal suspend fun downloadUpdate(
     val apk = updateFile(context, update)
     val directory = requireNotNull(apk.parentFile)
     directory.mkdirs()
+    directory.listFiles { file -> file.name.startsWith("download-") && file.extension == "part" }
+        ?.forEach { it.delete() }
     val part = File.createTempFile("download-", ".part", directory)
     try {
         source.download(update, part, progress)
@@ -165,6 +169,27 @@ class UpdateManager(private val context:Context,private val scope:CoroutineScope
             parseUpdate(raw, context.packageName, tag).takeIf { it.versionCode > versionCode }
         }
     }.getOrNull()
+
+    suspend fun cachedDownloadBytes(): Long = withContext(Dispatchers.IO) {
+        updateDirectory(context).listFiles().orEmpty().sumOf { it.length() }
+    }
+
+    suspend fun clearCachedDownloads(): Boolean = withContext(Dispatchers.IO) {
+        if (!updateWork.tryLock()) return@withContext false
+        try {
+            if (state.value.downloading || state.value.checking) return@withContext false
+            val directory = updateDirectory(context)
+            val deleted = !directory.exists() || directory.deleteRecursively()
+            refreshCached()
+            if (!deleted) {
+                throw IOException("Не удалось удалить файлы обновления")
+            }
+            BackgroundUpdateJob.dismissReadyNotification(context)
+            true
+        } finally {
+            updateWork.unlock()
+        }
+    }
 
     fun refreshCached() {
         if(state.value.downloading || state.value.checking) return

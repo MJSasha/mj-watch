@@ -26,10 +26,22 @@ data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedA
 @Dao interface WatchDao {
     @Query("SELECT * FROM metadataCache") fun metadataEntries():Flow<List<CachedMetadata>>
     @Query("SELECT * FROM metadataCache WHERE id=:id") suspend fun metadata(id:String):CachedMetadata?
-    @Upsert suspend fun put(entry:CachedMetadata)
+    @Upsert suspend fun upsertMetadata(entries:List<CachedMetadata>)
+    @Query("""
+        DELETE FROM metadataCache WHERE rowid IN (
+            SELECT rowid FROM metadataCache ORDER BY updatedAt DESC, id DESC LIMIT -1 OFFSET :keep
+        )
+    """)
+    suspend fun pruneMetadata(keep:Int=4_000)
+    @Transaction suspend fun put(entry:CachedMetadata) {
+        upsertMetadata(listOf(entry))
+        pruneMetadata()
+    }
     @Transaction suspend fun cacheMetadata(query:String,items:List<Metadata>,now:Long,namespace:String="") {
-        items.forEach {put(CachedMetadata(if(namespace.isBlank())it.id else "$namespace:${it.id}",it.json(),now))}
-        put(CachedMetadata("query:$query",org.json.JSONArray(items.map {if(namespace.isBlank())it.id else "$namespace:${it.id}"}).toString(),now))
+        val entries=items.map {CachedMetadata(if(namespace.isBlank())it.id else "$namespace:${it.id}",it.json(),now)}
+        val index=CachedMetadata("query:$query",org.json.JSONArray(entries.map {it.id}).toString(),now)
+        upsertMetadata(entries+index)
+        pruneMetadata()
     }
     @Transaction suspend fun cachedMetadata(query:String):List<Metadata> {
         val row=metadata("query:$query") ?: return emptyList()

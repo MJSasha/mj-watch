@@ -530,7 +530,8 @@ class PlaybackActivity : ComponentActivity() {
                     val secrets=SecretStore(applicationContext)
                     secrets to if (config.managed) managedImageClient(config, secrets) else guardedClient(config)
                 }
-                val loader = ImageLoader.Builder(applicationContext).okHttpClient(client).memoryCache(null).build()
+                val loader = ImageLoader.Builder(applicationContext).okHttpClient(client).memoryCache(null)
+                    .diskCache(ArtworkCache.get(applicationContext)).build()
                 artwork = PlaybackArtwork(loader, backdrop, poster, logo)
                 if (logo == null && metadataId != null) {
                     val metadata = withContext(Dispatchers.IO) {

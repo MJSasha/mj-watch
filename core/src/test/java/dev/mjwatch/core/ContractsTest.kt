@@ -226,6 +226,19 @@ class ContractsTest {
             val cached=repo.search("fixture");assertTrue(cached.cached);assertEquals(items,cached.items);assertEquals(2,calls)
         } finally {db.close()}
     }
+    @Test fun pruningCatalogEvictsOldestEntriesWithoutTouchingFavorites() = runBlocking {
+        val db=androidx.room.Room.inMemoryDatabaseBuilder(org.robolectric.RuntimeEnvironment.getApplication(),WatchDatabase::class.java).build()
+        try {
+            val dao=db.dao()
+            dao.put(LibraryEntry("favorite","Favorite","fixture",0,true))
+            dao.upsertMetadata((1..4_000).map { CachedMetadata("title:$it","{}",it.toLong()) })
+            dao.put(CachedMetadata("latest","{}",4_001))
+            assertNull(dao.metadata("title:1"))
+            assertNotNull(dao.metadata("title:2"))
+            assertNotNull(dao.metadata("latest"))
+            assertTrue(dao.entry("favorite")!!.bookmarked)
+        } finally { db.close() }
+    }
     @Test fun schemaMigrationPreservesHistoryAndProgress()=runBlocking {
         val context=org.robolectric.RuntimeEnvironment.getApplication();val name="migration-contract.db";context.deleteDatabase(name)
         val old=context.openOrCreateDatabase(name,0,null)

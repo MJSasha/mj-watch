@@ -116,12 +116,16 @@ class BackgroundUpdateJob : JobService() {
         private const val ID = 6644
         private const val TAG = "BackgroundUpdate"
 
+        internal fun dismissReadyNotification(context: Context) {
+            context.getSystemService(NotificationManager::class.java).cancel(ID)
+        }
+
         internal fun schedule(context: Context, enabled: Boolean) {
             if (context.packageName != "dev.mjwatch.mobile") return
             val scheduler = context.getSystemService(JobScheduler::class.java)
             if (!enabled) {
                 scheduler.cancel(ID)
-                context.getSystemService(NotificationManager::class.java).cancel(ID)
+                dismissReadyNotification(context)
             } else if (scheduler.getPendingJob(ID) == null) {
                 val component = ComponentName(context, BackgroundUpdateJob::class.java)
                 val job = JobInfo.Builder(ID, component)

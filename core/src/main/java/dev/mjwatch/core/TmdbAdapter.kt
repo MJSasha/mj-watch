@@ -127,7 +127,10 @@ class MetadataRepository(private val adapter:MetadataAdapter,private val dao:Wat
     suspend fun home(force:Boolean=false,section:CatalogSection=CatalogSection.FOR_YOU)=load("${if(namespace.isBlank()) "" else "$namespace:"}home${if(section==CatalogSection.FOR_YOU)"" else ":${section.key}"}",force) {adapter.browse(section)}
     private suspend fun load(query:String,force:Boolean=false,request:suspend ()->List<Metadata>):MetadataResult {
         val row=dao.metadata("query:$query")
-        if(!force&&row!=null&&System.currentTimeMillis()-row.updatedAt<86_400_000) return MetadataResult(dao.cachedMetadata(query),true)
+        if(!force&&row!=null&&System.currentTimeMillis()-row.updatedAt<86_400_000) {
+            val cached=dao.cachedMetadata(query)
+            if(cached.size==JSONArray(row.json).length()) return MetadataResult(cached,true)
+        }
         return try {val items=request();dao.cacheMetadata(query,items,System.currentTimeMillis(),namespace);MetadataResult(items,false)}
         catch(e:CancellationException) {throw e}
         catch(e:Exception) {val cached=dao.cachedMetadata(query);if(cached.isEmpty()) throw e else MetadataResult(cached,true)}

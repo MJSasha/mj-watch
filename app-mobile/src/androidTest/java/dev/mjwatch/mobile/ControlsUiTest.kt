@@ -55,6 +55,40 @@ class ControlsUiTest {
         Assert.assertTrue(UiDevice.getInstance(instrumentation).takeScreenshot(File(dir,"$name.png")))
     }
 
+    @Test fun storageSettingsClearUpdateFilesAndSaveArtworkLimit() {
+        model()
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val part=File(context.cacheDir,"updates/storage-test.part").apply {
+            parentFile!!.mkdirs()
+            writeBytes(ByteArray(512 * 1024))
+        }
+        try {
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Хранилище и кеш"))
+            compose.onNodeWithText("Хранилище и кеш").performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("Файлы обновлений").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Очистить кеш").performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText("Освобождено",substring=true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            Assert.assertFalse(part.exists())
+            val limit=compose.onNodeWithText("50 МБ").performScrollTo()
+            limit.performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText("50 МБ") and isSelected()).fetchSemanticsNodes().isNotEmpty()
+            }
+            Assert.assertEquals(50,context.getSharedPreferences("artwork-cache",0).getInt("limit-mb",250))
+            limit.assertIsSelected()
+            compose.onNodeWithText("250 МБ").performClick()
+            compose.waitUntil(10_000) {
+                context.getSharedPreferences("artwork-cache",0).getInt("limit-mb",0)==250
+            }
+        } finally {
+            part.delete()
+        }
+    }
+
     @Test fun switchActivatesOnceFromLabelAndThumb() {
         val model=model()
         compose.runOnIdle {model.page("settings-updates")}

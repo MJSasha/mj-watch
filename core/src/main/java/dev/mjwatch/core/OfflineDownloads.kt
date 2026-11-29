@@ -51,6 +51,10 @@ class OfflineDownloads private constructor(private val app: Context) {
     // JobScheduler may still report a finished job until it processes jobFinished.
     private var finishedJob = false
 
+    suspend fun storedBytes(): Long = withContext(Dispatchers.IO) {
+        directory.listFiles().orEmpty().sumOf { it.length() }
+    }
+
     fun observe(config: Config, readyOnly: Boolean = false): Flow<List<OfflineDownload>> =
         if (!eligible(config)) flowOf(emptyList())
         else dao.observe(profile(config)).map { rows ->

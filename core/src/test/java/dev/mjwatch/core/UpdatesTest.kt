@@ -1,6 +1,7 @@
 package dev.mjwatch.core
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -54,6 +55,31 @@ class UpdatesTest {
             assertNull(cachedUpdateFile(context, update.copy(sha256 = "0".repeat(64))))
         } finally {
             file.delete()
+        }
+    }
+    @Test fun clearingUpdateCacheSkipsActiveWorkAndPreservesOtherFiles() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val update = parseUpdate(manifest(), "dev.mjwatch.mobile", "test-42")
+        val apk = updateFile(context, update)
+        val part = File(apk.parentFile, "download-interrupted.part")
+        val queue = File(context.cacheDir, "playback-fixture.json")
+        apk.parentFile!!.mkdirs()
+        apk.writeText("apk")
+        part.writeText("partial")
+        queue.writeText("queue")
+        try {
+            val manager = UpdateManager(context, this)
+            assertEquals(10L, manager.cachedDownloadBytes())
+            updateWork.withLock { assertFalse(manager.clearCachedDownloads()) }
+            assertTrue(apk.exists())
+            assertTrue(part.exists())
+            assertTrue(manager.clearCachedDownloads())
+            assertEquals(0L, manager.cachedDownloadBytes())
+            assertFalse(part.exists())
+            assertEquals("queue", queue.readText())
+        } finally {
+            apk.parentFile!!.deleteRecursively()
+            queue.delete()
         }
     }
     private fun client(handler:(Request)->Response):OkHttpClient=OkHttpClient.Builder().addInterceptor {handler(it.request())}.build()
