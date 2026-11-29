@@ -4,9 +4,12 @@ package dev.mjwatch.playback
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.view.KeyEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -40,7 +43,15 @@ class PlaybackTracksTest {
                     instrumentation.runOnMainSync { ready = condition() }
                     ready
                 }
+                fun showTracksControl() {
+                    await { (panelField.get(activity) as? AlertDialog)?.isShowing != true && activity.hasWindowFocus() }
+                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                    compose.waitUntil(10_000) {
+                        compose.onAllNodesWithTag("player-tracks").fetchSemanticsNodes().isNotEmpty()
+                    }
+                }
                 await { (playerField.get(activity) as? ExoPlayer)?.playbackState == Player.STATE_READY }
+                showTracksControl()
                 val player = playerField.get(activity) as ExoPlayer
                 scenario.onActivity {
                     player.pause()
@@ -57,7 +68,8 @@ class PlaybackTracksTest {
                         player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.sumOf { it.length } == 2
                 }
                 fun choose(label: String) {
-                    compose.onNodeWithTag("player-tracks").performClick()
+                    showTracksControl()
+                    compose.onNodeWithTag("player-tracks").performSemanticsAction(SemanticsActions.OnClick)
                     scenario.onActivity {
                         val dialog = panelField.get(it) as AlertDialog
                         val list = dialog.listView
