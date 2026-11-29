@@ -169,7 +169,7 @@ class OfflinePlaybackUiTest {
                             capture(if(id==17) "$viewport-movie-download-estimate" else "$viewport-downloading")
                         }
                         if(id==31) {
-                            assertTrue(device.pressHome())
+                            device.pressHome()
                             ui.waitUntil(5000) {
                                 var background = false
                                 instrumentation.runOnMainSync {

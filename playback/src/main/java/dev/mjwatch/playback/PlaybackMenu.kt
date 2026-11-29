@@ -221,7 +221,7 @@ internal fun createPlaybackMenu(
         clearFlags(LayoutParams.FLAG_DIM_BEHIND)
         setGravity(Gravity.RIGHT or Gravity.TOP)
         WindowCompat.setDecorFitsSystemWindows(this, false)
-        if (Build.VERSION.SDK_INT >= 30) {
+        if (!tv && Build.VERSION.SDK_INT >= 30) {
             attributes = attributes.apply {
                 setFitInsetsTypes(0)
                 if (Build.VERSION.SDK_INT >= 35) {
@@ -235,12 +235,14 @@ internal fun createPlaybackMenu(
         val content = decorView.findViewById<FrameLayout>(android.R.id.content)
         val menu = content.getChildAt(0)
         content.addView(background, 0, FrameLayout.LayoutParams(-1, -1))
-        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
-            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            menu.updateLayoutParams<FrameLayout.LayoutParams> {
-                setMargins(cutout.left, cutout.top, cutout.right, cutout.bottom)
+        if (!tv) {
+            ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+                val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                menu.updateLayoutParams<FrameLayout.LayoutParams> {
+                    setMargins(cutout.left, cutout.top, cutout.right, cutout.bottom)
+                }
+                insets
             }
-            insets
         }
         WindowCompat.getInsetsController(this, decorView).hide(WindowInsetsCompat.Type.systemBars())
     }

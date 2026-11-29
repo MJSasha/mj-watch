@@ -44,11 +44,12 @@ class PlaybackTracksTest {
                     ready
                 }
                 fun showTracksControl() {
-                    await { (panelField.get(activity) as? AlertDialog)?.isShowing != true && activity.hasWindowFocus() }
-                    instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
-                    compose.waitUntil(10_000) {
-                        compose.onAllNodesWithTag("player-tracks").fetchSemanticsNodes().isNotEmpty()
+                    await { panelField.get(activity) == null && activity.hasWindowFocus() }
+                    val tracksControls = compose.onAllNodesWithTag("player-tracks")
+                    if (tracksControls.fetchSemanticsNodes().isEmpty()) {
+                        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
                     }
+                    compose.waitUntil(10_000) { tracksControls.fetchSemanticsNodes().isNotEmpty() }
                 }
                 await { (playerField.get(activity) as? ExoPlayer)?.playbackState == Player.STATE_READY }
                 showTracksControl()
