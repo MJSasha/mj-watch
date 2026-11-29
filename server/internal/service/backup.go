@@ -13,12 +13,15 @@ import (
 	"fmt"
 	"golang.org/x/crypto/scrypt"
 	"io"
+	"log"
 	"modernc.org/sqlite"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -183,27 +186,100 @@ func CreateBackup(ctx context.Context, db *sql.DB, c Config, pass, dest string) 
 		}
 	}
 	versions, _ := json.Marshal(map[string]any{"serverVersion": Version, "apiVersion": 1, "schemaVersion": 1})
-	tw.WriteHeader(&tar.Header{Name: "versions.json", Mode: 0600, Size: int64(len(versions))})
-	tw.Write(versions)
 	raw, _ := json.Marshal(c)
-	tw.WriteHeader(&tar.Header{Name: "config.json", Mode: 0600, Size: int64(len(raw))})
-	tw.Write(raw)
-	tw.Close()
-	archive.Seek(0, 0)
-	f, e := os.OpenFile(dest+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	for name, contents := range map[string][]byte{"versions.json": versions, "config.json": raw} {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(contents))}); err != nil {
+			return err
+		}
+		if _, err := tw.Write(contents); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	staged := filepath.Join(tmp, "archive.mjwb.part")
+	f, e := os.OpenFile(staged, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
 		return e
 	}
-	defer os.Remove(dest + ".part")
 	e = cryptArchive(archive, f, pass, true)
 	if e == nil {
 		e = f.Sync()
 	}
-	f.Close()
+	if closeErr := f.Close(); e == nil {
+		e = closeErr
+	}
 	if e != nil {
 		return e
 	}
-	return os.Rename(dest+".part", dest)
+	return rotateBackups(filepath.Dir(dest), staged, dest)
+}
+
+const backupKeep = 3
+
+// Use the directory lock for both publication and cleanup across the service and CLI.
+func rotateBackups(dir, staged, destination string) error {
+	f, err := os.Open(dir)
+	if err != nil {
+		if staged == "" && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	if staged != "" {
+		if err := os.Rename(staged, destination); err != nil {
+			return err
+		}
+	}
+	if err := pruneBackups(f); err != nil {
+		log.Printf("event=backup_rotation_failed error=%v", err)
+	}
+	return nil
+}
+
+func pruneBackups(dir *os.File) error {
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	var backups []os.FileInfo
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".mjwb") || !entry.Type().IsRegular() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		backups = append(backups, info)
+	}
+	if len(backups) <= backupKeep {
+		return nil
+	}
+	sort.Slice(backups, func(i, j int) bool {
+		a, b := backups[i], backups[j]
+		if a.ModTime().Equal(b.ModTime()) {
+			return a.Name() > b.Name()
+		}
+		return a.ModTime().After(b.ModTime())
+	})
+	if err := dir.Sync(); err != nil {
+		return err
+	}
+	for _, old := range backups[backupKeep:] {
+		if err := os.Remove(filepath.Join(dir.Name(), old.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 func ExtractBackup(path, pass, destination string) error {
 	f, e := os.Open(path)

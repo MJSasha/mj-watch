@@ -1,6 +1,7 @@
 """Exercise real TLS for legacy installed CAs and newly generated strict CAs."""
 import http.server, io, json, pathlib, ssl, subprocess, tempfile, threading, unittest, urllib.request
 from unittest import mock
+from renew import prune_verified_update
 
 BASE=pathlib.Path(__file__).parent
 
@@ -8,6 +9,27 @@ def definitions(name):
  scope={}
  exec((BASE/name).read_text().rsplit('try:main()',1)[0],scope)
  return scope
+
+class ReleaseCleanupTest(unittest.TestCase):
+ def test_keeps_active_and_removes_only_owned_version_directories(self):
+  with tempfile.TemporaryDirectory() as folder:
+   current=pathlib.Path(folder).resolve()/'current'
+   root=current.parent/'releases';root.mkdir()
+   active,old,foreign,notes=(root/name for name in ('0.1.31','0.1.30','0.1.29','notes'))
+   for directory in (active,old,foreign,notes):directory.mkdir()
+   for directory in (active,old,notes):(directory/'.mjwatch-owned').touch()
+   linked=root/'0.1.28';linked.symlink_to(foreign)
+   current.symlink_to(active)
+   status=current.parent/'maintenance-status.json'
+   status.write_text('{"action":"update","state":"running"}')
+   prune_verified_update(current,status)
+   self.assertTrue(old.is_dir())
+   status.write_text('{"action":"restore","state":"complete","verified":true}')
+   prune_verified_update(current,status)
+   self.assertTrue(old.is_dir())
+   status.write_text('{"action":"update","state":"complete","verified":true}')
+   prune_verified_update(current,status)
+   self.assertEqual({active,foreign,notes,linked},set(root.iterdir()))
 
 class Handler(http.server.BaseHTTPRequestHandler):
  def do_GET(self):

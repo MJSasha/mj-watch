@@ -608,6 +608,65 @@ func (w observeResponseWrite) Write(data []byte) (int, error) {
 	return w.ResponseRecorder.Write(data)
 }
 
+func TestRetentionAcceptsLegacyBackupKeep(t *testing.T) {
+	s, _ := fixture(t)
+	current, err := json.Marshal(s.retention())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.NewReader(`{"historyDays":30,"databaseLimitMiB":512,"backupKeep":7,"backupHourUTC":3}`)
+	request := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/settings", body)
+	request.Header.Set("If-Match", Hash(string(current)))
+	response := httptest.NewRecorder()
+	s.retentionAPI(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("legacy PATCH: %d %s", response.Code, response.Body)
+	}
+	if result := s.retention(); result.BackupKeep != backupKeep || result.HistoryDays != 30 {
+		t.Fatalf("unexpected retention: %+v", result)
+	}
+}
+
+func TestBackupRotationKeepsNewestAcrossTypes(t *testing.T) {
+	s, _ := fixture(t)
+	dir := t.TempDir()
+	s.Config.BackupDir = dir
+	names := []string{"pre-update-old.mjwb", "scheduled-20261126T030001.mjwb", "1764154800-manual.mjwb", "imported.mjwb"}
+	for i, name := range names {
+		path := filepath.Join(dir, name)
+		stamp := time.Unix(100+int64(i), 0)
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "in-progress.mjwb.part"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.maintenanceTick(context.Background(), time.Now().UTC())
+	if _, err := os.Stat(filepath.Join(dir, names[0])); !os.IsNotExist(err) {
+		t.Fatalf("oldest archive still present: %v", err)
+	}
+	staged := filepath.Join(t.TempDir(), "archive.part")
+	if err := os.WriteFile(staged, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	published := filepath.Join(dir, "pre-update-new.mjwb")
+	if err := rotateBackups(dir, staged, published); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, names[1])); !os.IsNotExist(err) {
+		t.Fatalf("oldest remaining archive still present: %v", err)
+	}
+	for _, path := range []string{published, filepath.Join(dir, names[2]), filepath.Join(dir, names[3]), filepath.Join(dir, "in-progress.mjwb.part")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestBackupOnLiveWALAndRestoreInvalidatesCredentials(t *testing.T) {
 	s, token := fixture(t)
 	dir := t.TempDir()

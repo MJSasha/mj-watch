@@ -1,6 +1,6 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.30**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
+Go + embedded SQLite WAL. Server version **0.1.31**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
 
 ## Build and trust
 
@@ -9,7 +9,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.30
+export MJWATCH_SERVER_VERSION=0.1.31
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug
@@ -38,16 +38,16 @@ CA trust is explicitly confirmed and stored only for the imported origin. Import
 * TorrServer settings, defaults and resource estimates use the HTTPS admin API. The local service reuses the validated `mjwatchctl` operations, with revision checks, resource and path validation, durable receipts and reread verification.
 * TMDB settings/key validation/rotation/deletion/cache: authenticated **HTTPS admin API**, never SSH. Both v3 keys and Read Access Tokens are accepted. Candidate validation precedes replacement. Credentials are AES-GCM encrypted under a separate server key; no readback. Metadata/images use fixed TMDB origins and bounded cache.
 * Users, invitations, devices and sync: HTTPS with server-enforced ACL. Last active owner cannot be deleted/blocked. Root SSH can bootstrap/recover the owner.
-* Backup: online SQLite Backup API; encrypted chunked AES-GCM with scrypt passphrase derivation and authenticated end marker. Download requires password reauthentication. Archives contain secrets: retain passphrases separately and store archives safely.
-* Restore: upload a `.mjwb` archive to the server backup directory through trusted administration, choose its name and passphrase in native maintenance. Staging/integrity/schema checks precede replacement. Sessions/invitations are revoked, epoch changes; clients log in and snapshot again. Original data is retained for failure recovery.
-* Update: select the published version, enter the owner's password and a backup passphrase, and confirm the operation. The server fetches the GitHub release bundle and verifies its signature against the installed key. It then creates an encrypted backup, switches binaries atomically and checks HTTPS, SQLite and TorrServer. If checks fail, it restores the previous binaries and checks them again. Schema 1 is supported.
+* Backup: online SQLite Backup API; encrypted chunked AES-GCM with scrypt passphrase derivation and authenticated end marker. The server keeps the three most recent `.mjwb` files in its backup directory by modification time, including manual, scheduled, and pre-update backups. Cleanup runs after backup creation and during regular maintenance, even when scheduled backups are disabled. Download requires password reauthentication. Archives contain secrets: retain passphrases separately and store archives safely.
+* Restore: upload the archive to the server backup directory through trusted administration using a temporary `.part` suffix, then rename it to `.mjwb` after the upload completes and choose its name and passphrase in native maintenance. Staging/integrity/schema checks precede replacement. Sessions/invitations are revoked, epoch changes; clients log in and snapshot again. Original data is retained for failure recovery.
+* Update: select the published version, enter the owner's password and a backup passphrase, and confirm the operation. The server fetches the GitHub release bundle and verifies its signature against the installed key. It then creates an encrypted backup, switches binaries atomically and checks HTTPS, SQLite and TorrServer. If checks fail, it restores the previous binaries and checks them again. Once health checks succeed, the updater removes other MJ Watch release directories and keeps the active one. Schema 1 is supported.
 
 The `admin` role is checked for every management request. Restart, cache clearing, restore and update require the owner's password again. MJWatch connects to the privileged helper through the locally permissioned `mjwatch-management.socket` Unix socket. JacRed and Prowlarr web sessions run over the existing HTTPS endpoint using authenticated WebSocket upgrades. The gateway must pass these upgrades through. Both provider listeners remain on loopback.
 
 To bring an existing pre-0.1.23 installation onto this workflow, run the one-time update on the Linux host after the signed version has been published:
 
 ```sh
-sudo python3 -B server/packaging/enable_https_management.py 0.1.30
+sudo python3 -B server/packaging/enable_https_management.py 0.1.31
 ```
 
 The command prompts for a backup passphrase, checks the signed package with the installed public key and enables the management socket while upgrading. On a split VPS/home installation, run it on the home host that runs MJWatch.

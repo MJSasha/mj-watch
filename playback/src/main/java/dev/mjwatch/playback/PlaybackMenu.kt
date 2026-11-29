@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager.LayoutParams
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -40,6 +41,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
+import androidx.core.view.updateLayoutParams
 import kotlin.math.roundToInt
 
 internal data class PlaybackMenuRow(
@@ -216,14 +218,30 @@ internal fun createPlaybackMenu(
     }
     dialog.window?.apply {
         setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-        clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        clearFlags(LayoutParams.FLAG_DIM_BEHIND)
         setGravity(Gravity.RIGHT or Gravity.TOP)
         WindowCompat.setDecorFitsSystemWindows(this, false)
+        if (Build.VERSION.SDK_INT >= 30) {
+            attributes = attributes.apply {
+                setFitInsetsTypes(0)
+                if (Build.VERSION.SDK_INT >= 35) {
+                    layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            }
+        }
         val width = context.resources.configuration.screenWidthDp
         setLayout(dp(maxOf(320, (width * .37f).roundToInt()).coerceAtMost(width)), ViewGroup.LayoutParams.MATCH_PARENT)
         setWindowAnimations(if (animate) R.style.PlaybackPanelAnimation else 0)
         val content = decorView.findViewById<FrameLayout>(android.R.id.content)
+        val menu = content.getChildAt(0)
         content.addView(background, 0, FrameLayout.LayoutParams(-1, -1))
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            menu.updateLayoutParams<FrameLayout.LayoutParams> {
+                setMargins(cutout.left, cutout.top, cutout.right, cutout.bottom)
+            }
+            insets
+        }
         WindowCompat.getInsetsController(this, decorView).hide(WindowInsetsCompat.Type.systemBars())
     }
     dialog.listView.apply {

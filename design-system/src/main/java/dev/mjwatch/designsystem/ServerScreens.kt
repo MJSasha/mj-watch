@@ -198,6 +198,7 @@ private enum class JacredSection(val title: String) {
     }
    }
    "server-retention"->{
+    val fixedBackupKeep=managed.data?.optBoolean("backupKeepFixed")==true
     var days by remember{mutableStateOf("0")};var limit by remember{mutableStateOf("1024")};var keep by remember{mutableStateOf("7")};var hour by remember{mutableStateOf("3")};var enabled by remember{mutableStateOf(false)};var phrase by remember{mutableStateOf("")};var revision by remember{mutableStateOf("")}
     LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.let {v->days=v.optInt("historyDays").toString();limit=v.optLong("databaseLimitMiB",1024).toString();keep=v.optInt("backupKeep",7).toString();hour=v.optInt("backupHourUTC",3).toString();enabled=v.optBoolean("backupEnabled");revision=managed.data!!.getString("revision");dirty=false}}
     Text("Хранение и расписание копий",fontSize=26.sp,fontWeight=FontWeight.Bold)
@@ -208,7 +209,8 @@ private enum class JacredSection(val title: String) {
     SettingsCard("Ежедневные резервные копии",Icons.Outlined.Backup,tv){
      ServerToggle("Ежедневная резервная копия",enabled){enabled=it;dirty=true}
      SettingsNumber(hour,{hour=it;dirty=true},"Час запуска, UTC","ч",0,23,tv,recommended=3,hint="Время сервера указано в UTC, без перехода на летнее время.")
-     SettingsNumber(keep,{keep=it;dirty=true},"Хранить последних плановых копий","копий",1,365,tv,recommended=7)
+     if(fixedBackupKeep) SettingsHint("Сервер хранит три последние резервные копии любого типа.")
+     else SettingsNumber(keep,{keep=it;dirty=true},"Хранить последних плановых копий","копий",1,365,tv,recommended=7)
      ServerSecret(phrase,{phrase=it;dirty=true},"Новая парольная фраза плановых копий")
      SettingsHint("Парольная фраза не включается в архив. Сохраните её отдельно. Пустое поле сохраняет уже установленную фразу.")
     }

@@ -202,6 +202,8 @@ def receive(folder, move, stream):
             dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with dest.open('xb') as f:
                 shutil.copyfileobj(body, f)
+            if rel.parts[0] == 'backups':
+                os.utime(dest, (item.mtime, item.mtime))
     if not finished or (folder / 'secret.key').stat().st_size != 32:
         raise ValueError('Incomplete migration stream')
     with db_open(folder / 'state.db') as db:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import contextlib, fcntl, hashlib, json, os, pathlib, re, shutil, ssl, subprocess, sys, tempfile, time
+from renew import prune_releases
 ROOT=pathlib.Path('/var/lib/mjwatch-install')
 CURRENT=''
 def run(*args,input=None):return subprocess.run(args,input=input,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True).stdout.strip()
@@ -117,7 +118,10 @@ def main():
     if (release/'management.py').is_file():run('/usr/bin/python3','-B',str(release/'management.py'),'install')
     run('systemctl','start','mjwatch-torrserver.service','mjwatch.service');healthy(config)
    except Exception:
-    run('systemctl','stop','mjwatch.service','mjwatch-torrserver.service');temp=current.with_suffix('.rollback');temp.symlink_to(previous);os.replace(temp,current);run('systemctl','start','mjwatch-torrserver.service','mjwatch.service');healthy(config);raise RuntimeError('update_failed_binary_rollback_confirmed')
+    run('systemctl','stop','mjwatch.service','mjwatch-torrserver.service');temp=current.with_suffix('.rollback');temp.symlink_to(previous);os.replace(temp,current);run('systemctl','start','mjwatch-torrserver.service','mjwatch.service');healthy(config)
+    prune_releases(current)
+    raise RuntimeError('update_failed_binary_rollback_confirmed')
+   prune_releases(current)
   else:raise RuntimeError('operation_not_allowed')
   result=dict(operationId=operation,action=action,verified=True);write_receipt(receipt,result);write_receipt(ROOT/'maintenance-status.json',dict(result,state='complete'));print(json.dumps(result))
 try:main()

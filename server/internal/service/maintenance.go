@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -24,8 +23,9 @@ type Retention struct {
 }
 
 func (s *Server) retention() Retention {
-	v := Retention{DatabaseLimitMiB: 1024, BackupKeep: 7, BackupHourUTC: 3}
+	v := Retention{DatabaseLimitMiB: 1024, BackupHourUTC: 3}
 	json.Unmarshal([]byte(value(s.DB, "retention")), &v)
+	v.BackupKeep = backupKeep
 	return v
 }
 func (s *Server) retentionAPI(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +33,7 @@ func (s *Server) retentionAPI(w http.ResponseWriter, r *http.Request) {
 	raw, _ := json.Marshal(current)
 	revision := Hash(string(raw))
 	if r.Method == "GET" {
-		respond(w, 200, map[string]any{"revision": revision, "settings": current, "backupCredentialConfigured": value(s.DB, "backup_passphrase") != ""})
+		respond(w, 200, map[string]any{"revision": revision, "settings": current, "backupKeepFixed": true, "backupCredentialConfigured": value(s.DB, "backup_passphrase") != ""})
 		return
 	}
 	if r.Method != "PATCH" {
@@ -43,7 +43,7 @@ func (s *Server) retentionAPI(w http.ResponseWriter, r *http.Request) {
 	var v struct {
 		HistoryDays      int    `json:"historyDays"`
 		DatabaseLimitMiB int64  `json:"databaseLimitMiB"`
-		BackupKeep       int    `json:"backupKeep"`
+		BackupKeep       int    `json:"backupKeep"` // Accepted from clients that still send the former setting.
 		BackupHourUTC    int    `json:"backupHourUTC"`
 		BackupEnabled    bool   `json:"backupEnabled"`
 		BackupPassphrase string `json:"backupPassphrase"`
@@ -51,7 +51,7 @@ func (s *Server) retentionAPI(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
-	if v.HistoryDays < 0 || v.HistoryDays > 36500 || v.DatabaseLimitMiB < 32 || v.DatabaseLimitMiB > 1048576 || v.BackupKeep < 1 || v.BackupKeep > 365 || v.BackupHourUTC < 0 || v.BackupHourUTC > 23 || (v.BackupPassphrase != "" && (len(v.BackupPassphrase) < 16 || len(v.BackupPassphrase) > 1024)) {
+	if v.HistoryDays < 0 || v.HistoryDays > 36500 || v.DatabaseLimitMiB < 32 || v.DatabaseLimitMiB > 1048576 || v.BackupHourUTC < 0 || v.BackupHourUTC > 23 || (v.BackupPassphrase != "" && (len(v.BackupPassphrase) < 16 || len(v.BackupPassphrase) > 1024)) {
 		fail(w, 400, "invalid_settings")
 		return
 	}
@@ -72,7 +72,7 @@ func (s *Server) retentionAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "backup_passphrase_required")
 		return
 	}
-	next := Retention{v.HistoryDays, v.DatabaseLimitMiB, v.BackupKeep, v.BackupHourUTC, v.BackupEnabled}
+	next := Retention{v.HistoryDays, v.DatabaseLimitMiB, backupKeep, v.BackupHourUTC, v.BackupEnabled}
 	data, _ := json.Marshal(next)
 	tx, e := s.DB.Begin()
 	if e != nil {
@@ -156,6 +156,12 @@ func (s *Server) maintenanceTick(ctx context.Context, now time.Time) {
 		}
 	}
 	day := now.Format("2006-01-02")
+	if s.Config.BackupDir == "" {
+		return
+	}
+	if err := rotateBackups(s.Config.BackupDir, "", ""); err != nil {
+		log.Printf("event=backup_rotation_failed error=%v", err)
+	}
 	if !v.BackupEnabled || now.Hour() != v.BackupHourUTC || value(s.DB, "last_backup_day") == day {
 		return
 	}
@@ -173,15 +179,4 @@ func (s *Server) maintenanceTick(ctx context.Context, now time.Time) {
 	}
 	s.DB.Exec("INSERT OR REPLACE INTO settings VALUES('last_backup_day',?)", day)
 	audit(s.DB, "system", "scheduled_backup_verified")
-	entries, _ := os.ReadDir(s.Config.BackupDir)
-	names := []string{}
-	for _, f := range entries {
-		if strings.HasPrefix(f.Name(), "scheduled-") && strings.HasSuffix(f.Name(), ".mjwb") && !f.IsDir() {
-			names = append(names, f.Name())
-		}
-	}
-	sort.Sort(sort.Reverse(sort.StringSlice(names)))
-	for _, name := range names[min(len(names), v.BackupKeep):] {
-		os.Remove(filepath.Join(s.Config.BackupDir, name))
-	}
 }
