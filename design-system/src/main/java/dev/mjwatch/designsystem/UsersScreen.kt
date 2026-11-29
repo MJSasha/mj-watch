@@ -128,7 +128,7 @@ private data class UserConfirmation(val title:String,val body:String,val button:
                     LaunchedEffect(user.id) {snapshotFlow {controller.state.value.busy}.first {!it};controller.loadDevices(user.id)}
                     val devices=current.devices[user.id]
                     if(devices?.isEmpty()==true)SettingsCard("Устройств пока нет",Icons.Outlined.Devices,tv){Text("Устройства появятся после первого входа.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                    devices?.forEach {device->SettingsCard(device.name,if(device.type=="tv")Icons.Outlined.Tv else Icons.Outlined.Devices,tv){
+                    devices?.forEach {device->SettingsCard(device.name,when(device.type){"tv"->Icons.Outlined.Tv;"web"->Icons.Outlined.Language;else->Icons.Outlined.Devices},tv){
                         Text(device.typeLabel,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         if(device.type != "tv") {
                             val version = if(device.appVersionCode > 0 && device.appVersionName.isNotBlank())

@@ -6,7 +6,7 @@ data class ManagedUser(val id:String,val name:String,val role:String,val blocked
     val roleLabel get()=if(role=="admin")"Администратор" else "Пользователь"
 }
 data class ManagedDevice(val id:String,val name:String,val lastSeen:Long,val revoked:Boolean,val type:String="unknown",val remoteVideo:Boolean=false,val available:Boolean=false,val appVersionName:String="",val appVersionCode:Long=0) {
-    val typeLabel get()=when(type){"tv"->"Телевизор";"tablet"->"Планшет";"phone"->"Телефон";else->"Устройство"}
+    val typeLabel get()=when(type){"tv"->"Телевизор";"tablet"->"Планшет";"phone"->"Телефон";"web"->"Веб-браузер";else->"Устройство"}
     val shortId get()=id.take(6)
 }
 data class UserInvitation(val userId:String,val token:String,val expiresAt:Long)

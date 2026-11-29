@@ -67,6 +67,29 @@ func TestDeviceDeletionAndInstallationDeduplication(t *testing.T) {
 	}
 }
 
+func TestWebDeviceProfile(t *testing.T) {
+	s, owner := fixture(t)
+	token, id := sameUserDevice(t, s, owner, "Firefox")
+	profile := map[string]string{"type": "web", "installationId": "web-ci-installation-id"}
+	if code, body := call(t, s, token, "PUT", "devices/self/profile", profile); code != 200 || body["type"] != "web" {
+		t.Fatal(code, body)
+	}
+	code, body := call(t, s, owner, "GET", "devices", nil)
+	if code != 200 {
+		t.Fatal(code, body)
+	}
+	for _, row := range body["devices"].([]any) {
+		device := row.(map[string]any)
+		if device["id"] == id {
+			if device["type"] != "web" || device["remoteVideo"] != false || device["available"] != false {
+				t.Fatal(device)
+			}
+			return
+		}
+	}
+	t.Fatal("web device missing")
+}
+
 func TestDeviceAppVersionVisibleToAdminAndPreservedForLegacyProfile(t *testing.T) {
 	s, owner := fixture(t)
 	status, me := call(t, s, owner, "GET", "me", nil)

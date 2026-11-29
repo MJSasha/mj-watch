@@ -43,6 +43,51 @@ func call(t *testing.T, s *Server, token, method, path string, body any) (int, m
 	return w.Code, v
 }
 
+func TestAuthRateLimitBehindLoopbackProxy(t *testing.T) {
+	s, _ := fixture(t)
+	proof := strings.Repeat("a", 32)
+	proxyAuthenticated := false
+	request := func(peer string, forwarded ...string) int {
+		r := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader("{"))
+		r.RemoteAddr = peer
+		if proxyAuthenticated {
+			r.Header.Set("X-MJWatch-Proxy-Token", proof)
+		}
+		for _, ip := range forwarded {
+			r.Header.Add("X-Real-IP", ip)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w.Code
+	}
+	loopback := "127.0.0.1:1234"
+	if got := request(loopback, "192.0.2.1"); got != 400 || len(s.rates["auth:127.0.0.1"]) != 1 {
+		t.Fatal("proxy trust must be opt-in", got)
+	}
+	s.Config.ProxyClientIPToken = proof
+	if got := request(loopback, "192.0.2.1"); got != 400 || len(s.rates["auth:127.0.0.1"]) != 2 {
+		t.Fatal("legacy relay must not be trusted even if it connects from loopback", got)
+	}
+	proxyAuthenticated = true
+	if got := request(loopback, "192.0.2.1", "192.0.2.2"); got != 400 || len(s.rates["auth:127.0.0.1"]) != 3 {
+		t.Fatal("ambiguous client IP should fall back to peer", got)
+	}
+	for range 60 {
+		if got := request(loopback, "192.0.2.1"); got != 400 {
+			t.Fatal(got)
+		}
+	}
+	if got := request(loopback, "::ffff:192.0.2.1"); got != 429 {
+		t.Fatal("same client should be limited", got)
+	}
+	if got := request(loopback, "192.0.2.2"); got != 400 {
+		t.Fatal("other client should have its own limit", got)
+	}
+	if got := request("192.0.2.1:1234", "192.0.2.2"); got != 429 {
+		t.Fatal("direct client must not bypass limit with spoofed header", got)
+	}
+}
+
 func TestManagedJacredSearch(t *testing.T) {
 	s, owner := fixture(t)
 	dir := t.TempDir()

@@ -6,6 +6,7 @@ All production routes are below HTTPS `/api/v1/`; redirects are disabled. JSON c
 |---|---|
 | `auth/login`, `auth/accept-invite`, `auth/refresh` | Rate-limited; single-use invite; rotating opaque access/refresh tokens; Argon2id password hashes |
 | `me`, `auth/logout`, `devices[/id]` | Current identity; revoke own devices; tokens stored hashed server-side |
+| `devices/self/profile` | Authenticated device profile types `phone`, `tablet`, `tv`, `web`; see [web gateway setup](WEB-GATEWAY.md) |
 | `pairing`, `pairing/{id}`, `pairing/lookup`, `pairing/approve` | TV code + separate polling secret; expiration; explicit account/device preview |
 | `snapshot`, `sync`, `mutations` | Per-user only; stable paginated snapshot watermark; revisions/cursors/idempotence |
 | `history` DELETE | History epoch increment + tombstones; favorites remain separate |

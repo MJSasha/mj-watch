@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"dev.mjwatch/server/internal/resources"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,17 +18,18 @@ import (
 )
 
 type Config struct {
-	PriorMigrationID string      `json:"priorMigrationId,omitempty"`
-	Database         string      `json:"database"`
-	Listen           string      `json:"listen"`
-	Certificate      string      `json:"certificate"`
-	PrivateKey       string      `json:"privateKey"`
-	TorrURL          string      `json:"torrUrl"`
-	TorrUser         string      `json:"torrUser"`
-	TorrPassword     string      `json:"torrPassword"`
-	SecretKey        string      `json:"secretKey"`
-	BackupDir        string      `json:"backupDir"`
-	Relocation       *Relocation `json:"relocation,omitempty"`
+	PriorMigrationID   string      `json:"priorMigrationId,omitempty"`
+	Database           string      `json:"database"`
+	Listen             string      `json:"listen"`
+	Certificate        string      `json:"certificate"`
+	PrivateKey         string      `json:"privateKey"`
+	TorrURL            string      `json:"torrUrl"`
+	TorrUser           string      `json:"torrUser"`
+	TorrPassword       string      `json:"torrPassword"`
+	SecretKey          string      `json:"secretKey"`
+	BackupDir          string      `json:"backupDir"`
+	ProxyClientIPToken string      `json:"proxyClientIpToken,omitempty"`
+	Relocation         *Relocation `json:"relocation,omitempty"`
 }
 
 // A root-installed fence. A pending move admits no API operations, including refresh.
@@ -44,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.29"
+var Version = "0.1.30"
 
 type Server struct {
 	maxStreams         int
@@ -134,6 +137,27 @@ func (s *Server) identity(token string) (identity, error) {
 	e := s.DB.QueryRow(`SELECT u.id,d.id,s.id,u.role,u.epoch,d.last_seen FROM sessions s JOIN devices d ON d.id=s.device_id JOIN users u ON u.id=d.user_id WHERE s.access=? AND s.access_exp>? AND d.revoked=0 AND u.blocked=0`, Hash(token), time.Now().Unix()).Scan(&i.User, &i.Device, &i.Session, &i.Role, &i.Epoch, &i.LastSeen)
 	return i, e
 }
+
+func (s *Server) clientIP(r *http.Request) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	peer, err := netip.ParseAddr(host)
+	if err != nil {
+		return host
+	}
+	peer = peer.Unmap()
+	token := s.Config.ProxyClientIPToken
+	proof := r.Header.Values("X-MJWatch-Proxy-Token")
+	if peer.IsLoopback() && len(token) >= 32 && len(proof) == 1 &&
+		subtle.ConstantTimeCompare([]byte(token), []byte(proof[0])) == 1 {
+		if values := r.Header.Values("X-Real-IP"); len(values) == 1 {
+			if client, err := netip.ParseAddr(values[0]); err == nil && client.Zone() == "" {
+				return client.Unmap().String()
+			}
+		}
+	}
+	return peer.String()
+}
+
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -172,9 +196,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if strings.HasPrefix(path, "auth/") || strings.HasPrefix(path, "pairing") {
-		if !s.limit("auth:"+ip, 60, time.Minute) {
+		if !s.limit("auth:"+s.clientIP(r), 60, time.Minute) {
 			w.Header().Set("Retry-After", "60")
 			fail(w, 429, "rate_limited")
 			return

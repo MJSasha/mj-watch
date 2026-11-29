@@ -34,7 +34,7 @@ import org.json.JSONObject
     SettingsGroup(tv) {
         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                Icon(when(device.type){"tv"->Icons.Outlined.Tv;"tablet"->Icons.Outlined.TabletAndroid;"phone"->Icons.Outlined.PhoneAndroid;else->Icons.Outlined.Devices},device.typeLabel)
+                Icon(when(device.type){"tv"->Icons.Outlined.Tv;"tablet"->Icons.Outlined.TabletAndroid;"phone"->Icons.Outlined.PhoneAndroid;"web"->Icons.Outlined.Language;else->Icons.Outlined.Devices},device.typeLabel)
                 Column(Modifier.weight(1f)) {
                     Text(device.name)
                     Text("${device.typeLabel} · ${device.shortId}"+(if(current)" · Это устройство" else ""),style=MaterialTheme.typography.bodySmall)

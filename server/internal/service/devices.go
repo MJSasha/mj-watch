@@ -42,7 +42,9 @@ func (s *Server) deviceProfile(w http.ResponseWriter, r *http.Request, i identit
 	if !decodeLimit(w, r, &v, 1024) {
 		return
 	}
-	if v.Type != "phone" && v.Type != "tablet" && v.Type != "tv" {
+	switch v.Type {
+	case "phone", "tablet", "tv", "web":
+	default:
 		fail(w, 400, "device_type")
 		return
 	}
