@@ -49,18 +49,6 @@ private val WatchTypography=Typography(
     labelLarge=TextStyle(fontFamily=FontFamily.SansSerif,fontWeight=FontWeight.Medium,fontSize=14.sp,lineHeight=20.sp))
 @Composable internal fun featureSurfaceGradient():Brush=Brush.linearGradient(listOf(MaterialTheme.colorScheme.surfaceContainerHigh,MaterialTheme.colorScheme.surface))
 
-@Composable internal fun watchSelectionGradient():Brush {
-    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-    return Brush.horizontalGradient(if(dark) listOf(Color(0xFF075E45),Color(0xFF125762))
-        else listOf(Color(0xFFC3F2DE),Color(0xFFBEEDF0)))
-}
-
-@Composable internal fun watchProgressGradient():Brush {
-    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-    return Brush.horizontalGradient(if(dark) listOf(Color(0xFF3CF5A6),Color(0xFF21DED9))
-        else listOf(Color(0xFF00805E),Color(0xFF00788A)))
-}
-
 @Composable internal fun isWatchDark(theme: String): Boolean =
     theme == "dark" || theme == "system" && isSystemInDarkTheme()
 

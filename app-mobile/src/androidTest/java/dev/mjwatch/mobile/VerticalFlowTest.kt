@@ -41,9 +41,9 @@ class VerticalFlowTest {
     compose.onNodeWithTag("source-continue").assertIsDisplayed()
     compose.onNodeWithTag("source-continue").performClick()
 
-    compose.waitUntil(10000) {compose.onAllNodesWithText("Выберите файл").fetchSemanticsNodes().isNotEmpty()}
+    compose.waitUntil(10000) {compose.onAllNodesWithTag("file-list").fetchSemanticsNodes().isNotEmpty()}
     capture("files")
-    compose.onNodeWithText("Сезон 1/Серия 01.mp4").performClick()
+    compose.onNodeWithTag("file-3").performClick()
     compose.onNodeWithText("Смотреть",substring=true).performClick()
     val instrumentation=InstrumentationRegistry.getInstrumentation()
     var seen=false; val deadline=System.currentTimeMillis()+20000

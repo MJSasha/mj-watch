@@ -216,13 +216,22 @@ class TvRemoteControlsTest {
         assertEquals(queue,PlaybackEpisode.decode(PlaybackEpisode.encode(queue)))
         start(true);compose.onNodeWithTag("player-prompt").assertIsFocused()
         key(Key.DirectionCenter);assertEquals(90_000L,position)
-        compose.runOnIdle {status=PlaybackStatus("Ошибка","Повторите загрузку",retry=true)}
+        compose.runOnIdle {status=PlaybackStatus("Ошибка","Повторите загрузку",retry=true,diagnostic="Код: 4005")}
         compose.mainClock.advanceTimeBy(300)
         compose.onNodeWithText("Повторить").assertIsFocused()
         captureBuffering("tv-error-focus")
-        key(Key.DirectionRight);compose.onNodeWithText("К раздаче").assertIsFocused()
+        key(Key.DirectionRight);compose.onNodeWithText("Выйти из плеера").assertIsFocused()
         compose.onAllNodes(isFocused()).assertCountEquals(1)
         captureBuffering("tv-error-secondary-focus")
+        compose.onNodeWithText("Код: 4005").assertDoesNotExist()
+        key(Key.DirectionRight);compose.onNodeWithText("Подробности").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.waitUntil(5000) {compose.onAllNodesWithText("Код: 4005").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("Код: 4005").assertIsDisplayed()
+        compose.waitUntil(5000) {compose.onAllNodes(hasText("Закрыть") and isFocused()).fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("Закрыть").performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5000) {compose.onAllNodes(hasText("Подробности") and isFocused()).fetchSemanticsNodes().isNotEmpty()}
+        key(Key.DirectionLeft);compose.onNodeWithText("Выйти из плеера").assertIsFocused()
         key(Key.DirectionLeft);compose.onNodeWithText("Повторить").assertIsFocused()
         key(Key.DirectionCenter);assertEquals(1,retries)
         pressBack();assertEquals(1,exits)

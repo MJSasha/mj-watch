@@ -177,6 +177,14 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
             val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history","История",Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val releaseSheet=!tv&&width<840&&state.page=="releases"
             val page=if(releaseSheet) "detail" else state.page
+            val indexedFiles = if (page == "files") {
+                val files = state.handle?.files.orEmpty()
+                backgroundValue(files) { sortedVideoFiles(files).map { it to episodeNumber(it.path) } }
+            } else null
+            val selectingEpisodes = page == "files" && (state.releaseEpisode != null ||
+                (state.selectedMetadata?.let { it.kind == "tv" } ?: indexedFiles.orEmpty().any { (file, number) ->
+                    file.video && !file.sample && number.episode != null
+                }))
             val top=page in (destinations.map {it.id}+"history")
             val nestedRail=tv&&(page=="detail"||page=="releases")
             val cinematic=page in setOf("home","detail")
@@ -302,7 +310,6 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                 tonalElevation=0.dp,
                                 windowInsets=WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
                             ) {
-                                val selectionBrush=watchSelectionGradient()
                                 destinations.forEach { destination ->
                                     val selected=destination.id==activeDestination||destination.id=="library"&&activeDestination=="history"
                                     NavigationBarItem(
@@ -317,7 +324,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                         icon={
                                             Box(
                                                 Modifier.size(60.dp,32.dp)
-                                                    .then(if(selected) Modifier.background(selectionBrush,CircleShape) else Modifier),
+                                                    .then(if(selected) Modifier.background(colors.surfaceContainerHigh,CircleShape) else Modifier),
                                                 contentAlignment=Alignment.Center,
                                             ) {
                                                 Icon(destination.icon,destination.title,Modifier.size(24.dp))
@@ -405,7 +412,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,"Назад")}
-                                val title=when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->"Поиск раздач";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->"Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
+                                val title=when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->"Поиск раздач";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->if(selectingEpisodes) "Выберите серию" else "Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,fontSize=if(tv) 30.sp else 24.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                                 if(page=="home") HomeServerButton(state,model,tv,reauthRequired)
                                 else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge("ДЕМО",accent=true)
@@ -465,7 +472,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                         Box(Modifier.weight(1f).fillMaxHeight().background(colors.surface)) {DetailScreen(state,library,progress,model,false,compact=true)}
                                     } else DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus)
                                     "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus)
-                                    "files"->FilesScreen(state,model,tv)
+                                    "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes)
                                     "preparing"->PreparingScreen(state,model,tv)
                                 }
                             }
@@ -496,7 +503,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
     }}
 }
 @Composable private fun Heading(text:String) {Text(text,fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold,modifier=Modifier.semantics {heading()})}
-@Composable internal fun Action(text:String,tv:Boolean,modifier:Modifier=Modifier,enabled:Boolean=true,secondary:Boolean=false,icon:ImageVector?=null,loading:Boolean=false,pill:Boolean=false,gradient:Brush?=null,onClick:()->Unit) {
+@Composable internal fun Action(text:String,tv:Boolean,modifier:Modifier=Modifier,enabled:Boolean=true,secondary:Boolean=false,icon:ImageVector?=null,loading:Boolean=false,pill:Boolean=false,onClick:()->Unit) {
     if(tv) {TvActionButton(text,modifier,enabled,secondary,icon,loading,onClick=onClick);return}
     val colors=MaterialTheme.colorScheme
     val shape=if(pill)RoundedCornerShape(50) else MaterialTheme.shapes.medium
@@ -510,11 +517,10 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
         modifier=(if(LocalConfiguration.current.screenWidthDp>=600) Modifier.widthIn(max=320.dp) else Modifier)
             .then(modifier).semantics {
                 if(loading) {stateDescription="Выполняется";progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate}
-            }.heightIn(min=if(secondary) 48.dp else 52.dp).tvFocusRing(true,shape)
-            .then(if(gradient==null) Modifier else Modifier.background(gradient,shape)),
+            }.heightIn(min=if(secondary) 48.dp else 52.dp).tvFocusRing(true,shape),
         colors=ButtonDefaults.buttonColors(
-            containerColor=when {gradient!=null -> Color.Transparent; secondary -> colors.surface; else -> colors.primary},
-            contentColor=when {gradient!=null -> Color(0xFF082323); secondary -> colors.onSurface; else -> colors.onPrimary},
+            containerColor=if(secondary) colors.surface else colors.primary,
+            contentColor=if(secondary) colors.onSurface else colors.onPrimary,
         ),
         contentPadding=PaddingValues(horizontal=if(secondary) 20.dp else 24.dp,vertical=12.dp),
     ) {content()}
@@ -538,15 +544,19 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
             val codec = Regex("(?i)(HEVC|H[ .]?265|x265|H[ .]?264|x264|AV1)").find(release.title)?.value
             val hdr = Regex("(?i)(HDR10\\+?|HDR|SDR)").find(release.title)?.value
             val quality = release.resolution.takeUnless { it == "Не указано" }
-            if (tv || quality != null || codec != null || hdr != null || release.size != null || release.seeds != null) {
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            if (tv || quality != null || release.seeds != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     quality?.let { Badge(it) }
+                    if (tv || release.seeds != null) {
+                        Badge(release.seeds?.let { "$it сидов" } ?: "Сиды не указаны", warning = release.seeds == 0)
+                    }
+                }
+            }
+            if (codec != null || hdr != null || release.size != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     codec?.let { Badge(it.uppercase()) }
                     hdr?.let { Badge(it.uppercase()) }
-                    if (tv || release.size != null) Badge(sizeLabel(release.size))
-                    if (tv || release.seeds != null) {
-                        Badge(release.seeds?.let {"$it сидов"} ?: "Сиды не указаны",accent=(release.seeds ?: 0)>0,warning=release.seeds==0)
-                    }
+                    release.size?.let { Badge(sizeLabel(it)) }
                 }
             }
             Text(release.source,fontSize=if(tv) 16.sp else 13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -667,7 +677,7 @@ private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&
         LazyColumn(Modifier.weight(1f).testTag("home-list"),state=rememberLazyListState(),verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current)) {
             if(s.config.metadataProvider=="tmdb"||s.config.demo) item {
                     Column(Modifier.padding(horizontal=16.dp).animateContentSize(tween(240)),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {CatalogSection.entries.forEach {section->Pill(section.label,s.catalogSection==section,gradient=true) {model.catalogSection(section)}}}
+                        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {CatalogSection.entries.forEach {section->Pill(section.label,s.catalogSection==section) {model.catalogSection(section)}}}
                         if (cinematic) {
                             val compact=LocalConfiguration.current.screenHeightDp<480
                             val background=MaterialTheme.colorScheme.background
@@ -711,7 +721,6 @@ private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&
                                         Modifier.fillMaxWidth().padding(top=6.dp).onSizeChanged {actionHeight=it.height}
                                             .testTag("hero-open"),
                                         icon=Icons.Outlined.PlayArrow,pill=true,
-                                        gradient=Brush.horizontalGradient(listOf(Color(0xFF3BDA71),Color(0xFF00CED3))),
                                     ) {
                                         if(hero!=null) model.metadata(hero,"hero:${hero.id}")
                                         else model.open(DemoReleases.items.first(),"hero:${DemoReleases.items.first().id}")
@@ -1239,7 +1248,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
 }
 
-@Composable private fun FilesScreen(s:WatchState,model:WatchModel,tv:Boolean) {
+@Composable private fun FilesScreen(
+    s:WatchState,model:WatchModel,tv:Boolean,indexed:List<Pair<TorrentFile,EpisodeNumber>>?,selectingEpisodes:Boolean,
+) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -1253,17 +1264,23 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val playerLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {model.playerClosed()}
     var showAll by rememberSaveable(s.handle?.hash) { mutableStateOf(false) }
+    var detailsPath by rememberSaveable(s.handle?.hash) { mutableStateOf<String?>(null) }
     var autoLaunched by remember(s.handle?.hash) {mutableStateOf(false)}
     val scoped by model.scopedLibrary.collectAsStateWithLifecycle()
     val progress=if(scoped.context==s.config.profileKey)scoped.positions else emptyList()
     val allFiles=handle?.files.orEmpty()
-    val indexed=backgroundValue(allFiles) {sortedVideoFiles(allFiles).map {it to episodeNumber(it.path)}}
+    val additionalFiles = remember(allFiles) { allFiles.any { !it.video || it.sample } }
     val seasons = remember(indexed, release?.title) {
         (seasonNumbers(release?.title.orEmpty()) + indexed.orEmpty().mapNotNull { (file, number) ->
             number.season.takeIf { file.video && !file.sample }
         }).sorted()
     }
     val implicitSeason = seasons.singleOrNull()
+    val duplicateEpisodes = remember(indexed, implicitSeason) {
+        indexed.orEmpty().filter { (file, number) -> file.video && !file.sample && number.episode != null }
+            .groupingBy { (_, number) -> number.copy(season = number.season ?: implicitSeason) }
+            .eachCount().filterValues { it > 1 }.keys
+    }
     var season by rememberSaveable(s.handle?.hash) {mutableStateOf(s.releaseSeason)}
     var episode by rememberSaveable(s.handle?.hash) {mutableStateOf(s.releaseEpisode)}
     val visibleFiles=remember(indexed,showAll,season,episode,implicitSeason) {
@@ -1435,11 +1452,26 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             dismissButton = { TextButton(onClick = { confirmSeason = false }) { Text("Отмена") } }
         )
     }
-    val controls:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
+    detailsPath?.let { path ->
+        AlertDialog(
+            onDismissRequest = { detailsPath = null },
+            title = { Text("Файл серии") },
+            text = { Text(path, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = { detailsPath = null },
+                    modifier = Modifier.tvDialogStartFocus(tv).tvFocusRing(tv)) { Text("Закрыть") }
+            },
+        )
+    }
+    val controls:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         if(tv) {
-            SettingsGroup(true) {SettingsCheckbox("Все файлы и sample",showAll) {showAll=it}}
+            if(additionalFiles) SettingsGroup(true) {SettingsCheckbox("Другие файлы",showAll) {showAll=it}}
             Artwork(s.selectedMetadata,s.config,Modifier.fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(18.dp)),backdrop=true,demo=s.selected?.id?.startsWith("demo:")==true)
-            Text(file?.let {fileLabel(it.path)} ?: "Выберите видеофайл",fontSize=20.sp,fontWeight=FontWeight.Bold)
+            Text(file?.let { selectedFile ->
+                val number = episodeNumber(selectedFile.path)
+                number.episode?.takeIf { selectingEpisodes && !selectedFile.sample }?.let { "Серия $it" }
+                    ?: fileLabel(selectedFile.path)
+            } ?: if(selectingEpisodes) "Серия не выбрана" else "Выберите видеофайл",fontSize=20.sp,fontWeight=FontWeight.Bold)
         }
         if(!tv&&s.downloadSelection&&release!=null&&handle!=null) {
             val count=downloadFiles.size
@@ -1452,11 +1484,21 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             val p=positionByPath[file.path]
             if(p!=null&&tv) Text("Сохранено ${time(p.positionMs)}${if(p.completed) " · завершено" else ""}")
             if(!s.downloadSelection) {
+                val showDetails = selectingEpisodes && !file.sample && episodeNumber(file.path).episode != null
+                val fileDetails: @Composable () -> Unit = {
+                    if (showDetails) {
+                        TextButton(onClick = { detailsPath = file.path },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                            modifier = Modifier.heightIn(min = 48.dp).tvFocusRing(tv).testTag("file-details")) { Text("О файле") }
+                    }
+                }
+                if (!tv) fileDetails()
                 val onTv=!tv&&s.remotePlayback
                 val label=if(onTv) remote.target?.name?.let {"Смотреть на ТВ · $it"} ?: "Смотреть на ТВ" else "Смотреть"
                 Action(if(launching) "Открываем видео…" else label+if(p!=null&&!p.completed) " с ${time(p.positionMs)}" else "",
                     tv,Modifier.fillMaxWidth().testTag("file-continue"),enabled=!onTv||remote.canLaunch&&remote.profileKey==s.config.profileKey,
                     icon=Icons.Outlined.PlayArrow,loading=launching) {launch(file)}
+                if (tv) fileDetails()
             }
         } else Text(if(s.downloadSelection)"Выберите файл для загрузки" else "Выберите файл для просмотра",color=MaterialTheme.colorScheme.onSurfaceVariant)
     }}
@@ -1478,7 +1520,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     onExit={if(requestedFocusDirection==FocusDirection.Down) fileListFocus.requestFocus()}
                 }.focusGroup(),verticalArrangement=Arrangement.spacedBy(8.dp)) {seasonChoices()}
             }
-            else SettingsCard("Сезоны и серии",Icons.Outlined.Layers,false){seasonChoices()}
+            else seasonChoices()
         }
         if (seasonFiles.isNotEmpty() && seasonToDownload != null && !s.config.demo) {
             Action(if (seasonToDownload == 0) "Скачать спецвыпуски" else "Скачать сезон $seasonToDownload",
@@ -1488,11 +1530,21 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             Text("В раздаче не удалось определить файлы сезона. Отметьте нужные файлы в списке.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if(!tv)SettingsDisclosure("Дополнительные файлы","Sample и служебные файлы",Icons.Outlined.FolderOpen,false) {
-            SettingsToggle("Все файлы и sample",showAll,{showAll=it},description="Показать также образцы видео и файлы без видео.")
+        if(!tv && additionalFiles) {
+            TextButton(
+                onClick = { showAll = !showAll },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                modifier = Modifier.heightIn(min = 48.dp).semantics {
+                    stateDescription = if (showAll) "Показаны" else "Скрыты"
+                },
+            ) {
+                Icon(if (showAll) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Другие файлы")
+            }
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(if(seasons.isNotEmpty())"Серии" else "Видеофайлы",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).semantics{heading()})
+            Text(if(selectingEpisodes)"Серии" else "Видеофайлы",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).semantics{heading()})
             if(indexed!=null) Badge(videos.size.toString())
         }
         if(tv)Text("OK — выбрать серию · повторный OK — смотреть",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1508,7 +1560,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 items(visibleFiles,key={it.serverFileId}) {f->
                     Box(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220))) {
                         val selected=if(s.downloadSelection)f.serverFileId in downloadSelection.orEmpty() else selection==f.serverFileId
+                        val number = episodeNumber(f.path)
+                        val episode = number.copy(season = number.season ?: implicitSeason)
                         FileCard(f,tv,selected,progress=positionByPath[f.path],multiSelect=s.downloadSelection,
+                            showPath=!selectingEpisodes || episode.episode == null || episode in duplicateEpisodes || f.sample || s.downloadSelection,
                             modifier=if(tv&&f.serverFileId==initialFileId) Modifier.focusRequester(initialFileFocus) else Modifier) {
                             if(s.downloadSelection) {
                                 if(f.canDownload&&!queueing) {
@@ -1565,7 +1620,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 Modifier.progressSemantics(fraction).padding(top=4.dp).fillMaxWidth().height(4.dp)
                     .clip(CircleShape).background(track),
             ) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(watchProgressGradient(),CircleShape))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(MaterialTheme.colorScheme.primary,CircleShape))
             }
         }
     }} else null

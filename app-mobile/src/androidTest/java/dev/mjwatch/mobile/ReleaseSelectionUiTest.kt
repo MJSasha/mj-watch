@@ -86,7 +86,7 @@ class ReleaseSelectionUiTest {
         showFilterResults(3)
         ui.runOnIdle{model.playRelease(releases.first(),null)}
         ui.waitUntil(10000){model.state.value.page=="files"}
-        awaitNode(hasText("Сезоны и серии"));shot("episodes")
+        awaitNode(hasText("Выберите серию"));shot("episodes")
         ui.onNodeWithText("Сезон 1").performClick()
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-17"))
         ui.onNodeWithTag("file-17").performClick();awaitSelectedFileVisible();shot("episode-selected")
@@ -116,7 +116,7 @@ class ReleaseSelectionUiTest {
     @Test fun seriesKeepProgressSelectionAndAdditionalFiles(){
         val model=model();ui.runOnIdle{model.playRelease(releases.first(),null)}
         ui.waitUntil(10000){model.state.value.page=="files"}
-        awaitNode(hasText("Сезоны и серии"))
+        awaitNode(hasText("Выберите серию"))
         ui.onNodeWithTag("file-99").assertDoesNotExist()
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-3"))
         ui.onNodeWithText("Просмотрено").assertExists()
@@ -126,6 +126,10 @@ class ReleaseSelectionUiTest {
         awaitSelectedFileVisible()
         ui.onNodeWithTag("file-continue").assertIsDisplayed().assertTextContains("14:00",substring=true)
         shot("episode-progress")
+        ui.onNodeWithText(files.single { it.serverFileId == 17 }.path).assertDoesNotExist()
+        ui.onNodeWithTag("file-details").performClick()
+        ui.onNodeWithText(files.single { it.serverFileId == 17 }.path).assertIsDisplayed()
+        ui.onNodeWithText("Закрыть").performClick()
         ui.onNodeWithTag("file-list").performScrollToIndex(0)
         ui.onNodeWithText("Сезон 2").performClick()
         ui.onNodeWithTag("file-17").assertDoesNotExist()
@@ -134,8 +138,7 @@ class ReleaseSelectionUiTest {
         ui.onNodeWithTag("file-29").assertExists()
         ui.onNodeWithTag("file-list").performScrollToIndex(0)
         ui.onNodeWithText("Все сезоны").performClick()
-        ui.onNodeWithText("Дополнительные файлы").performClick()
-        ui.onNodeWithText("Все файлы и sample").performScrollTo().performClick()
+        ui.onNodeWithText("Другие файлы").performScrollTo().performClick()
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-99"))
         ui.onNodeWithTag("file-99").assertIsDisplayed()
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-100"))

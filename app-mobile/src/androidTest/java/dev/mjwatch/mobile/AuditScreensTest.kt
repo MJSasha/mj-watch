@@ -61,7 +61,7 @@ class AuditScreensTest {
     compose.runOnIdle {model.open(DemoReleases.items.first());model.prepare()}
     capture("buffer",settle=false)
     compose.waitUntil(10000) {model.state.value.page=="files"}
-    compose.onNodeWithText("Сезон 1/Серия 01.mp4").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) {it()}
+    compose.onNodeWithTag("file-3").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) {it()}
     capture("files")
     compose.onNodeWithText("Смотреть",substring=true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) {it()}
     val instrumentation=InstrumentationRegistry.getInstrumentation()

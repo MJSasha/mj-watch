@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -49,10 +48,7 @@ internal fun PlayerTimelineTrack(
             val bufferedX = size.width * (bufferedPosition.toFloat() / duration)
             drawLine(Color(0xFFA7BBC9), start, Offset(bufferedX, y), thickness, StrokeCap.Round)
         }
-        if (x > 0f) {
-            val fill = Brush.horizontalGradient(listOf(Color(0xFF45FF91), Color(0xFF00E5FF)), endX = x)
-            drawLine(fill, start, thumb, thickness, StrokeCap.Round)
-        }
+        if (x > 0f) drawLine(PlayerMint, start, thumb, thickness, StrokeCap.Round)
 
         val markerHeight = 6.dp.toPx()
         for (segment in segments) {

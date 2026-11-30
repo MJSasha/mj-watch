@@ -68,26 +68,19 @@ import kotlinx.coroutines.launch
     val color=when {warning->if(MaterialTheme.colorScheme.background.luminance()<.5) Color(0xFFF1C879) else Color(0xFF775500);accent->MaterialTheme.colorScheme.primary;else->MaterialTheme.colorScheme.onSurfaceVariant}
     Text(text,color=color,fontSize=12.sp,lineHeight=16.sp,modifier=Modifier.background(if(accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,RoundedCornerShape(8.dp)).padding(horizontal=8.dp,vertical=4.dp))
 }
-@Composable internal fun Pill(text:String,selected:Boolean,tv:Boolean=false,gradient:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
+@Composable internal fun Pill(text:String,selected:Boolean,tv:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
     val colors=MaterialTheme.colorScheme
-    if(tv) androidx.tv.material3.Button(onClick=onClick,shape=androidx.tv.material3.ButtonDefaults.shape(shape=RoundedCornerShape(12.dp)),scale=androidx.tv.material3.ButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.ButtonDefaults.colors(containerColor=if(selected) colors.primaryContainer else colors.surface,contentColor=if(selected) colors.onPrimaryContainer else colors.onSurfaceVariant,focusedContainerColor=if(selected) colors.primaryContainer else colors.surface,focusedContentColor=if(selected) colors.onPrimaryContainer else colors.onSurface),border=androidx.tv.material3.ButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp)),modifier=modifier.heightIn(min=48.dp).semantics {this.selected=selected}) {Text(text,fontSize=18.sp,lineHeight=24.sp,color=androidx.tv.material3.LocalContentColor.current)}
+    if(tv) androidx.tv.material3.Button(onClick=onClick,shape=androidx.tv.material3.ButtonDefaults.shape(shape=RoundedCornerShape(12.dp)),scale=androidx.tv.material3.ButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.ButtonDefaults.colors(containerColor=if(selected) colors.surfaceContainerHigh else colors.surface,contentColor=if(selected) colors.onSurface else colors.onSurfaceVariant,focusedContainerColor=if(selected) colors.surfaceContainerHigh else colors.surface,focusedContentColor=colors.onSurface),border=androidx.tv.material3.ButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp)),modifier=modifier.heightIn(min=48.dp).semantics {this.selected=selected}) {Text(text,fontSize=18.sp,lineHeight=24.sp,color=androidx.tv.material3.LocalContentColor.current)}
     else {
         val shape = RoundedCornerShape(12.dp)
-        Box(contentAlignment=Alignment.Center) {
-            if(gradient) {
-                val chip = Modifier.matchParentSize().padding(vertical=7.dp)
-                Box(if(selected) chip.background(watchSelectionGradient(),shape) else chip.background(colors.surface,shape))
-            }
-            FilterChip(
-                selected=selected,onClick=onClick,modifier=modifier.heightIn(min=48.dp).tvFocusRing(true,shape),
-                label={Text(text,fontSize=14.sp,lineHeight=20.sp, fontWeight=if(gradient && selected) FontWeight.Bold else FontWeight.Normal)},
-                shape=shape,border=null,colors=FilterChipDefaults.filterChipColors(
-                    containerColor=if(gradient) Color.Transparent else colors.surface,labelColor=colors.onSurfaceVariant,
-                    selectedContainerColor=if(gradient) Color.Transparent else colors.primaryContainer,
-                    selectedLabelColor=colors.onPrimaryContainer,
-                ),
-            )
-        }
+        FilterChip(
+            selected=selected,onClick=onClick,modifier=modifier.heightIn(min=48.dp).tvFocusRing(true,shape),
+            label={Text(text,fontSize=14.sp,lineHeight=20.sp)},
+            shape=shape,border=null,colors=FilterChipDefaults.filterChipColors(
+                containerColor=colors.surface,labelColor=colors.onSurfaceVariant,
+                selectedContainerColor=colors.surfaceContainerHigh,selectedLabelColor=colors.onSurface,
+            ),
+        )
     }
 }
 @Composable internal fun SettingsToggle(label:String,checked:Boolean,onCheckedChange:(Boolean)->Unit,modifier:Modifier=Modifier,description:String?=null,icon:ImageVector?=null) {
@@ -130,8 +123,10 @@ import kotlinx.coroutines.launch
         if(action!=null) TextButton(onClick=onClick) {Text(action);Icon(Icons.Outlined.ArrowForward,null,Modifier.padding(start=6.dp).size(18.dp))}
     }
 }
-@Composable internal fun NativeCard(tv:Boolean,modifier:Modifier=Modifier,selected:Boolean=false,onLongClick:(()->Unit)?=null,onClick:()->Unit,outlined:Boolean=true,content:@Composable ()->Unit) {
+@Composable internal fun NativeCard(tv:Boolean,modifier:Modifier=Modifier,selected:Boolean=false,onLongClick:(()->Unit)?=null,onClick:()->Unit,outlined:Boolean=true,quietSelection:Boolean=false,content:@Composable ()->Unit) {
     val shape=RoundedCornerShape(16.dp);val colors=MaterialTheme.colorScheme
+    val selectedSurface = if (quietSelection) colors.surfaceContainerHigh else colors.primaryContainer
+    val surface = if (selected) selectedSurface else colors.surface
     val shelfFocus=LocalTvShelfFocus.current
     val shelfTarget=remember {FocusRequester()}
     if(tv&&shelfFocus!=null) DisposableEffect(shelfTarget,shelfFocus) {onDispose {shelfFocus(shelfTarget,false)}}
@@ -152,8 +147,8 @@ import kotlinx.coroutines.launch
             false
         } else false
     } else Modifier
-    if(tv) androidx.tv.material3.Card(onClick={if(!pendingLongClick)onClick()},onLongClick=onLongClick?.let {action->{if(remoteHeld)pendingLongClick=true else action()}},modifier=modifier.then(shelfModifier).then(remoteModifier),scale=androidx.tv.material3.CardDefaults.scale(focusedScale=1f,pressedScale=1f),shape=androidx.tv.material3.CardDefaults.shape(shape=shape),colors=androidx.tv.material3.CardDefaults.colors(containerColor=if(!outlined) Color.Transparent else if(selected) colors.primaryContainer else colors.surface,focusedContainerColor=if(outlined) colors.primaryContainer else Color.Transparent),border=androidx.tv.material3.CardDefaults.border(focusedBorder=if(outlined) tvFocusBorder(16.dp) else androidx.tv.material3.Border.None)) {content()}
-    else Card(modifier=modifier.combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,colors=CardDefaults.cardColors(containerColor=if(selected) colors.primaryContainer else colors.surface),border=if(selected) BorderStroke(1.dp,colors.primary) else null) {content()}
+    if(tv) androidx.tv.material3.Card(onClick={if(!pendingLongClick)onClick()},onLongClick=onLongClick?.let {action->{if(remoteHeld)pendingLongClick=true else action()}},modifier=modifier.then(shelfModifier).then(remoteModifier),scale=androidx.tv.material3.CardDefaults.scale(focusedScale=1f,pressedScale=1f),shape=androidx.tv.material3.CardDefaults.shape(shape=shape),colors=androidx.tv.material3.CardDefaults.colors(containerColor=if(outlined) surface else Color.Transparent,focusedContainerColor=when { !outlined -> Color.Transparent; quietSelection -> surface; else -> colors.primaryContainer }),border=androidx.tv.material3.CardDefaults.border(focusedBorder=if(outlined) tvFocusBorder(16.dp) else androidx.tv.material3.Border.None)) {content()}
+    else Card(modifier=modifier.combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,colors=CardDefaults.cardColors(containerColor=surface),border=if(selected&&!quietSelection) BorderStroke(1.dp,colors.primary) else null) {content()}
 }
 @Composable internal fun Artwork(metadata:Metadata?,config:Config,modifier:Modifier=Modifier,backdrop:Boolean=false,demo:Boolean=false,alignment:Alignment?=null,posterFirst:Boolean=false) {
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {

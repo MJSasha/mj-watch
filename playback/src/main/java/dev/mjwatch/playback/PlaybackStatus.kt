@@ -3,10 +3,14 @@ package dev.mjwatch.playback
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +27,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.TorrentPlaybackStats
 import kotlin.math.roundToInt
@@ -35,7 +38,15 @@ internal data class PlaybackLoadingMetrics(
     val streamBytesReceived:Long,
 )
 
-internal data class PlaybackStatus(val title:String,val message:String="",val loading:Boolean=false,val retry:Boolean=false,val compact:Boolean=false,val backLabel:String="К раздаче",val audioRecovery:Boolean=false)
+internal data class PlaybackStatus(
+    val title:String,
+    val message:String="",
+    val loading:Boolean=false,
+    val retry:Boolean=false,
+    val compact:Boolean=false,
+    val audioRecovery:Boolean=false,
+    val diagnostic:String="",
+)
 
 internal fun bufferingStatus(firstFrame:Boolean,elapsedMs:Long=0):PlaybackStatus = when {
     elapsedMs>=30_000 -> PlaybackStatus(if(firstFrame)"Буферизация" else "Готовим видео","Загрузка занимает больше времени",loading=true,compact=firstFrame)
@@ -58,12 +69,12 @@ internal fun playbackFailureStatus(code:Int?,mime:String?=null,details:String=""
     }
     val diagnostic=listOfNotNull(code?.let {"Код: $it"},mime,details.takeIf {it.isNotBlank()}).joinToString(" · ")
     val guidance=when {
-        audioRecovery -> "Выберите другую аудиодорожку или продолжите без звука."
+        audioRecovery -> "Откройте аудиодорожки и выберите другую дорожку или отключите звук."
         offline -> "Попробуйте другую загрузку."
         else -> message
     }
-    return PlaybackStatus(title,guidance+if(diagnostic.isBlank()) "" else "\n$diagnostic",
-        retry=code==null||code !in 4000..5999,audioRecovery=audioRecovery)
+    return PlaybackStatus(title,guidance,
+        retry=code==null||code !in 4000..5999,audioRecovery=audioRecovery,diagnostic=diagnostic)
 }
 
 @Composable
@@ -79,12 +90,35 @@ internal fun PlaybackStatusOverlay(
     onAudioRecovery: () -> Unit = {},
 ) {
     val focus = remember { FocusRequester() }
+    val detailsFocus = remember { FocusRequester() }
+    var detailsOpen by remember(status) { mutableStateOf(false) }
+    var restoreDetailsFocus by remember(status) { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(focusAction, active, status.loading, status.retry, status.audioRecovery, windowFocused) {
-        if (focusAction && active && !status.loading && windowFocused) {
+    LaunchedEffect(focusAction, active, status, windowFocused, detailsOpen) {
+        if (focusAction && active && !status.loading && !detailsOpen && windowFocused) {
             withFrameNanos { }
-            focus.requestFocus()
+            (if (restoreDetailsFocus) detailsFocus else focus).requestFocus()
+            restoreDetailsFocus = false
         }
+    }
+    if (detailsOpen) {
+        val closeFocus = remember { FocusRequester() }
+        val close = { detailsOpen = false }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Подробности") },
+            text = { Text(status.diagnostic, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                val dialogFocused = LocalWindowInfo.current.isWindowFocused
+                LaunchedEffect(dialogFocused) {
+                    if (focusAction && dialogFocused) {
+                        withFrameNanos { }
+                        closeFocus.requestFocus()
+                    }
+                }
+                TextButton(onClick = close, modifier = Modifier.focusRequester(closeFocus).playerFocus()) { Text("Закрыть") }
+            },
+        )
     }
 
     val foreground = Color(0xFFF4F4F3)
@@ -118,8 +152,9 @@ internal fun PlaybackStatusOverlay(
         val peers = torrent?.activePeers
         val totalPeers = torrent?.totalPeers
         FlowRow(
-            Modifier.widthIn(max = 760.dp).testTag(tag).background(Color(0xDE202020), CircleShape)
-                .padding(horizontal = if (status.loading) 16.dp else 10.dp, vertical = if (status.loading) 9.dp else 1.dp),
+            Modifier.widthIn(max = 760.dp).testTag(tag)
+                .background(Color(0xDE202020), if (status.loading) CircleShape else RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = if (status.loading) 9.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.Center,
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -169,9 +204,9 @@ internal fun PlaybackStatusOverlay(
                     Icon(Icons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(17.dp), tint = muted)
                     Column {
                         Text(status.title, color = foreground, style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            fontWeight = FontWeight.SemiBold)
                         if (status.message.isNotBlank()) Text(status.message, color = muted,
-                            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -182,8 +217,15 @@ internal fun PlaybackStatusOverlay(
                 if (status.audioRecovery) TextButton(onClick = onAudioRecovery, colors = actionColors,
                     modifier = Modifier.focusRequester(focus).playerFocus()) { Text("Аудиодорожки") }
                 TextButton(onClick = onBack, colors = actionColors,
-                    modifier = (if (status.retry || status.audioRecovery) Modifier else Modifier.focusRequester(focus)).playerFocus()) { Text(status.backLabel) }
-
+                    modifier = (if (status.retry || status.audioRecovery) Modifier else Modifier.focusRequester(focus)).playerFocus()) { Text("Выйти из плеера") }
+                if (status.diagnostic.isNotBlank()) {
+                    TextButton(onClick = {
+                        restoreDetailsFocus = focusAction
+                        detailsOpen = true
+                    }, colors = actionColors, modifier = Modifier.focusRequester(detailsFocus).playerFocus()) {
+                        Text("Подробности")
+                    }
+                }
             }
         }
     }

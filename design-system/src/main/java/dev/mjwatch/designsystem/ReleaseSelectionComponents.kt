@@ -83,7 +83,7 @@ import kotlinx.coroutines.delay
 internal val TorrentFile.canDownload get()=video&&size>0&&serverFileId>0
 
 @Composable internal fun FileCard(file:TorrentFile,tv:Boolean,selected:Boolean,progress:Progress?=null,modifier:Modifier=Modifier,
-    multiSelect:Boolean=false,onClick:()->Unit) {
+    multiSelect:Boolean=false,showPath:Boolean,onClick:()->Unit) {
     val location=remember {BringIntoViewRequester()}
     LaunchedEffect(selected,multiSelect) {if(!tv&&selected&&!multiSelect){delay(100);location.bringIntoView()}}
     val number=remember(file.path){episodeNumber(file.path)}
@@ -98,9 +98,9 @@ internal val TorrentFile.canDownload get()=video&&size>0&&serverFileId>0
                 role=Role.RadioButton
             }
         }
-    NativeCard(tv,cardModifier,selected,onClick=onClick) {
+    NativeCard(tv,cardModifier,selected,onClick=onClick,quietSelection=true) {
         Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-            Surface(shape=MaterialTheme.shapes.small,color=if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,contentColor=if(selected)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(44.dp)) {
+            Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(44.dp)) {
                 Box(contentAlignment=Alignment.Center) {
                     if(number.episode!=null&&!file.sample)Text(number.episode.toString().padStart(2,'0'),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                     else Icon(if(file.video)Icons.Outlined.Movie else Icons.Outlined.Description,null)
@@ -108,14 +108,23 @@ internal val TorrentFile.canDownload get()=video&&size>0&&serverFileId>0
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(number.episode?.let {"${number.season?.let {s->"Сезон $s · "} ?: ""}Серия $it"} ?: fileLabel(file.path),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                Text(file.path,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
+                if(showPath) Text(file.path,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                     Badge(sizeLabel(file.size))
-                    if(file.sample)Badge("Sample",warning=true)
-                    if(progress?.completed==true)Badge("Просмотрено",accent=true)
-                    else if(progress!=null&&progress.positionMs>0)Badge("Продолжить с ${episodeTime(progress.positionMs)}",accent=true)
+                    if(file.sample)Badge("Пробный фрагмент",warning=true)
+                    if(progress?.completed==true)Badge("Просмотрено")
+                    else if(progress!=null&&progress.positionMs>0)Badge("Продолжить с ${episodeTime(progress.positionMs)}")
                 }
-                if(progress!=null&&!progress.completed&&(progress.durationMs ?: 0)>0)LinearProgressIndicator(progress={(progress.positionMs.toFloat()/progress.durationMs!!.toFloat()).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().clearAndSetSemantics{},gapSize=0.dp,drawStopIndicator={})
+                val duration = progress?.durationMs
+                if (progress != null && !progress.completed && duration != null && duration > 0) {
+                    LinearProgressIndicator(
+                        progress = { (progress.positionMs.toFloat() / duration).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+                        trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .32f),
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
+                    )
+                }
             }
             if(multiSelect&&file.canDownload) Icon(
                 if(selected)Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,null,

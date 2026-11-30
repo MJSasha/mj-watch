@@ -80,7 +80,7 @@ class ReleaseSelectionTvUiTest {
         ui.waitUntil(10000){ui.onAllNodesWithTag("file-3").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("file-3").remoteClick().assertIsSelected();shot("episodes")
         ui.onNodeWithTag("file-continue").assertIsDisplayed()
-        ui.onNodeWithText("Все файлы и sample").remoteClick()
+        ui.onNodeWithText("Другие файлы").remoteClick()
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-17"))
         ui.onNodeWithTag("file-17").remoteClick().assertIsSelected()
         shot("episode-selected")

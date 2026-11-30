@@ -52,9 +52,11 @@ class VerticalFlowTest {
     compose.onNodeWithTag("source-download").assertDoesNotExist()
     remoteClick("Тихая орбита • тестовое видео 720p")
 
-    compose.waitUntil(10000) {compose.onAllNodesWithText("Выберите файл").fetchSemanticsNodes().isNotEmpty()}
+    compose.waitUntil(10000) {compose.onAllNodesWithTag("file-list").fetchSemanticsNodes().isNotEmpty()}
     capture("files")
-    remoteClick("Сезон 1/Серия 01.mp4")
+    val firstFile=compose.onNodeWithTag("file-3")
+    firstFile.performSemanticsAction(SemanticsActions.RequestFocus)
+    firstFile.performKeyInput {pressKey(Key.DirectionCenter)}
     compose.onNodeWithTag("file-download").assertDoesNotExist()
     remoteClick("Смотреть")
     val instrumentation=InstrumentationRegistry.getInstrumentation()
