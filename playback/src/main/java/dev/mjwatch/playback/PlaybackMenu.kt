@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
@@ -21,6 +22,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams
+import android.view.animation.AnimationUtils
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -73,7 +75,8 @@ internal fun createPlaybackMenu(
     back: () -> Unit,
     choose: (Int, Boolean) -> Unit,
 ): AlertDialog {
-    val themed = ContextThemeWrapper(context, android.R.style.Theme_Material_Dialog_Alert)
+    val theme = if (tv) R.style.TvPlaybackMenuTheme else android.R.style.Theme_Material_Dialog_Alert
+    val themed = ContextThemeWrapper(context, theme)
     val density = context.resources.displayMetrics.density
     fun dp(value: Int) = (value * density).roundToInt()
     fun surface(color: Int, radius: Int) = GradientDrawable().apply {
@@ -206,7 +209,7 @@ internal fun createPlaybackMenu(
             addView(headerButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), 0, dp(16), dp(4)) })
         }
     }
-    val builder = AlertDialog.Builder(themed).setCustomTitle(panelHeader).setAdapter(adapter, null)
+    val builder = AlertDialog.Builder(context, theme).setCustomTitle(panelHeader).setAdapter(adapter, null)
     if (onCredits != null) builder.setNeutralButton("SkipDB · ODbL") { _, _ -> onCredits() }
     val dialog = builder.create()
     dialog.create()
@@ -229,16 +232,30 @@ internal fun createPlaybackMenu(
                 }
             }
         }
-        val width = context.resources.configuration.screenWidthDp
-        setLayout(dp(maxOf(320, (width * .37f).roundToInt()).coerceAtMost(width)), ViewGroup.LayoutParams.MATCH_PARENT)
-        setWindowAnimations(if (animate) R.style.PlaybackPanelAnimation else 0)
+        val screenWidth = context.resources.configuration.screenWidthDp
+        val panelWidth = dp(maxOf(320, (screenWidth * .37f).roundToInt()).coerceAtMost(screenWidth))
+        val matchParent = ViewGroup.LayoutParams.MATCH_PARENT
+        setLayout(if (tv) matchParent else panelWidth, matchParent)
+        setWindowAnimations(if (!tv && animate) R.style.PlaybackPanelAnimation else 0)
         val content = decorView.findViewById<FrameLayout>(android.R.id.content)
         val menu = content.getChildAt(0)
-        content.addView(background, 0, FrameLayout.LayoutParams(-1, -1))
+        if (tv) {
+            // The TV window fills the player viewport. Only the sheet itself is narrow.
+            val sheet = FrameLayout(themed).apply { id = R.id.playback_menu_sheet }
+            content.removeView(menu)
+            sheet.addView(background, FrameLayout.LayoutParams(matchParent, matchParent))
+            sheet.addView(menu, FrameLayout.LayoutParams(matchParent, matchParent))
+            content.addView(sheet, FrameLayout.LayoutParams(panelWidth, matchParent, Gravity.RIGHT))
+            if (animate && ValueAnimator.areAnimatorsEnabled()) {
+                sheet.startAnimation(AnimationUtils.loadAnimation(themed, R.anim.playback_panel_enter))
+            }
+        } else {
+            content.addView(background, 0, FrameLayout.LayoutParams(matchParent, matchParent))
+        }
         ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             menu.updateLayoutParams<FrameLayout.LayoutParams> {
-                setMargins(cutout.left, cutout.top, cutout.right, cutout.bottom)
+                setMargins(if (tv && panelWidth < dp(screenWidth)) 0 else cutout.left, cutout.top, cutout.right, cutout.bottom)
             }
             insets
         }

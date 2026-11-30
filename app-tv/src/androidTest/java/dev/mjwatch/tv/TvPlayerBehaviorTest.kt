@@ -180,10 +180,13 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         instrumentation.runOnMainSync {
             val dialog = field(a, "panel") as android.app.AlertDialog
-            val sheet = checkNotNull(dialog.window).findViewById<View>(android.R.id.content)
+            val window = checkNotNull(dialog.window)
+            val sheet = window.findViewById<View>(dev.mjwatch.playback.R.id.playback_menu_sheet)
             val playerView = a.window.decorView
             val sheetLocation = IntArray(2).also(sheet::getLocationOnScreen)
             val playerLocation = IntArray(2).also(playerView::getLocationOnScreen)
+            Assert.assertEquals("Sheet host uses the full viewport", playerView.width, window.decorView.width)
+            Assert.assertTrue("Only the right side is covered", sheetLocation[0] > playerLocation[0])
             Assert.assertEquals("Sheet right edge", playerLocation[0] + playerView.width, sheetLocation[0] + sheet.width)
             Assert.assertEquals("Sheet top edge", playerLocation[1], sheetLocation[1])
             Assert.assertEquals("Sheet bottom edge", playerLocation[1] + playerView.height, sheetLocation[1] + sheet.height)
