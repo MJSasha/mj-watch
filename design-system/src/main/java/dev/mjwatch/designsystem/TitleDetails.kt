@@ -406,7 +406,7 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
         finally { loadingNext=false }
     }
     val cursor=result?.nextCursor
-    val more=result?.more==true && (m?.kind=="movie" && !s.config.demo || cursor!=null)
+    val more=result?.more==true && (m?.kind in setOf("movie","tv") && !s.config.demo || cursor!=null)
     val fallback=release?.takeIf {
         m==null || m.kind!="movie" || s.config.demo || MovieReleaseMatcher(m).match(it)!=null
     }

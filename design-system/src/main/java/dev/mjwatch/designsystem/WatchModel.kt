@@ -205,7 +205,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             update {it.copy(catalogBusy=false,catalogMessage=safeError(e)+". Поиск раздач и просмотр работают независимо.")}
         }}
     }
-    private var movieSearch:MovieReleaseSearch?=null
+    private var titleReleaseSearch:TitleReleaseSearch?=null
 
     private fun releasePage(repository:ReleaseRepository):suspend (String,Int,String?) -> SearchResult = { query,page,cursor ->
         if(page==0) repository.search(query)
@@ -213,13 +213,19 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         else SearchResult(emptyList())
     }
 
+    private suspend fun searchTitle(item:Metadata, repository:ReleaseRepository):TitleReleaseSearch {
+        val fetch=releasePage(repository)
+        return if(item.kind=="tv") TitleReleaseSearch.startSeries(item,fetch)
+        else TitleReleaseSearch.startMovie(item,fetch)
+    }
+
     fun search(query:String) = search(query,releasesOnly=false)
-    private fun search(query:String,releasesOnly:Boolean,movie:Metadata?=null) {
+    private fun search(query:String,releasesOnly:Boolean,item:Metadata?=null) {
         if(!releasesOnly) tvSearchOrigin=null
         val term=query.trim()
         val activeQuery=term.length>=2||releasesOnly&&term.isNotEmpty()
         val config=state.value.config
-        cancel(); pageIndex=0; movieSearch=null; val token=generation
+        cancel(); pageIndex=0; titleReleaseSearch=null; val token=generation
         update { it.copy(selectedMetadata=it.selectedMetadata?.takeIf {m->m.title==term},metadata=emptyList(),results=emptyList(),more=false,nextReleaseCursor=null,episodeTargetId=null,episodeDownload=false,releaseSeason=null,releaseEpisode=null,query=query,focusKey=if(isTv&&!releasesOnly) "" else it.focusKey,page=if(releasesOnly) "releases" else "search",busy=activeQuery,message="",failures=emptyList()) }
         if(!activeQuery) return
         work=viewModelScope.launch {
@@ -231,16 +237,17 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 }
                 try {
                     val repository=repositories(config).first
-                    val contextual=movie?.takeUnless {config.demo}?.let {
-                        withContext(Dispatchers.IO) {MovieReleaseSearch.start(it,releasePage(repository))}
+                    val contextual=item?.takeUnless {config.demo}?.let {
+                        withContext(Dispatchers.IO) {searchTitle(it,repository)}
                     }
                     val result=contextual?.result ?: withContext(Dispatchers.IO) {repository.search(term)}
                     if(token==generation) {
-                        movieSearch=contextual
+                        titleReleaseSearch=contextual
                         update {it.copy(results=result.releases,more=result.more,nextReleaseCursor=result.nextCursor,failures=result.failures,message=when {
                             result.releases.isNotEmpty() -> ""
                             result.failures.isNotEmpty() -> "Не удалось выполнить поиск"
-                            contextual!=null -> "Раздачи фильма не найдены."
+                            contextual!=null && item.kind=="movie" -> "Раздачи фильма не найдены."
+                            contextual!=null -> "Раздачи не найдены."
                             else -> "Ничего не найдено. Измените запрос."
                         })}
                     }
@@ -252,7 +259,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
 
     fun loadMore(retryFailed:Boolean=false) {
         val previous=state.value
-        val contextual=movieSearch.takeIf {previous.page=="releases" && previous.selectedMetadata?.kind=="movie"}
+        val contextual=titleReleaseSearch.takeIf {previous.page=="releases"}
         if(previous.busy || previous.loadingMore || (!retryFailed && !previous.more)) return
         cancel();val token=generation;update {it.copy(loadingMore=true)}
         work=viewModelScope.launch {
@@ -260,7 +267,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 if(contextual!=null) {
                     val next=withContext(Dispatchers.IO) {contextual.loadMore(releasePage(repositories(previous.config).first))}
                     if(token==generation) {
-                        movieSearch=next
+                        titleReleaseSearch=next
                         update {it.copy(results=next.result.releases,more=next.result.more,nextReleaseCursor=next.result.nextCursor,
                             failures=next.result.failures,loadingMore=false)}
                     }
@@ -286,10 +293,10 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     fun retryReleaseSearch() {
         val current=state.value
         if(current.page=="releases") {
-            if(current.selectedMetadata?.kind=="movie" && movieSearch?.result?.more==true && current.failures.isNotEmpty()) loadMore()
+            if(current.selectedMetadata?.kind=="movie" && titleReleaseSearch?.result?.more==true && current.failures.isNotEmpty()) loadMore()
             else if(current.releaseSeason!=null && current.selectedMetadata!=null) findSeriesReleases(current.selectedMetadata,current.releaseSeason,
                 current.releaseEpisode,current.episodeTargetId,current.episodeDownload)
-            else if(current.selectedMetadata?.kind=="movie") findReleases()
+            else if(current.selectedMetadata?.kind in setOf("movie","tv")) findReleases()
             else search(current.query,releasesOnly=true)
         } else search(current.query)
     }
@@ -305,7 +312,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private data class DetailSourceKey(val config:Config,val id:String,val title:String,val year:Int?,val originalTitle:String?)
     private var detailSourceKey:DetailSourceKey?=null
     private var detailSourceResult:SearchResult?=null
-    private var detailMovieSearch:MovieReleaseSearch?=null
+    private var detailReleaseSearch:TitleReleaseSearch?=null
 
     /** Look up sources for the detail tab without replacing the user's search results. */
     suspend fun titleReleases(item:Metadata,refresh:Boolean=false,loadMore:Boolean=false):SearchResult {
@@ -315,14 +322,13 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         if(!refresh && !loadMore && previous!=null &&
             (previous.releases.isNotEmpty() || previous.failures.isEmpty() || previous.more)) return previous
         val repository=repositories(config).first
-        if(item.kind=="movie" && !config.demo) {
-            val current=detailMovieSearch.takeIf {detailSourceKey==key}
+        if(item.kind in setOf("movie","tv") && !config.demo) {
+            val current=detailReleaseSearch.takeIf {detailSourceKey==key}
             val next=withContext(Dispatchers.IO) {
-                val fetch=releasePage(repository)
-                if(loadMore && current!=null) current.loadMore(fetch) else MovieReleaseSearch.start(item,fetch)
+                if(loadMore && current!=null) current.loadMore(releasePage(repository)) else searchTitle(item,repository)
             }
             detailSourceKey=key
-            detailMovieSearch=next
+            detailReleaseSearch=next
             detailSourceResult=next.result
             return next.result
         }
@@ -336,17 +342,17 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }.also {result ->
             if (result.releases.isNotEmpty() || result.failures.isEmpty()) {
                 detailSourceKey=key
-                detailMovieSearch=null
+                detailReleaseSearch=null
                 detailSourceResult=result
             }
         }
     }
     fun findReleases() {
         val item=state.value.selectedMetadata ?: return
-        search(item.title,releasesOnly=true,movie=item.takeIf {it.kind=="movie"})
+        search(item.title,releasesOnly=true,item=item.takeIf {it.kind in setOf("movie","tv")})
     }
     fun findSeriesReleases(item:Metadata,season:Int,episode:Int?,targetId:String?=null,download:Boolean=false) {
-        search(item.title,releasesOnly=true)
+        search(item.title,releasesOnly=true,item=item)
         update {it.copy(selectedMetadata=item,releaseSeason=season,releaseEpisode=episode,episodeTargetId=targetId,episodeDownload=download,resumePath=null)}
     }
 

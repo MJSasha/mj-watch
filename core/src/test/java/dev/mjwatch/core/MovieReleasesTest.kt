@@ -50,7 +50,7 @@ class MovieReleasesTest {
                 else -> SearchResult(listOf(release("new", "Shrek (2001) 1080p", 10)))
             }
         }
-        val initial = MovieReleaseSearch.start(shrek, fetch)
+        val initial = TitleReleaseSearch.startMovie(shrek, fetch)
         assertEquals(listOf("exact", "yearless"), initial.result.releases.map { it.id })
         assertEquals("broad", initial.result.nextCursor)
         val failed = initial.loadMore(fetch)
@@ -70,7 +70,7 @@ class MovieReleasesTest {
     }
 
     @Test fun usesOnlyTheDatedQueryWhenItHasEnoughExactReleases() = runBlocking {
-        val result = MovieReleaseSearch.start(shrek) { query, _, _ ->
+        val result = TitleReleaseSearch.startMovie(shrek) { query, _, _ ->
             assertEquals("Шрек 2001", query)
             SearchResult((1..3).map { release(it.toString(), "Шрек (2001) BDRip", it) })
         }
@@ -79,7 +79,7 @@ class MovieReleasesTest {
 
     @Test fun keepsTitleOnlyResultsAndPaginationForMetadataWithoutAYear() = runBlocking {
         val film = Metadata("fixture", "Paging fixture", null, null)
-        val result = MovieReleaseSearch.start(film) { query, _, _ ->
+        val result = TitleReleaseSearch.startMovie(film) { query, _, _ ->
             assertEquals(film.title, query)
             SearchResult(listOf(release("one", "Paging fixture 01 1080p")), more = true, nextCursor = "next")
         }.result
