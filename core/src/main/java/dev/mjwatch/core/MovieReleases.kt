@@ -9,11 +9,11 @@ private val collectionLabel = Regex(
 private val gameLabel = Regex(
     """(?i)(?<![\p{L}\p{N}])(?:(?:the[ ._-]+)?video[ ._-]+game|видеоигра|repack|gog|steamrip|xbox[ ._-]*(?:360|one)|ps[345])(?![\p{L}\p{N}])"""
 )
-private val videoLabel = Regex(
+internal val videoLabel = Regex(
     """(?i)(?<![\p{L}\p{N}])(?:[248]K|(?:480|576|720|1080|2160|4320)[pi]|UHD|Blu[ ._-]*Ray|[BH]D[ ._-]*Rip|BRRip|BDRemux|Remux|HDTV|WEB[ ._-]*(?:DL|Rip)|DVD(?:Rip|Remux|[59])?|DVDScr|CAMRip|HDRip|H[ ._-]*26[45]|x26[45]|HEVC|AV1|mkv|mp4|avi)(?![\p{L}\p{N}])"""
 )
 
-private fun String.normalizedTitle() = lowercase().replace('ё', 'е').replace(titlePunctuation, " ").trim()
+internal fun String.normalizedTitle() = lowercase().replace('ё', 'е').replace(titlePunctuation, " ").trim()
 
 enum class MovieReleaseMatch { Exact, Unconfirmed, Collection }
 

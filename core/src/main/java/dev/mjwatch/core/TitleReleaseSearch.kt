@@ -45,15 +45,38 @@ class TitleReleaseSearch private constructor(
         ): TitleReleaseSearch = coroutineScope {
             val original = series.originalTitle?.trim()?.takeIf { it.isNotEmpty() }
             val pages = listOfNotNull(original, series.title.trim()).distinctBy { it.lowercase() }.map { Page(it) }
-            val results = pages.map { page -> async { fetch(page.query, page.offset, page.cursor) } }.awaitAll()
-            val pending = pages.zip(results).mapNotNull { (page, result) -> page.next(result) }
-            val releases = deduplicate(results.flatMap { it.releases })
-            val failures = results.flatMap { it.failures }.distinct()
-            TitleReleaseSearch(::deduplicate, pending, SearchResult(
-                releases, failures, more = pending.isNotEmpty(), nextCursor = pending.firstOrNull()?.cursor,
+            val matcher = SeriesReleaseMatcher(series)
+            val rank: (List<Release>) -> List<Release> = { releases ->
+                releases.filter(matcher::matches).distinctBy { it.hash ?: it.id }
+            }
+            val broad = pages.map { first -> async {
+                var page = first
+                var result = fetch(page.query, page.offset, page.cursor)
+                // ponytail: look ahead two cached pages per title, then let the release list continue paging.
+                while (page.offset < 2 && result.nextCursor != null && result.failures.isEmpty() &&
+                    result.releases.none(matcher::matches)) {
+                    page = page.next(result) ?: break
+                    result = fetch(page.query, page.offset, page.cursor)
+                }
+                page to result
+            } }.awaitAll()
+            val year = series.year
+            val focused = if (year != null && broad.none { (_, result) ->
+                    result.failures.isNotEmpty() || result.releases.any(matcher::matches)
+                }) {
+                pages.map { page -> async {
+                    val dated = Page("${page.query} $year")
+                    dated to fetch(dated.query, dated.offset, dated.cursor)
+                } }.awaitAll()
+            } else emptyList()
+            val results = focused + broad
+            val pending = results.mapNotNull { (page, result) ->
+                if (page.offset > 0 && result.failures.isNotEmpty()) page else page.next(result)
+            }
+            TitleReleaseSearch(rank, pending, SearchResult(
+                rank(results.flatMap { it.second.releases }), results.flatMap { it.second.failures }.distinct(),
+                more = pending.isNotEmpty(), nextCursor = pending.firstOrNull()?.cursor,
             ))
         }
-
-        private fun deduplicate(releases: List<Release>) = releases.distinctBy { it.hash ?: it.id }
     }
 }

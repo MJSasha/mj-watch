@@ -408,7 +408,12 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
     val cursor=result?.nextCursor
     val more=result?.more==true && (m?.kind in setOf("movie","tv") && !s.config.demo || cursor!=null)
     val fallback=release?.takeIf {
-        m==null || m.kind!="movie" || s.config.demo || MovieReleaseMatcher(m).match(it)!=null
+        when {
+            m==null || s.config.demo -> true
+            m.kind=="movie" -> MovieReleaseMatcher(m).match(it)!=null
+            m.kind=="tv" -> SeriesReleaseMatcher(m).matches(it)
+            else -> true
+        }
     }
     val candidates=result?.releases?.ifEmpty {listOfNotNull(fallback)}
         ?: if(m==null) listOfNotNull(release) else null
