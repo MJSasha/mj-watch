@@ -1,0 +1,517 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T20:51:15Z",
+  "title": "Design System: MJWatch",
+  "extensions": {
+    "colorMeta": {
+      "primary-dark": {
+        "role": "primary",
+        "displayName": "Мятный акцент",
+        "tonalRamp": [
+          "oklch(15% 0.0685 172.2)",
+          "oklch(26% 0.1187 172.2)",
+          "oklch(37% 0.1598 172.2)",
+          "oklch(49% 0.1598 172.2)",
+          "oklch(60% 0.1598 172.2)",
+          "oklch(72% 0.1278 172.2)",
+          "oklch(84% 0.0730 172.2)",
+          "oklch(95% 0.0228 172.2)"
+        ]
+      },
+      "on-primary-dark": {
+        "role": "primary",
+        "displayName": "Чернильный текст на акценте",
+        "tonalRamp": [
+          "oklch(15% 0.0102 284.1)",
+          "oklch(26% 0.0176 284.1)",
+          "oklch(37% 0.0237 284.1)",
+          "oklch(49% 0.0237 284.1)",
+          "oklch(60% 0.0237 284.1)",
+          "oklch(72% 0.0190 284.1)",
+          "oklch(84% 0.0108 284.1)",
+          "oklch(95% 0.0034 284.1)"
+        ]
+      },
+      "primary-container-dark": {
+        "role": "primary",
+        "displayName": "Глубокая мятная подложка",
+        "tonalRamp": [
+          "oklch(15% 0.0333 168.2)",
+          "oklch(26% 0.0578 168.2)",
+          "oklch(37% 0.0777 168.2)",
+          "oklch(49% 0.0777 168.2)",
+          "oklch(60% 0.0777 168.2)",
+          "oklch(72% 0.0622 168.2)",
+          "oklch(84% 0.0355 168.2)",
+          "oklch(95% 0.0111 168.2)"
+        ]
+      },
+      "tertiary-dark": {
+        "role": "tertiary",
+        "displayName": "Холодный голубой",
+        "tonalRamp": [
+          "oklch(15% 0.0453 204.5)",
+          "oklch(26% 0.0784 204.5)",
+          "oklch(37% 0.1056 204.5)",
+          "oklch(49% 0.1056 204.5)",
+          "oklch(60% 0.1056 204.5)",
+          "oklch(72% 0.0845 204.5)",
+          "oklch(84% 0.0483 204.5)",
+          "oklch(95% 0.0151 204.5)"
+        ]
+      },
+      "tertiary-container-dark": {
+        "role": "tertiary",
+        "displayName": "Тёмная голубая подложка",
+        "tonalRamp": [
+          "oklch(15% 0.0201 217.2)",
+          "oklch(26% 0.0348 217.2)",
+          "oklch(37% 0.0469 217.2)",
+          "oklch(49% 0.0469 217.2)",
+          "oklch(60% 0.0469 217.2)",
+          "oklch(72% 0.0375 217.2)",
+          "oklch(84% 0.0214 217.2)",
+          "oklch(95% 0.0067 217.2)"
+        ]
+      },
+      "background-dark": {
+        "role": "neutral",
+        "displayName": "Чернильный фон",
+        "tonalRamp": [
+          "oklch(15% 0.0102 284.1)",
+          "oklch(26% 0.0176 284.1)",
+          "oklch(37% 0.0237 284.1)",
+          "oklch(49% 0.0237 284.1)",
+          "oklch(60% 0.0237 284.1)",
+          "oklch(72% 0.0190 284.1)",
+          "oklch(84% 0.0108 284.1)",
+          "oklch(95% 0.0034 284.1)"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Холодная тёмная поверхность",
+        "tonalRamp": [
+          "oklch(15% 0.0128 284.1)",
+          "oklch(26% 0.0222 284.1)",
+          "oklch(37% 0.0299 284.1)",
+          "oklch(49% 0.0299 284.1)",
+          "oklch(60% 0.0299 284.1)",
+          "oklch(72% 0.0239 284.1)",
+          "oklch(84% 0.0137 284.1)",
+          "oklch(95% 0.0043 284.1)"
+        ]
+      },
+      "surface-high-dark": {
+        "role": "neutral",
+        "displayName": "Осветлённая тёмная поверхность",
+        "tonalRamp": [
+          "oklch(15% 0.0155 281.8)",
+          "oklch(26% 0.0268 281.8)",
+          "oklch(37% 0.0361 281.8)",
+          "oklch(49% 0.0361 281.8)",
+          "oklch(60% 0.0361 281.8)",
+          "oklch(72% 0.0289 281.8)",
+          "oklch(84% 0.0165 281.8)",
+          "oklch(95% 0.0052 281.8)"
+        ]
+      },
+      "on-surface-dark": {
+        "role": "neutral",
+        "displayName": "Светлый текст",
+        "tonalRamp": [
+          "oklch(15% 0.0034 286.3)",
+          "oklch(26% 0.0059 286.3)",
+          "oklch(37% 0.0080 286.3)",
+          "oklch(49% 0.0080 286.3)",
+          "oklch(60% 0.0080 286.3)",
+          "oklch(72% 0.0064 286.3)",
+          "oklch(84% 0.0036 286.3)",
+          "oklch(95% 0.0011 286.3)"
+        ]
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Светлые метаданные",
+        "tonalRamp": [
+          "oklch(15% 0.0116 276.3)",
+          "oklch(26% 0.0202 276.3)",
+          "oklch(37% 0.0272 276.3)",
+          "oklch(49% 0.0272 276.3)",
+          "oklch(60% 0.0272 276.3)",
+          "oklch(72% 0.0217 276.3)",
+          "oklch(84% 0.0124 276.3)",
+          "oklch(95% 0.0039 276.3)"
+        ]
+      },
+      "outline-dark": {
+        "role": "neutral",
+        "displayName": "Граница тёмной темы",
+        "tonalRamp": [
+          "oklch(15% 0.0158 279.6)",
+          "oklch(26% 0.0273 279.6)",
+          "oklch(37% 0.0368 279.6)",
+          "oklch(49% 0.0368 279.6)",
+          "oklch(60% 0.0368 279.6)",
+          "oklch(72% 0.0294 279.6)",
+          "oklch(84% 0.0168 279.6)",
+          "oklch(95% 0.0053 279.6)"
+        ]
+      },
+      "error-dark": {
+        "role": "error",
+        "displayName": "Светлый коралловый",
+        "tonalRamp": [
+          "oklch(15% 0.0382 26.8)",
+          "oklch(26% 0.0662 26.8)",
+          "oklch(37% 0.0891 26.8)",
+          "oklch(49% 0.0891 26.8)",
+          "oklch(60% 0.0891 26.8)",
+          "oklch(72% 0.0713 26.8)",
+          "oklch(84% 0.0407 26.8)",
+          "oklch(95% 0.0127 26.8)"
+        ]
+      },
+      "warning-dark": {
+        "role": "warning",
+        "displayName": "Янтарный",
+        "tonalRamp": [
+          "oklch(15% 0.0464 82.8)",
+          "oklch(26% 0.0804 82.8)",
+          "oklch(37% 0.1082 82.8)",
+          "oklch(49% 0.1082 82.8)",
+          "oklch(60% 0.1082 82.8)",
+          "oklch(72% 0.0866 82.8)",
+          "oklch(84% 0.0495 82.8)",
+          "oklch(95% 0.0155 82.8)"
+        ]
+      },
+      "primary-light": {
+        "role": "primary",
+        "displayName": "Глубокий зелёный",
+        "tonalRamp": [
+          "oklch(15% 0.0389 169.7)",
+          "oklch(26% 0.0674 169.7)",
+          "oklch(37% 0.0908 169.7)",
+          "oklch(49% 0.0908 169.7)",
+          "oklch(60% 0.0908 169.7)",
+          "oklch(72% 0.0726 169.7)",
+          "oklch(84% 0.0415 169.7)",
+          "oklch(95% 0.0130 169.7)"
+        ]
+      },
+      "on-primary-light": {
+        "role": "primary",
+        "displayName": "Белый текст на акценте",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.9)",
+          "oklch(26% 0.0000 89.9)",
+          "oklch(37% 0.0000 89.9)",
+          "oklch(49% 0.0000 89.9)",
+          "oklch(60% 0.0000 89.9)",
+          "oklch(72% 0.0000 89.9)",
+          "oklch(84% 0.0000 89.9)",
+          "oklch(95% 0.0000 89.9)"
+        ]
+      },
+      "primary-container-light": {
+        "role": "primary",
+        "displayName": "Светлая мятная подложка",
+        "tonalRamp": [
+          "oklch(15% 0.0219 171.5)",
+          "oklch(26% 0.0379 171.5)",
+          "oklch(37% 0.0510 171.5)",
+          "oklch(49% 0.0510 171.5)",
+          "oklch(60% 0.0510 171.5)",
+          "oklch(72% 0.0408 171.5)",
+          "oklch(84% 0.0233 171.5)",
+          "oklch(95% 0.0073 171.5)"
+        ]
+      },
+      "tertiary-light": {
+        "role": "tertiary",
+        "displayName": "Глубокий сине-зелёный",
+        "tonalRamp": [
+          "oklch(15% 0.0346 215.0)",
+          "oklch(26% 0.0599 215.0)",
+          "oklch(37% 0.0806 215.0)",
+          "oklch(49% 0.0806 215.0)",
+          "oklch(60% 0.0806 215.0)",
+          "oklch(72% 0.0645 215.0)",
+          "oklch(84% 0.0369 215.0)",
+          "oklch(95% 0.0115 215.0)"
+        ]
+      },
+      "tertiary-container-light": {
+        "role": "tertiary",
+        "displayName": "Светлая голубая подложка",
+        "tonalRamp": [
+          "oklch(15% 0.0149 205.5)",
+          "oklch(26% 0.0258 205.5)",
+          "oklch(37% 0.0347 205.5)",
+          "oklch(49% 0.0347 205.5)",
+          "oklch(60% 0.0347 205.5)",
+          "oklch(72% 0.0278 205.5)",
+          "oklch(84% 0.0159 205.5)",
+          "oklch(95% 0.0050 205.5)"
+        ]
+      },
+      "background-light": {
+        "role": "neutral",
+        "displayName": "Почти белый фон",
+        "tonalRamp": [
+          "oklch(15% 0.0011 165.1)",
+          "oklch(26% 0.0018 165.1)",
+          "oklch(37% 0.0025 165.1)",
+          "oklch(49% 0.0025 165.1)",
+          "oklch(60% 0.0025 165.1)",
+          "oklch(72% 0.0020 165.1)",
+          "oklch(84% 0.0011 165.1)",
+          "oklch(95% 0.0004 165.1)"
+        ]
+      },
+      "surface-light": {
+        "role": "neutral",
+        "displayName": "Холодная светлая поверхность",
+        "tonalRamp": [
+          "oklch(15% 0.0019 179.7)",
+          "oklch(26% 0.0033 179.7)",
+          "oklch(37% 0.0045 179.7)",
+          "oklch(49% 0.0045 179.7)",
+          "oklch(60% 0.0045 179.7)",
+          "oklch(72% 0.0036 179.7)",
+          "oklch(84% 0.0020 179.7)",
+          "oklch(95% 0.0006 179.7)"
+        ]
+      },
+      "surface-high-light": {
+        "role": "neutral",
+        "displayName": "Глубокая светлая поверхность",
+        "tonalRamp": [
+          "oklch(15% 0.0040 171.8)",
+          "oklch(26% 0.0070 171.8)",
+          "oklch(37% 0.0094 171.8)",
+          "oklch(49% 0.0094 171.8)",
+          "oklch(60% 0.0094 171.8)",
+          "oklch(72% 0.0076 171.8)",
+          "oklch(84% 0.0043 171.8)",
+          "oklch(95% 0.0013 171.8)"
+        ]
+      },
+      "on-surface-light": {
+        "role": "neutral",
+        "displayName": "Тёмный текст",
+        "tonalRamp": [
+          "oklch(15% 0.0084 173.6)",
+          "oklch(26% 0.0146 173.6)",
+          "oklch(37% 0.0196 173.6)",
+          "oklch(49% 0.0196 173.6)",
+          "oklch(60% 0.0196 173.6)",
+          "oklch(72% 0.0157 173.6)",
+          "oklch(84% 0.0090 173.6)",
+          "oklch(95% 0.0028 173.6)"
+        ]
+      },
+      "muted-light": {
+        "role": "neutral",
+        "displayName": "Тёмные метаданные",
+        "tonalRamp": [
+          "oklch(15% 0.0100 171.7)",
+          "oklch(26% 0.0173 171.7)",
+          "oklch(37% 0.0233 171.7)",
+          "oklch(49% 0.0233 171.7)",
+          "oklch(60% 0.0233 171.7)",
+          "oklch(72% 0.0186 171.7)",
+          "oklch(84% 0.0107 171.7)",
+          "oklch(95% 0.0033 171.7)"
+        ]
+      },
+      "outline-light": {
+        "role": "neutral",
+        "displayName": "Граница светлой темы",
+        "tonalRamp": [
+          "oklch(15% 0.0110 168.0)",
+          "oklch(26% 0.0190 168.0)",
+          "oklch(37% 0.0256 168.0)",
+          "oklch(49% 0.0256 168.0)",
+          "oklch(60% 0.0256 168.0)",
+          "oklch(72% 0.0205 168.0)",
+          "oklch(84% 0.0117 168.0)",
+          "oklch(95% 0.0037 168.0)"
+        ]
+      },
+      "error-light": {
+        "role": "error",
+        "displayName": "Тёмный красный",
+        "tonalRamp": [
+          "oklch(15% 0.0704 26.3)",
+          "oklch(26% 0.1221 26.3)",
+          "oklch(37% 0.1643 26.3)",
+          "oklch(49% 0.1643 26.3)",
+          "oklch(60% 0.1643 26.3)",
+          "oklch(72% 0.1315 26.3)",
+          "oklch(84% 0.0751 26.3)",
+          "oklch(95% 0.0235 26.3)"
+        ]
+      },
+      "warning-light": {
+        "role": "warning",
+        "displayName": "Охра",
+        "tonalRamp": [
+          "oklch(15% 0.0418 81.7)",
+          "oklch(26% 0.0725 81.7)",
+          "oklch(37% 0.0976 81.7)",
+          "oklch(49% 0.0976 81.7)",
+          "oklch(60% 0.0976 81.7)",
+          "oklch(72% 0.0781 81.7)",
+          "oklch(84% 0.0446 81.7)",
+          "oklch(95% 0.0139 81.7)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline-large": {
+        "displayName": "Крупный заголовок",
+        "purpose": "Название фильма или основной заголовок."
+      },
+      "title-medium": {
+        "displayName": "Средний заголовок",
+        "purpose": "Текст кнопок Android TV."
+      },
+      "body-small": {
+        "displayName": "Компактный текст",
+        "purpose": "Метаданные и метки раздач."
+      }
+    },
+    "motion": [
+      {
+        "name": "focus-ring-fade",
+        "value": "130ms",
+        "purpose": "Общий контур фокуса."
+      },
+      {
+        "name": "poster-focus-fade",
+        "value": "140ms",
+        "purpose": "Внешний контур постера."
+      },
+      {
+        "name": "touch-pane-entrance",
+        "value": "240ms",
+        "purpose": "Смена сенсорной панели с плавным сдвигом на 8 dp."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "rail-min-width-dp",
+        "value": "600px"
+      },
+      {
+        "name": "rail-min-height-dp",
+        "value": "480px"
+      },
+      {
+        "name": "search-detail-min-width-dp",
+        "value": "840px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Основная кнопка TV · тёмная тема",
+      "kind": "button",
+      "refersTo": "tv-action-primary-dark",
+      "description": "Размер сохраняется при фокусе и нажатии.",
+      "html": "<button type=\"button\" class=\"ds-tv-action\">Продолжить</button>",
+      "css": ".ds-tv-action { position:relative; box-sizing:border-box; min-height:52px; padding:12px 24px; border:0; border-radius:16px; background:#31F5C8; color:#161622; font:500 18px/24px Roboto, sans-serif; cursor:pointer; }\n.ds-tv-action:focus-visible { outline:2px solid #31F5C8; outline-offset:-2px; }\n.ds-tv-action:focus-visible::after { content:\"\"; position:absolute; inset:2px; border:4px solid #161622; border-radius:14px; pointer-events:none; }\n.ds-tv-action:active:not(:disabled) { background:color-mix(in srgb, #31F5C8 85%, black); color:color-mix(in srgb, #161622 85%, black); }\n.ds-tv-action:disabled { background:color-mix(in srgb, #31F5C8 45%, #161622); color:color-mix(in srgb, #161622 45%, #161622); cursor:default; }"
+    },
+    {
+      "name": "Вторичная кнопка TV · тёмная тема",
+      "kind": "button",
+      "refersTo": "tv-action-secondary-dark",
+      "description": "Размер сохраняется при фокусе и нажатии.",
+      "html": "<button type=\"button\" class=\"ds-tv-action\">С начала</button>",
+      "css": ".ds-tv-action { position:relative; box-sizing:border-box; min-height:48px; padding:12px 20px; border:0; border-radius:16px; background:#222232; color:#F4F4FA; font:500 18px/24px Roboto, sans-serif; cursor:pointer; }\n.ds-tv-action:focus-visible { outline:2px solid #31F5C8; outline-offset:-2px; }\n.ds-tv-action:focus-visible::after { content:\"\"; position:absolute; inset:2px; border:4px solid #161622; border-radius:14px; pointer-events:none; }\n.ds-tv-action:active:not(:disabled) { background:color-mix(in srgb, #222232 85%, black); color:color-mix(in srgb, #F4F4FA 85%, black); }\n.ds-tv-action:disabled { background:color-mix(in srgb, #222232 45%, #161622); color:color-mix(in srgb, #F4F4FA 45%, #161622); cursor:default; }"
+    },
+    {
+      "name": "Основная кнопка TV · светлая тема",
+      "kind": "button",
+      "refersTo": "tv-action-primary-light",
+      "description": "Размер сохраняется при фокусе и нажатии.",
+      "html": "<button type=\"button\" class=\"ds-tv-action\">Продолжить</button>",
+      "css": ".ds-tv-action { position:relative; box-sizing:border-box; min-height:52px; padding:12px 24px; border:0; border-radius:16px; background:#00674F; color:#FFFFFF; font:500 18px/24px Roboto, sans-serif; cursor:pointer; }\n.ds-tv-action:focus-visible { outline:2px solid #00674F; outline-offset:-2px; }\n.ds-tv-action:focus-visible::after { content:\"\"; position:absolute; inset:2px; border:4px solid #F7F9F8; border-radius:14px; pointer-events:none; }\n.ds-tv-action:active:not(:disabled) { background:color-mix(in srgb, #00674F 85%, black); color:color-mix(in srgb, #FFFFFF 85%, black); }\n.ds-tv-action:disabled { background:color-mix(in srgb, #00674F 45%, #F7F9F8); color:color-mix(in srgb, #FFFFFF 45%, #F7F9F8); cursor:default; }"
+    },
+    {
+      "name": "Вторичная кнопка TV · светлая тема",
+      "kind": "button",
+      "refersTo": "tv-action-secondary-light",
+      "description": "Размер сохраняется при фокусе и нажатии.",
+      "html": "<button type=\"button\" class=\"ds-tv-action\">С начала</button>",
+      "css": ".ds-tv-action { position:relative; box-sizing:border-box; min-height:48px; padding:12px 20px; border:0; border-radius:16px; background:#ECF0EF; color:#172420; font:500 18px/24px Roboto, sans-serif; cursor:pointer; }\n.ds-tv-action:focus-visible { outline:2px solid #00674F; outline-offset:-2px; }\n.ds-tv-action:focus-visible::after { content:\"\"; position:absolute; inset:2px; border:4px solid #F7F9F8; border-radius:14px; pointer-events:none; }\n.ds-tv-action:active:not(:disabled) { background:color-mix(in srgb, #ECF0EF 85%, black); color:color-mix(in srgb, #172420 85%, black); }\n.ds-tv-action:disabled { background:color-mix(in srgb, #ECF0EF 45%, #F7F9F8); color:color-mix(in srgb, #172420 45%, #F7F9F8); cursor:default; }"
+    },
+    {
+      "name": "Поле поиска",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Обводка и плавающая подпись со значком поиска.",
+      "html": "<label class=\"ds-search\"><span>Название фильма или раздачи</span><svg aria-hidden=\"true\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 14 14.71l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-5 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z\"/></svg><input type=\"search\" value=\"Тихая орбита\"></label>",
+      "css": ".ds-search { display:flex; position:relative; align-items:center; gap:12px; box-sizing:border-box; width:min(100%, 420px); min-height:64px; padding:12px 16px; color:#B6BACD; background:#161622; border:1px solid #777A92; border-radius:28px; }\n.ds-search span { position:absolute; inset:0 auto auto 16px; transform:translateY(-50%); background:#161622; padding:0 4px; font:400 12px/16px Roboto, sans-serif; }\n.ds-search svg { flex:none; }\n.ds-search input { min-width:0; width:100%; border:0; outline:0; padding:0; background:transparent; color:#F4F4FA; font:400 16px/24px Roboto, sans-serif; }\n.ds-search:focus-within { border-color:#31F5C8; box-shadow:inset 0 0 0 1px #31F5C8; color:#31F5C8; }"
+    },
+    {
+      "name": "Фильтры каталога",
+      "kind": "chip",
+      "refersTo": "filter-chip-dark",
+      "description": "Тональная подложка отличает выбранный фильтр.",
+      "html": "<div class=\"ds-filters\"><button type=\"button\" aria-pressed=\"true\">Для вас</button><button type=\"button\" aria-pressed=\"false\">Фильмы</button></div>",
+      "css": ".ds-filters { display:flex; gap:8px; flex-wrap:wrap; }\n.ds-filters button { min-height:48px; padding:0 16px; border:0; border-radius:12px; background:#222232; color:#B6BACD; font:400 14px/20px Roboto, sans-serif; cursor:pointer; }\n.ds-filters button[aria-pressed=\"true\"] { background:#06543F; color:#31F5C8; }\n.ds-filters button:focus-visible { outline:2px solid #31F5C8; outline-offset:-2px; }"
+    },
+    {
+      "name": "Метка разрешения",
+      "kind": "chip",
+      "refersTo": "resolution-badge-dark",
+      "description": "Компактная метка с текстом 12/16 sp.",
+      "html": "<span class=\"ds-quality\" aria-label=\"Разрешение: 1080p\">FHD</span>",
+      "css": ".ds-quality { display:inline-block; padding:4px 8px; background:color-mix(in srgb, #2B2C40 92%, #F4F4FA); color:#B6BACD; border:1px solid #777A92; border-radius:4px; font:600 12px/16px Roboto, sans-serif; }"
+    },
+    {
+      "name": "Карточка раздачи",
+      "kind": "card",
+      "refersTo": "release-card-dark",
+      "description": "Качество и сиды первыми в компактной строке метаданных.",
+      "html": "<button type=\"button\" class=\"ds-release\"><strong>Тихая орбита • тестовое видео 1080p</strong><span class=\"ds-release-meta\"><span class=\"ds-release-quality\" aria-label=\"Разрешение: 1080p\">FHD</span><span class=\"ds-release-seeds\" aria-label=\"Сиды: 8\"><svg aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M4 12l1.41 1.41L11 7.83V20h2V7.83l5.59 5.58L20 12l-8-8z\"/></svg>8</span><span class=\"ds-release-tag\">HEVC</span><span class=\"ds-release-tag\">1.4 ГБ</span><span class=\"ds-release-source\">Локальный fixture</span></span></button>",
+      "css": ".ds-release { box-sizing:border-box; width:min(100%, 420px); display:grid; gap:10px; text-align:start; border:0; border-radius:16px; padding:16px; background:#222232; color:#F4F4FA; font:400 12px/16px Roboto, sans-serif; cursor:pointer; }\n.ds-release strong { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:700 16px/22px Roboto, sans-serif; }\n.ds-release:focus-visible { outline:2px solid #31F5C8; outline-offset:-2px; }\n.ds-release-meta { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }\n.ds-release-quality,.ds-release-tag,.ds-release-seeds { display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border-radius:8px; background:color-mix(in srgb, #2B2C40 92%, #F4F4FA); color:#B6BACD; }\n.ds-release-quality { border:1px solid #777A92; border-radius:4px; font-weight:600; }\n.ds-release-seeds { background:color-mix(in srgb, #06543F 92%, #31F5C8); color:#31F5C8; }\n.ds-release-source { color:#B6BACD; font-size:13px; line-height:18px; }"
+    },
+    {
+      "name": "Нижняя панель телефона",
+      "kind": "nav",
+      "refersTo": "bottom-nav-dark",
+      "description": "Четыре значка и капсула активного пункта.",
+      "html": "<nav class=\"ds-bottom-nav\" aria-label=\"Навигация MJWatch\"><button type=\"button\" aria-label=\"Главная\" aria-current=\"page\"><span><svg aria-hidden=\"true\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M10 20v-6h4v6h5v-9h3L12 2 2 11h3v9z\"/></svg></span></button><button type=\"button\" aria-label=\"Поиск\"><span><svg aria-hidden=\"true\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M15.5 14h-.79l-.28-.27A6.5 6.5 0 1 0 14 14.71l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-5 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z\"/></svg></span></button><button type=\"button\" aria-label=\"Моё\"><span><svg aria-hidden=\"true\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M17 3H7v14l5-2 5 2V3zm2-2H5a2 2 0 0 0-2 2v14h2V3h14v15.5l-7-3-7 3V21l7-3 9 4V3a2 2 0 0 0-2-2z\"/></svg></span></button><button type=\"button\" aria-label=\"Настройки\"><span><svg aria-hidden=\"true\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.08-.98l2.11-1.65-2-3.46-2.49 1a7.3 7.3 0 0 0-1.69-.98L15 3h-4l-.38 2.93c-.61.25-1.18.58-1.69.98l-2.49-1-2 3.46 2.11 1.65a6.6 6.6 0 0 0 0 1.96l-2.11 1.65 2 3.46 2.49-1c.51.4 1.08.73 1.69.98L11 21h4l.37-2.93a7.3 7.3 0 0 0 1.69-.98l2.49 1 2-3.46-2.12-1.65zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z\"/></svg></span></button></nav>",
+      "css": ".ds-bottom-nav { display:flex; align-items:center; box-sizing:border-box; width:min(100%, 420px); height:52px; border:1px solid color-mix(in srgb, #777A92 35%, transparent); border-radius:22px; background:#222232; }\n.ds-bottom-nav button { flex:1 1 0; min-width:0; min-height:48px; border:0; border-radius:20px; padding:0; background:transparent; color:#B6BACD; cursor:pointer; }\n.ds-bottom-nav button span { display:inline-grid; place-items:center; width:min(60px, 100%); height:32px; border-radius:999px; }\n.ds-bottom-nav button[aria-current=\"page\"] span { background:#06543F; color:#31F5C8; }\n.ds-bottom-nav button:focus-visible { outline:2px solid #31F5C8; outline-offset:-2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Каталог и плеер",
+    "overview": "Спокойный каталог даёт место выразительным постерам и кадрам, по которым зритель узнаёт фильм или сериал. На однотонных поверхностях удобно сравнивать раздачи, читать метаданные и выбирать действие. Выбор и фокус отчётливо видны, в том числе при управлении пультом.\n\nТелефон, планшет и Android TV используют общую систему ролей Material 3. Компоновка зависит от устройства и способа ввода. Плеер использует тёмные элементы поверх видео при любой теме приложения.",
+    "keyCharacteristics": [
+      "Постеры и кадры на главной и в карточках фильмов.",
+      "Плотные метаданные раздач с качеством и числом сидов в начале строки.",
+      "Отчётливый фокус Android TV при неизменных размерах кнопок."
+    ],
+    "rules": [
+      {
+        "name": "The Quick Release Choice Rule",
+        "body": "Компактные элементы помогают быстро сравнить раздачи. При переносе метаданных качество и число сидов остаются первыми.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do Сохраняйте размеры кнопок и карточек при фокусе и нажатии на TV.",
+      "Do Оставляйте качество и число сидов первыми при переносе метаданных раздачи.",
+      "Do Используйте штатные системные отступы и учитывайте открытую клавиатуру."
+    ],
+    "donts": [
+      "Don't Убирать контур фокуса у кнопок TV или полагаться только на цвет выбранного состояния.",
+      "Don't Открывать клавиатуру при простом переходе фокуса на поле TV."
+    ]
+  }
+}
