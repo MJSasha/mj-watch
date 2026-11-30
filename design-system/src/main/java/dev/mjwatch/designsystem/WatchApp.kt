@@ -547,8 +547,13 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
             val codec = releaseCodecBadge.find(release.title)?.value
             val hdr = releaseHdrBadge.find(release.title)?.value
             val quality = release.resolution.takeUnless { it == "Не указано" }
-            if (tv || quality != null || release.seeds != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val showSeeds = tv || release.seeds != null
+            if (quality != null || showSeeds || codec != null || hdr != null || release.size != null || release.source.isNotBlank()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (quality != null) {
                         val mark = when (quality) {
                             "480p" -> "SD"
@@ -561,23 +566,21 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                         }
                         Badge(mark,onCard=true,spokenLabel="Разрешение: $quality",outlined=true)
                     }
-                    if (tv || release.seeds != null) {
+                    if (showSeeds) {
                         val seeds = release.seeds
                         Badge(seeds?.toString() ?: "—",
                             accent = (seeds ?: 0) > 0, warning = seeds == 0, onCard = true,
                             icon = Icons.Outlined.ArrowUpward,
                             spokenLabel = seeds?.let { "Сиды: $it" } ?: "Число сидов не указано")
                     }
-                }
-            }
-            if (codec != null || hdr != null || release.size != null) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     codec?.let { Badge(it.uppercase(),onCard=true) }
                     hdr?.let { Badge(it.uppercase(),onCard=true) }
                     release.size?.let { Badge(sizeLabel(it),onCard=true) }
+                    if (release.source.isNotBlank()) {
+                        Text(release.source,fontSize=if(tv) 16.sp else 13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-            Text(release.source,fontSize=if(tv) 16.sp else 13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
