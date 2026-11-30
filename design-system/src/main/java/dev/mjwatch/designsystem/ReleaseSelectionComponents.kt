@@ -83,7 +83,7 @@ import kotlinx.coroutines.delay
 internal val TorrentFile.canDownload get()=video&&size>0&&serverFileId>0
 
 @Composable internal fun FileCard(file:TorrentFile,tv:Boolean,selected:Boolean,progress:Progress?=null,modifier:Modifier=Modifier,
-    multiSelect:Boolean=false,showPath:Boolean,onClick:()->Unit) {
+    multiSelect:Boolean=false,showPath:Boolean,onInspect:(()->Unit)?=null,onClick:()->Unit) {
     val location=remember {BringIntoViewRequester()}
     LaunchedEffect(selected,multiSelect) {if(!tv&&selected&&!multiSelect){delay(100);location.bringIntoView()}}
     val number=remember(file.path){episodeNumber(file.path)}
@@ -97,23 +97,25 @@ internal val TorrentFile.canDownload get()=video&&size>0&&serverFileId>0
                 this.selected=selected
                 role=Role.RadioButton
             }
+            if(onInspect!=null) onLongClick(label="Сведения о файле") { onInspect(); true }
         }
-    NativeCard(tv,cardModifier,selected,onClick=onClick,quietSelection=true) {
+    NativeCard(tv,cardModifier,selected,onLongClick=onInspect,onClick=onClick,quietSelection=true) {
         Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-            Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(44.dp)) {
-                Box(contentAlignment=Alignment.Center) {
-                    if(number.episode!=null&&!file.sample)Text(number.episode.toString().padStart(2,'0'),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-                    else Icon(if(file.video)Icons.Outlined.Movie else Icons.Outlined.Description,null)
+            if(number.episode==null||file.sample) {
+                Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.size(44.dp)) {
+                    Box(contentAlignment=Alignment.Center) {
+                        Icon(if(file.video)Icons.Outlined.Movie else Icons.Outlined.Description,null)
+                    }
                 }
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                 Text(number.episode?.let {"${number.season?.let {s->"Сезон $s · "} ?: ""}Серия $it"} ?: fileLabel(file.path),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                 if(showPath) Text(file.path,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    Badge(sizeLabel(file.size))
-                    if(file.sample)Badge("Пробный фрагмент",warning=true)
-                    if(progress?.completed==true)Badge("Просмотрено")
-                    else if(progress!=null&&progress.positionMs>0)Badge("Продолжить с ${episodeTime(progress.positionMs)}")
+                    Badge(sizeLabel(file.size),onCard=true)
+                    if(file.sample)Badge("Пробный фрагмент",warning=true,onCard=true)
+                    if(progress?.completed==true)Badge("Просмотрено",accent=true,onCard=true)
+                    else if(progress!=null&&progress.positionMs>0)Badge("Продолжить с ${episodeTime(progress.positionMs)}",accent=true,onCard=true)
                 }
                 val duration = progress?.durationMs
                 if (progress != null && !progress.completed && duration != null && duration > 0) {

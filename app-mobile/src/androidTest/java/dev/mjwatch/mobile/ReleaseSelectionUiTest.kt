@@ -17,8 +17,8 @@ class ReleaseSelectionUiTest {
     private val args get()=InstrumentationRegistry.getArguments()
     private val config get()=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="release-style",userId="viewer",demo=true,theme=args.getString("theme") ?: "dark")
     private val releases=listOf(
-        Release("fixture:series-a","Тихая орбита S01-S02 1080p RUS LostFilm","Источник A",seeds=42),
-        Release("fixture:series-b","Тихая орбита S01 2160p RUS NewStudio","Источник B",seeds=0),
+        Release("fixture:series-a","Тихая орбита S01-S02 1080p RUS LostFilm WEB-DL-AVC HDRezka Studio","Источник A",seeds=42),
+        Release("fixture:series-b","Тихая орбита S01 2160p HDR10+ RUS NewStudio","Источник B",seeds=0),
         Release("fixture:series-c","Тихая орбита S02 720p Original","Источник A",seeds=null))
     private val files=listOf(TorrentFile(29,"Сезон 2/Orbit.S02E01.mkv",2_400_000_000),TorrentFile(17,"Сезон 1/Orbit.S01E02.mkv",1_800_000_000),TorrentFile(3,"Сезон 1/Orbit.S01E01.mkv",1_800_000_000),TorrentFile(10,"Сезон 1/Orbit.S01E10.mkv",1_900_000_000),TorrentFile(99,"sample.mp4",120_000_000),TorrentFile(100,"readme.txt",1024))
     @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource(){override fun before()=runBlocking {
@@ -80,7 +80,18 @@ class ReleaseSelectionUiTest {
         val model=model();ui.runOnIdle{model.search("орбита")}
         ui.waitUntil(10000){!model.state.value.busy&&model.state.value.results.size==3}
         ui.runOnIdle{model.page("releases")}
-        awaitNode(hasTestTag("source-continue"));shot("releases")
+        awaitNode(hasTestTag("source-continue"))
+        ui.onNodeWithContentDescription("Сиды: 42",useUnmergedTree=true).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Разрешение: 1080p",useUnmergedTree=true).assertIsDisplayed()
+        ui.onNodeWithText("AVC").assertIsDisplayed()
+        ui.onNodeWithText("HDR").assertDoesNotExist()
+        shot("releases")
+        ui.onNodeWithTag("release-list").performScrollToNode(hasText("HDR10+"))
+        ui.onNodeWithContentDescription("Сиды: 0",useUnmergedTree=true).assertIsDisplayed()
+        ui.onNodeWithContentDescription("Разрешение: 2160p",useUnmergedTree=true).assertIsDisplayed()
+        ui.onNodeWithText("HDR10+").assertIsDisplayed()
+        shot("release-4k")
+        ui.onNodeWithTag("release-list").performScrollToIndex(0)
         ui.onNodeWithText("Фильтры").performClick();shot("filters")
         ui.onNodeWithTag("release-filters").performScrollToNode(hasText("Русский не указан"));shot("filters-bottom")
         showFilterResults(3)
@@ -127,7 +138,9 @@ class ReleaseSelectionUiTest {
         ui.onNodeWithTag("file-continue").assertIsDisplayed().assertTextContains("14:00",substring=true)
         shot("episode-progress")
         ui.onNodeWithText(files.single { it.serverFileId == 17 }.path).assertDoesNotExist()
-        ui.onNodeWithTag("file-details").performClick()
+        ui.onNodeWithText("О файле").assertDoesNotExist()
+        ui.onNodeWithText("02",useUnmergedTree=true).assertDoesNotExist()
+        ui.onNodeWithTag("file-17").performTouchInput { longClick() }
         ui.onNodeWithText(files.single { it.serverFileId == 17 }.path).assertIsDisplayed()
         ui.onNodeWithText("Закрыть").performClick()
         ui.onNodeWithTag("file-list").performScrollToIndex(0)

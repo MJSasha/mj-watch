@@ -324,7 +324,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                         icon={
                                             Box(
                                                 Modifier.size(60.dp,32.dp)
-                                                    .then(if(selected) Modifier.background(colors.surfaceContainerHigh,CircleShape) else Modifier),
+                                                    .then(if(selected) Modifier.background(colors.primaryContainer,CircleShape) else Modifier),
                                                 contentAlignment=Alignment.Center,
                                             ) {
                                                 Icon(destination.icon,destination.title,Modifier.size(24.dp))
@@ -488,7 +488,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                             ModalBottomSheet(
                                 onDismissRequest={model.back()},
                                 sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
-                                containerColor=colors.surface,
+                                containerColor=colors.background,
                                 dragHandle={BottomSheetDefaults.DragHandle()},
                             ) {
                                 Box(Modifier.fillMaxWidth().fillMaxHeight(if(LocalConfiguration.current.fontScale>=1.5f) 1f else .88f).navigationBarsPadding().padding(horizontal=20.dp)) {
@@ -533,6 +533,9 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
         Action(action,tv,if(tv) Modifier else Modifier.fillMaxWidth(),icon=Icons.Outlined.Search,onClick=onClick)
     }
 }
+private val releaseCodecBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:AVC|HEVC|H[ .]?26[45]|x26[45]|AV1)(?![\p{L}\p{N}])""")
+private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)(?![\p{L}\p{N}])""")
+
 @Composable private fun ReleaseCard(release:Release,tv:Boolean,focus:Boolean=false,selected:Boolean=false,
     menuFocus:FocusRequester=FocusRequester.Default,onLongClick:(()->Unit)?=null,onClick:()->Unit) {
     val requester=remember {FocusRequester()}
@@ -541,22 +544,37 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
         .then(if(menuFocus!=FocusRequester.Default) Modifier.focusProperties {left=menuFocus} else Modifier),selected,onLongClick,onClick) {
         Column(Modifier.fillMaxWidth().padding(if(tv) 18.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Text(release.title,fontSize=if(tv) 17.sp else 16.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            val codec = Regex("(?i)(HEVC|H[ .]?265|x265|H[ .]?264|x264|AV1)").find(release.title)?.value
-            val hdr = Regex("(?i)(HDR10\\+?|HDR|SDR)").find(release.title)?.value
+            val codec = releaseCodecBadge.find(release.title)?.value
+            val hdr = releaseHdrBadge.find(release.title)?.value
             val quality = release.resolution.takeUnless { it == "Не указано" }
             if (tv || quality != null || release.seeds != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    quality?.let { Badge(it) }
+                    if (quality != null) {
+                        val mark = when (quality) {
+                            "480p" -> "SD"
+                            "720p" -> "HD"
+                            "1080p" -> "FHD"
+                            "1440p" -> "QHD"
+                            "2160p" -> "4K"
+                            "4320p" -> "8K"
+                            else -> quality
+                        }
+                        Badge(mark,onCard=true,spokenLabel="Разрешение: $quality",outlined=true)
+                    }
                     if (tv || release.seeds != null) {
-                        Badge(release.seeds?.let { "$it сидов" } ?: "Сиды не указаны", warning = release.seeds == 0)
+                        val seeds = release.seeds
+                        Badge(seeds?.toString() ?: "—",
+                            accent = (seeds ?: 0) > 0, warning = seeds == 0, onCard = true,
+                            icon = Icons.Outlined.ArrowUpward,
+                            spokenLabel = seeds?.let { "Сиды: $it" } ?: "Число сидов не указано")
                     }
                 }
             }
             if (codec != null || hdr != null || release.size != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    codec?.let { Badge(it.uppercase()) }
-                    hdr?.let { Badge(it.uppercase()) }
-                    release.size?.let { Badge(sizeLabel(it)) }
+                    codec?.let { Badge(it.uppercase(),onCard=true) }
+                    hdr?.let { Badge(it.uppercase(),onCard=true) }
+                    release.size?.let { Badge(sizeLabel(it),onCard=true) }
                 }
             }
             Text(release.source,fontSize=if(tv) 16.sp else 13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1484,21 +1502,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             val p=positionByPath[file.path]
             if(p!=null&&tv) Text("Сохранено ${time(p.positionMs)}${if(p.completed) " · завершено" else ""}")
             if(!s.downloadSelection) {
-                val showDetails = selectingEpisodes && !file.sample && episodeNumber(file.path).episode != null
-                val fileDetails: @Composable () -> Unit = {
-                    if (showDetails) {
-                        TextButton(onClick = { detailsPath = file.path },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-                            modifier = Modifier.heightIn(min = 48.dp).tvFocusRing(tv).testTag("file-details")) { Text("О файле") }
-                    }
-                }
-                if (!tv) fileDetails()
                 val onTv=!tv&&s.remotePlayback
                 val label=if(onTv) remote.target?.name?.let {"Смотреть на ТВ · $it"} ?: "Смотреть на ТВ" else "Смотреть"
                 Action(if(launching) "Открываем видео…" else label+if(p!=null&&!p.completed) " с ${time(p.positionMs)}" else "",
                     tv,Modifier.fillMaxWidth().testTag("file-continue"),enabled=!onTv||remote.canLaunch&&remote.profileKey==s.config.profileKey,
                     icon=Icons.Outlined.PlayArrow,loading=launching) {launch(file)}
-                if (tv) fileDetails()
             }
         } else Text(if(s.downloadSelection)"Выберите файл для загрузки" else "Выберите файл для просмотра",color=MaterialTheme.colorScheme.onSurfaceVariant)
     }}
@@ -1562,8 +1570,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         val selected=if(s.downloadSelection)f.serverFileId in downloadSelection.orEmpty() else selection==f.serverFileId
                         val number = episodeNumber(f.path)
                         val episode = number.copy(season = number.season ?: implicitSeason)
+                        val showDetails = selectingEpisodes && !s.downloadSelection && f.video && !f.sample && episode.episode != null
                         FileCard(f,tv,selected,progress=positionByPath[f.path],multiSelect=s.downloadSelection,
                             showPath=!selectingEpisodes || episode.episode == null || episode in duplicateEpisodes || f.sample || s.downloadSelection,
+                            onInspect=if(showDetails) ({ detailsPath = f.path }) else null,
                             modifier=if(tv&&f.serverFileId==initialFileId) Modifier.focusRequester(initialFileFocus) else Modifier) {
                             if(s.downloadSelection) {
                                 if(f.canDownload&&!queueing) {

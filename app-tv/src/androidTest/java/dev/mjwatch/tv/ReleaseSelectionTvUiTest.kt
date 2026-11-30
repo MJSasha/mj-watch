@@ -84,5 +84,10 @@ class ReleaseSelectionTvUiTest {
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-17"))
         ui.onNodeWithTag("file-17").remoteClick().assertIsSelected()
         shot("episode-selected")
+        remote.executeShellCommand("input keyevent --longpress 23")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Файл серии").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Файл серии").assertIsDisplayed()
+        remote.pressBack()
+        ui.onNodeWithTag("file-17").assertIsSelected()
     }
 }

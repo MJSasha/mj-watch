@@ -201,11 +201,11 @@ private fun episodeStill(path: String, config: Config): String? {
                                 }
                             } else Modifier
                         Box(navigation.heightIn(min=48.dp).tvFocusRing(true,shape).clip(shape)
-                            .background(if (selected) colors.surfaceContainerHigh else colors.surface)
+                            .background(if (selected) colors.primaryContainer else colors.surface)
                             .selectable(selected=selected, role=Role.RadioButton, onClick={ season = number })
                             .padding(horizontal=13.dp,vertical=6.dp), contentAlignment=Alignment.Center) {
                             Text(if (number == 0) "Спецвыпуски" else "Сезон $number",
-                                color=if (selected) colors.onSurface else colors.onSurfaceVariant, style=MaterialTheme.typography.bodyMedium)
+                                color=if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant, style=MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }

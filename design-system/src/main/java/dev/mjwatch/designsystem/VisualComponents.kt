@@ -64,13 +64,39 @@ import kotlinx.coroutines.launch
 @Composable internal fun Wordmark() {
     Text(buildAnnotatedString {withStyle(SpanStyle(color=MaterialTheme.colorScheme.primary)) {append("MJ")};append("Watch")},fontSize=23.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.8).sp)
 }
-@Composable internal fun Badge(text:String,accent:Boolean=false,warning:Boolean=false) {
-    val color=when {warning->if(MaterialTheme.colorScheme.background.luminance()<.5) Color(0xFFF1C879) else Color(0xFF775500);accent->MaterialTheme.colorScheme.primary;else->MaterialTheme.colorScheme.onSurfaceVariant}
-    Text(text,color=color,fontSize=12.sp,lineHeight=16.sp,modifier=Modifier.background(if(accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,RoundedCornerShape(8.dp)).padding(horizontal=8.dp,vertical=4.dp))
+@Composable internal fun Badge(
+    text:String,accent:Boolean=false,warning:Boolean=false,onCard:Boolean=false,
+    icon:ImageVector?=null,spokenLabel:String?=null,outlined:Boolean=false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ink = when {
+        warning -> if (colors.background.luminance() < .5) Color(0xFFF1C879) else Color(0xFF775500)
+        accent -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
+    val fill = when {
+        accent && onCard -> lerp(colors.primaryContainer, colors.onPrimaryContainer, .08f)
+        accent -> colors.primaryContainer
+        onCard -> lerp(colors.surfaceContainerHigh, colors.onSurface, .08f)
+        else -> colors.surfaceContainerHigh
+    }
+    val shape = RoundedCornerShape(if (outlined) 4.dp else 8.dp)
+    Row(
+        Modifier.background(fill,shape)
+            .then(if (outlined) Modifier.border(1.dp,colors.outline,shape) else Modifier)
+            .padding(horizontal=8.dp,vertical=4.dp)
+            .then(if (spokenLabel != null) Modifier.clearAndSetSemantics { contentDescription = spokenLabel } else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (icon != null) Icon(icon,null,Modifier.size(14.dp),tint=ink)
+        Text(text,color=ink,fontSize=12.sp,lineHeight=16.sp,
+            fontWeight=if (outlined) FontWeight.SemiBold else FontWeight.Normal)
+    }
 }
 @Composable internal fun Pill(text:String,selected:Boolean,tv:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
     val colors=MaterialTheme.colorScheme
-    if(tv) androidx.tv.material3.Button(onClick=onClick,shape=androidx.tv.material3.ButtonDefaults.shape(shape=RoundedCornerShape(12.dp)),scale=androidx.tv.material3.ButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.ButtonDefaults.colors(containerColor=if(selected) colors.surfaceContainerHigh else colors.surface,contentColor=if(selected) colors.onSurface else colors.onSurfaceVariant,focusedContainerColor=if(selected) colors.surfaceContainerHigh else colors.surface,focusedContentColor=colors.onSurface),border=androidx.tv.material3.ButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp)),modifier=modifier.heightIn(min=48.dp).semantics {this.selected=selected}) {Text(text,fontSize=18.sp,lineHeight=24.sp,color=androidx.tv.material3.LocalContentColor.current)}
+    if(tv) androidx.tv.material3.Button(onClick=onClick,shape=androidx.tv.material3.ButtonDefaults.shape(shape=RoundedCornerShape(12.dp)),scale=androidx.tv.material3.ButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.ButtonDefaults.colors(containerColor=if(selected) colors.primaryContainer else colors.surface,contentColor=if(selected) colors.onPrimaryContainer else colors.onSurfaceVariant,focusedContainerColor=if(selected) colors.primaryContainer else colors.surface,focusedContentColor=if(selected) colors.onPrimaryContainer else colors.onSurface),border=androidx.tv.material3.ButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp)),modifier=modifier.heightIn(min=48.dp).semantics {this.selected=selected}) {Text(text,fontSize=18.sp,lineHeight=24.sp,color=androidx.tv.material3.LocalContentColor.current)}
     else {
         val shape = RoundedCornerShape(12.dp)
         FilterChip(
@@ -78,7 +104,7 @@ import kotlinx.coroutines.launch
             label={Text(text,fontSize=14.sp,lineHeight=20.sp)},
             shape=shape,border=null,colors=FilterChipDefaults.filterChipColors(
                 containerColor=colors.surface,labelColor=colors.onSurfaceVariant,
-                selectedContainerColor=colors.surfaceContainerHigh,selectedLabelColor=colors.onSurface,
+                selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer,
             ),
         )
     }
