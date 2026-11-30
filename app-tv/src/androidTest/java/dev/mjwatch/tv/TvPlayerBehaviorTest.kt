@@ -6,6 +6,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.view.KeyEvent
+import android.view.View
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -177,7 +178,16 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         focus(compose.onNodeWithTag("player-tracks"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
-        instrumentation.runOnMainSync {Assert.assertNotNull(field(a,"panel"))}
+        instrumentation.runOnMainSync {
+            val dialog = field(a, "panel") as android.app.AlertDialog
+            val sheet = checkNotNull(dialog.window).findViewById<View>(android.R.id.content)
+            val playerView = a.window.decorView
+            val sheetLocation = IntArray(2).also(sheet::getLocationOnScreen)
+            val playerLocation = IntArray(2).also(playerView::getLocationOnScreen)
+            Assert.assertEquals("Sheet right edge", playerLocation[0] + playerView.width, sheetLocation[0] + sheet.width)
+            Assert.assertEquals("Sheet top edge", playerLocation[1], sheetLocation[1])
+            Assert.assertEquals("Sheet bottom edge", playerLocation[1] + playerView.height, sheetLocation[1] + sheet.height)
+        }
         key(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(5000) {runCatching {compose.onNodeWithTag("player-tracks").assertIsFocused();true}.getOrDefault(false)}
         key(KeyEvent.KEYCODE_DPAD_DOWN);compose.onNodeWithTag("player-play").assertIsFocused()

@@ -1049,7 +1049,7 @@ class PlaybackActivity : ComponentActivity() {
     ) {
         val mobile = intent.getBooleanExtra("mobile", true)
         val previous = panel
-        val background = PlaybackMenuBackground(this)
+        val background = PlaybackMenuBackground(this, tv = !mobile)
         val dialog = createPlaybackMenu(this, title, rows, !mobile, subtitle, toggleRows, onCredits,
             selection, background, animate = previous == null, headerAction = headerAction, focusHeaderAction = focusHeaderAction,
             back = { handlePanelBack() }, choose = choose)

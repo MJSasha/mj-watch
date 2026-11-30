@@ -221,10 +221,10 @@ internal fun createPlaybackMenu(
         clearFlags(LayoutParams.FLAG_DIM_BEHIND)
         setGravity(Gravity.RIGHT or Gravity.TOP)
         WindowCompat.setDecorFitsSystemWindows(this, false)
-        if (!tv && Build.VERSION.SDK_INT >= 30) {
+        if (Build.VERSION.SDK_INT >= 30) {
             attributes = attributes.apply {
                 setFitInsetsTypes(0)
-                if (Build.VERSION.SDK_INT >= 35) {
+                if (tv || Build.VERSION.SDK_INT >= 35) {
                     layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                 }
             }
@@ -235,14 +235,12 @@ internal fun createPlaybackMenu(
         val content = decorView.findViewById<FrameLayout>(android.R.id.content)
         val menu = content.getChildAt(0)
         content.addView(background, 0, FrameLayout.LayoutParams(-1, -1))
-        if (!tv) {
-            ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
-                val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                menu.updateLayoutParams<FrameLayout.LayoutParams> {
-                    setMargins(cutout.left, cutout.top, cutout.right, cutout.bottom)
-                }
-                insets
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            menu.updateLayoutParams<FrameLayout.LayoutParams> {
+                setMargins(cutout.left, cutout.top, cutout.right, cutout.bottom)
             }
+            insets
         }
         WindowCompat.getInsetsController(this, decorView).hide(WindowInsetsCompat.Type.systemBars())
     }
@@ -281,13 +279,16 @@ internal fun createPlaybackMenu(
 /** A frame belongs to a single panel session and is aligned in screen coordinates. */
 internal data class PlaybackMenuFrame(val bitmap: Bitmap, val bounds: Rect)
 
-internal class PlaybackMenuBackground(context: Context) : FrameLayout(context) {
-    private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.MATRIX }
+internal class PlaybackMenuBackground(context: Context, tv: Boolean) : FrameLayout(context) {
+    private val image = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.MATRIX
+        if (tv) alpha = 0.35f
+    }
     private var boundFrame: PlaybackMenuFrame? = null
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        setBackgroundColor(android.graphics.Color.BLACK)
+        if (!tv) setBackgroundColor(android.graphics.Color.BLACK)
         addView(image, LayoutParams(-1, -1))
         addView(View(context).apply { setBackgroundColor(0xBA202122.toInt()) }, LayoutParams(-1, -1))
     }
