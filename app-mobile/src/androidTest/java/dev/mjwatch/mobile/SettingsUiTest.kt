@@ -98,34 +98,47 @@ class SettingsUiTest {
     lateinit var model:WatchModel
     compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java];model.page("settings-search")}
     val list=compose.onNodeWithTag("settings-list")
-    list.performScrollToNode(hasText("Параметры поиска"));compose.onNodeWithText("Параметры поиска").performClick()
+    val advanced="Дополнительные параметры"
+    list.performScrollToNode(hasText(advanced));compose.onNodeWithText(advanced).performClick()
     list.performScrollToNode(hasText("Индексаторы (необязательно)"))
     compose.onNodeWithText("Индексаторы (необязательно)").performTextReplacement("fixture-source")
-    list.performScrollToNode(hasText("JacRed JSON"));compose.onNodeWithText("JacRed JSON").performClick()
-    list.performScrollToNode(hasText("Параметры поиска"));compose.onNodeWithText("Параметры поиска").performClick()
+    list.performScrollToNode(hasText(advanced));compose.onNodeWithText(advanced).performClick()
     compose.onNodeWithText("Индексаторы (необязательно)").assertDoesNotExist()
-    compose.onNodeWithText("Параметры поиска").performClick()
+    compose.onNodeWithText(advanced).performClick()
     list.performScrollToNode(hasText("Индексаторы (необязательно)"))
     compose.onNodeWithText("Индексаторы (необязательно)").assertTextContains("fixture-source")
+    list.performScrollToNode(hasText("Поисковик"));compose.onNodeWithText("Поисковик").performClick()
+    list.performScrollToNode(hasText("JacRed"));compose.onNodeWithText("JacRed").performClick()
     list.performScrollToNode(hasText("Сохранить"));compose.onNodeWithText("Сохранить").performClick()
     compose.waitUntil(10000){model.state.value.page=="settings"}
     Assert.assertEquals("fixture-source",model.state.value.config.indexers)
     Assert.assertEquals("jacred",model.state.value.config.releaseApi)
     Assert.assertEquals("fixture-password",model.secrets.get("torrPassword:http://127.0.0.1:8090"))
  }
- @Test fun managedSearchSourceIsConfiguredOnTheServer(){
+ @Test fun managedSearchSourceCanBeChosenWithoutEditingServerCredentials(){
     lateinit var model:WatchModel
     compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
     val context=InstrumentationRegistry.getInstrumentation().targetContext
     runBlocking {Settings(context).save(Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",
         serverId="source-tabs",userId="owner",theme="dark"))}
     compose.waitUntil(10000){model.state.value.config.managed}
+    val before=model.state.value.config
     compose.runOnIdle{model.page("settings-search")}
-    compose.onNodeWithText("Источник поиска задаёт администратор сервера MJWatch.").assertExists()
+    val list=compose.onNodeWithTag("settings-list")
+    val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."
+    list.performScrollToNode(hasText(managedHint))
+    compose.onNodeWithText(managedHint).assertExists()
     compose.onNodeWithText("Проверить поиск").assertExists()
     compose.onNodeWithText("Внешний источник").assertDoesNotExist()
     compose.onNodeWithText("Адрес поисковика").assertDoesNotExist()
-    compose.onNodeWithText("Сохранить").assertDoesNotExist()
+    list.performScrollToNode(hasText("Поисковик"))
+    compose.onNodeWithText("Поисковик").performClick()
+    list.performScrollToNode(hasText("Prowlarr"))
+    compose.onNodeWithText("Prowlarr").performClick().assertIsSelected()
+    list.performScrollToNode(hasText("Сохранить"))
+    compose.onNodeWithText("Сохранить").performClick()
+    compose.waitUntil(10000) {model.state.value.config.managedSearchProvider==ManagedSearchProvider.Prowlarr}
+    Assert.assertEquals(before.copy(managedSearchProvider=ManagedSearchProvider.Prowlarr),model.state.value.config)
  }
  @Test fun jacredHeadingStaysInPlaceDuringRefresh(){
     lateinit var model:WatchModel

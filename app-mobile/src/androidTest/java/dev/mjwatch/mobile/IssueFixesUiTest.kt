@@ -62,9 +62,13 @@ class IssueFixesUiTest {
         // Reproduce a direct-mode draft left over before joining a managed server.
         compose.runOnIdle {model.draftConfig=Config(jackett="",torrServer="")}
         compose.onNode(hasText("Поиск раздач") and hasClickAction()).performClick()
-        compose.onNodeWithText("Источник поиска задаёт администратор сервера MJWatch.").assertExists()
-        compose.onNodeWithText("Адрес Jackett / JacRed").assertDoesNotExist()
-        compose.onNodeWithText("Сохранить").assertDoesNotExist()
+        val list=compose.onNodeWithTag("settings-list")
+        val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."
+        list.performScrollToNode(hasText(managedHint))
+        compose.onNodeWithText(managedHint).assertExists()
+        compose.onNodeWithText("Адрес поисковика").assertDoesNotExist()
+        list.performScrollToNode(hasText("Сохранить"))
+        compose.onNodeWithText("Сохранить").assertExists()
         compose.onNodeWithContentDescription("Назад").performClick()
         compose.waitUntil(10000) {model.state.value.page=="settings"}
         Assert.assertEquals(config.scope,model.state.value.config.scope)
