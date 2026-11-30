@@ -59,7 +59,10 @@ func (s *Server) jacredSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) searchJacred(w http.ResponseWriter, r *http.Request, source string) {
-	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	query := r.URL.Query().Get("query")
+	if r.URL.Query().Get("raw") != "1" {
+		query = strings.TrimSpace(query)
+	}
 	if !jacredIndexer.MatchString(source) || len(query) > 512 {
 		fail(w, 400, "invalid_search")
 		return

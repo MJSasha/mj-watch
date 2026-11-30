@@ -31,6 +31,12 @@ fun HttpUrl.origin() = "$scheme://$host:$port"
 private fun localAddress(a: InetAddress) = a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress
 class NetworkPolicyFailure(message:String):IOException(message)
 fun Config.usesJacred():Boolean = releaseApi=="jacred" || (releaseApi=="auto" && runCatching {endpoint(jackett).host in setOf("jac.red","www.jac.red")}.getOrDefault(false))
+internal fun defaultTorznabPath(api:String, source:String) =
+    if(api=="prowlarr") "/$source/api" else "/api/v2.0/indexers/$source/results/torznab/api"
+internal fun Config.searchIndexerIds() = indexers.split(',').map {it.trim()}.filter {it.isNotEmpty()}.distinct()
+fun Config.hasSearchIndexerIds(): Boolean = releaseApi!="prowlarr" || searchIndexerIds().let { ids ->
+    ids.isNotEmpty() && ids.all {it.toIntOrNull()?.let {id->id>0}==true && it.all {character->character in '0'..'9'}}
+}
 /** Applied to control requests, redirects and Media3 via the same OkHttp client. No cross-origin redirects. */
 fun guardedClient(config: Config): OkHttpClient {
     val allowed = (listOf(config.jackett, if(config.managed) config.managedUrl else config.torrServer) + if(!config.managed&&config.metadataProvider=="tmdb") listOf("https://api.themoviedb.org", "https://image.tmdb.org") else emptyList()).filter { it.isNotBlank() }.map { endpoint(it).origin() }.toSet()
@@ -136,17 +142,30 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
     private val internalSearch: ManagedApi? = null, private val diagnostics: Diagnostics? = null) : ReleaseRepository {
     private val permits=Semaphore(3)
     private val caps=java.util.concurrent.ConcurrentHashMap<String,Pair<Long,Caps>>()
-    private val sources get()=if(internalSearch!=null) listOf("all")
-        else config.indexers.split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty {listOf("all")}
+    private val sources get():List<String> {
+        if(internalSearch!=null) return listOf("all")
+        require(config.hasSearchIndexerIds()) {"Укажите числовые ID индексаторов Prowlarr"}
+        return config.searchIndexerIds().ifEmpty {listOf("all")}
+    }
     private suspend fun managedSearch(api:ManagedApi,query:String,cursor:String?=null):JSONObject {
         val encoded=java.net.URLEncoder.encode(query,"UTF-8")
         val next=cursor?.let {"&cursor="+java.net.URLEncoder.encode(it,"UTF-8")}.orEmpty()
-        try {return api.authorized("search/releases?query=$encoded&pageSize=20$next")}
+        val raw=if(config.releaseSearchMode==ReleaseSearchMode.Raw) "&raw=1" else ""
+        if(config.managedSearchProvider==ManagedSearchProvider.JacRed)
+            return api.authorized("search/jacred?indexer=all&query=$encoded$raw")
+        val prowlarr=config.managedSearchProvider==ManagedSearchProvider.Prowlarr
+        val provider=if(prowlarr) "&provider=prowlarr" else ""
+        try {
+            val result=api.authorized("search/releases?query=$encoded&pageSize=20$provider$raw$next")
+            if(prowlarr&&result.optString("provider")!="prowlarr") error("Для выбора Prowlarr обновите сервер MJWatch")
+            return result
+        }
         catch(e:HttpFailure) {
             if(cursor!=null&&e.status==409) throw IOException("Результаты устарели. Повторите поиск.",e)
             if(e.status!=404||cursor!=null)throw e
         }
-        try {return api.authorized("search/jacred?indexer=all&query=$encoded")}
+        if(prowlarr) error("Для выбора Prowlarr обновите сервер MJWatch")
+        try {return api.authorized("search/jacred?indexer=all&query=$encoded$raw")}
         catch(e:HttpFailure) {if(e.status!=404)throw e}
         error("Обновите сервер MJWatch для поиска раздач.")
     }
@@ -175,7 +194,7 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
     }
     private fun url(source: String, type: String, query: String? = null): HttpUrl {
         require(Regex("[A-Za-z0-9_-]+").matches(source)) { "Некорректный ID индексатора" }
-        val path=if(config.usesJacred()) "/api/v2.0/indexers/$source/results" else config.torznabPaths[source] ?: "/api/v2.0/indexers/$source/results/torznab/api";validateTorznabPath(path)
+        val path=if(config.usesJacred()) "/api/v2.0/indexers/$source/results" else config.torznabPaths[source] ?: defaultTorznabPath(config.releaseApi,source);validateTorznabPath(path)
         return endpoint(config.jackett).child(path).newBuilder()
             .apply {
                 if(!config.usesJacred()) addQueryParameter("t",type)
@@ -198,7 +217,7 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
             sources.forEach {jacredReleases(it,"")}
             return "JacRed JSON: подключение проверено"
         }
-        sources.forEach { capabilities(it) }; return "Torznab: проверено источников ${sources.size}"
+        sources.forEach { capabilities(it) }; return "${if(config.releaseApi=="prowlarr") "Prowlarr" else "Torznab"}: проверено источников ${sources.size}"
     }
     override suspend fun search(query: String): SearchResult = searchPage(query)
     suspend fun searchPage(query:String,page:Int=0,onlySources:Set<String>?=null,cursor:String?=null):SearchResult = supervisorScope {
@@ -244,7 +263,9 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
         }
         jobs.forEach {it.join()}
         val results=selected.map {responses[it] ?: SearchResult(emptyList(),listOf("$it: Общий срок поиска истёк"))}
-        SearchResult(results.flatMap {it.releases}.distinctBy {it.hash ?: it.id},results.flatMap {it.failures},
+        SearchResult(results.flatMap {it.releases}.distinctBy {
+            if(config.releaseSearchMode==ReleaseSearchMode.Raw) it.id else it.hash ?: it.id
+        },results.flatMap {it.failures},
             results.any {it.more},results.firstNotNullOfOrNull {it.nextCursor})
     }
     suspend fun resolve(release: Release, managedApi: ManagedApi? = null): TorrentInput {
@@ -398,6 +419,7 @@ fun safeError(e: Throwable): String = when(e) {
         "provider_disabled"->"Каталог выключен владельцем. Поиск раздач и просмотр доступны."
         "credential_missing"->"Владелец ещё не настроил TMDB"
         "prowlarr_unavailable"->"Prowlarr не отвечает. Проверьте службу на сервере."
+        "prowlarr_not_configured"->"Попросите администратора настроить и активировать Prowlarr на сервере."
         "prowlarr_indexer_required"->"Включите торрент-трекер с поддержкой поиска в Prowlarr."
         "prowlarr_download_failed","invalid_release"->"Prowlarr не вернул раздачу. Повторите поиск или проверьте настройки трекера."
         "jacred_not_installed"->"Настройте источник раздач в разделе «Мой сервер → Поиск раздач»."

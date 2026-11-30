@@ -106,13 +106,23 @@ import kotlinx.coroutines.launch
         Text(label,style=MaterialTheme.typography.bodyMedium,modifier=Modifier.weight(1f))
     }
 }
-@Composable internal fun PreferenceChoice(text:String,selected:Boolean,tv:Boolean=false,onClick:()->Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).tvFocusRing(tv).selectable(selected=selected,role=Role.RadioButton,onClick=onClick)
-        .semantics {stateDescription=if(selected)"Выбрано" else "Не выбрано"}.padding(horizontal=8.dp,vertical=8.dp),
-        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        RadioButton(selected=selected,onClick=null)
-        Text(text,modifier=Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurface)
+@Composable internal fun PreferenceChoice(text:String,selected:Boolean,tv:Boolean=false,description:String?=null,modifier:Modifier=Modifier,onClick:()->Unit) {
+    val row=modifier.fillMaxWidth().heightIn(min=48.dp).semantics {stateDescription=if(selected)"Выбрано" else "Не выбрано"}
+    val content: @Composable ()->Unit = {
+        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=8.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            RadioButton(selected=selected,onClick=null)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                Text(text,color=MaterialTheme.colorScheme.onSurface)
+                if(description!=null) Text(description,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
+    if(tv) NativeCard(true,row.tvFocusRing(true,MaterialTheme.shapes.small).semantics {
+        this.selected=selected
+        role=Role.RadioButton
+    },outlined=false,onClick=onClick,content=content)
+    else Box(row.selectable(selected=selected,role=Role.RadioButton,onClick=onClick)) {content()}
 }
 @Composable internal fun SectionTitle(text:String,action:String?=null,onClick:()->Unit={}) {
     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {

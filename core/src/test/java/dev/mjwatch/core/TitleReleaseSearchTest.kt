@@ -3,6 +3,7 @@ package dev.mjwatch.core
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TitleReleaseSearchTest {
@@ -23,7 +24,7 @@ class TitleReleaseSearchTest {
                 else -> error("Unexpected request: $query, $page, $cursor")
             }
         }
-        val initial = TitleReleaseSearch.startSeries(bear, fetch)
+        val initial = TitleReleaseSearch.startSeries(bear, fetch = fetch)
         assertEquals(listOf("original", "localized"), initial.result.releases.map { it.id })
         assertEquals("original-page", initial.result.nextCursor)
         val next = initial.loadMore(fetch)
@@ -51,7 +52,7 @@ class TitleReleaseSearchTest {
                 else -> error("Unexpected request: $query, $page, $cursor")
             }
         }
-        val result = TitleReleaseSearch.startSeries(bear, fetch).result
+        val result = TitleReleaseSearch.startSeries(bear, fetch = fetch).result
         assertEquals(listOf(original, localized), result.releases)
         assertFalse(result.more)
     }
@@ -66,5 +67,88 @@ class TitleReleaseSearchTest {
             }
         }.result
         assertEquals(listOf(release), result.releases)
+    }
+
+    @Test fun seriesConfidenceAcrossTrackerNamingConventions() {
+        val balanced = SeriesReleaseMatcher(bear)
+        val strict = SeriesReleaseMatcher(bear, strict = true)
+        val confirmed = listOf(
+            "The.Bear.S03E01.1080p", "[Group] The Bear US S03", "The Bear UK 3x01",
+            "The Bear Season 2", "The Bear E01", "The Bear (2022) WEB-DL",
+            "The Bear (2025) S04", "Медведь (2022)", "Медведь, сезон 2", "Медведь (1–4 сезоны)",
+            "Медведь серия 7", "Медведь эпизод 4", "Медведь / The Bear [S01E01E02]",
+        )
+        val uncertain = listOf("Медведь", "The Bear", "Медведь 1080p", "The.Bear.WEB-DL", "The Bear Complete Series")
+        val unrelated = listOf(
+            "The.Bear.Family.S01", "Boonie Bears: The Hidden Protector", "Человек, который видел медведя",
+            "Медведь / The Bear (1988) 1080p", "The Bear (1988) S01", "The Bear (2025) WEB-DL",
+            "The Bear Completely Unrelated", "Polar Bear S01", "The Bear US Edition Story",
+        )
+        for (title in confirmed) {
+            val release = Release(title, title, "fixture")
+            assertTrue(title, balanced.matches(release))
+            assertTrue(title, strict.matches(release))
+        }
+        for (title in uncertain) {
+            val release = Release(title, title, "fixture")
+            assertTrue(title, balanced.matches(release))
+            assertFalse(title, strict.matches(release))
+        }
+        for (title in unrelated) {
+            val release = Release(title, title, "fixture")
+            assertFalse(title, balanced.matches(release))
+            assertFalse(title, strict.matches(release))
+        }
+        assertFalse(strict.matches(Release("game", "The Bear S01", "fixture", categories = setOf(4050))))
+        assertTrue(SeriesReleaseMatcher(bear.copy(title = "Nip/Tuck", originalTitle = null), strict = true)
+            .matches(Release("slash", "Nip/Tuck S01", "fixture")))
+    }
+
+    @Test fun modesRankUnconfirmedSearchResultsOrPassThemThrough() = runBlocking {
+        val uncertain = Release("uncertain", "Медведь 1080p", "fixture")
+        val unrelated = Release("other", "Boonie Bears S01", "fixture")
+        val confirmed = Release("confirmed", "The Bear US S03", "fixture", hash = "hash")
+        val sameHash = confirmed.copy(id = "another-tracker")
+        val provider = listOf(uncertain, unrelated, confirmed)
+        val balanced = TitleReleaseSearch.start(bear, ReleaseSearchMode.Balanced) { _, _, _ -> SearchResult(provider) }
+        assertEquals(listOf(confirmed, uncertain), balanced.result.releases)
+        val strict = TitleReleaseSearch.start(bear, ReleaseSearchMode.Strict) { _, _, _ -> SearchResult(provider) }
+        assertEquals(listOf(confirmed), strict.result.releases)
+        val requests = mutableListOf<Triple<String, Int, String?>>()
+        val fetch: suspend (String, Int, String?) -> SearchResult = { query, page, cursor ->
+            requests += Triple(query, page, cursor)
+            if (page == 0) SearchResult(provider, more = true, nextCursor = "next")
+            else SearchResult(listOf(confirmed, sameHash))
+        }
+        val raw = TitleReleaseSearch.start(bear, ReleaseSearchMode.Raw, fetch)
+        assertEquals(provider, raw.result.releases)
+        assertEquals(provider + sameHash, raw.loadMore(fetch).result.releases)
+        assertEquals(listOf(Triple("Медведь", 0, null), Triple("Медведь", 1, "next")), requests)
+        assertEquals(provider, TitleReleaseSearch.start(bear.copy(kind = "movie"), ReleaseSearchMode.Raw) { query, _, _ ->
+            assertEquals("Медведь", query)
+            SearchResult(provider)
+        }.result.releases)
+    }
+
+    @Test fun manualSearchUsesWordBoundariesAndRawModeKeepsIndexerOrder() {
+        val wrong = Release("wrong", "Boonie Bears", "fixture")
+        val exact = Release("exact", "The.Bear.S03", "fixture")
+        val partial = Release("partial", "The.Bears", "fixture")
+        val provider = listOf(wrong, exact, partial)
+        assertEquals(provider, rankReleaseQuery("The Bear", ReleaseSearchMode.Raw, provider))
+        assertEquals(listOf(exact, wrong, partial), rankReleaseQuery(" the BEAR ", ReleaseSearchMode.Balanced, provider))
+        assertEquals(listOf(exact), rankReleaseQuery("The Bear", ReleaseSearchMode.Strict, provider))
+    }
+
+    @Test fun strictModeKeepsMatchingMovieYearAndRejectsCollections() = runBlocking {
+        val movie = Metadata("film", "Фильм", null, null, year = 2022)
+        val exact = Release("exact", "Фильм (2022) WEB-DL", "fixture")
+        val yearless = Release("yearless", "Фильм 1080p", "fixture")
+        val collection = Release("collection", "Фильм (2022–2025) WEB-DL", "fixture")
+        val provider = listOf(yearless, collection, exact)
+        val strict = TitleReleaseSearch.start(movie, ReleaseSearchMode.Strict) { _, _, _ -> SearchResult(provider) }
+        val balanced = TitleReleaseSearch.start(movie, ReleaseSearchMode.Balanced) { _, _, _ -> SearchResult(provider) }
+        assertEquals(listOf(exact), strict.result.releases)
+        assertEquals(listOf(exact, yearless, collection), balanced.result.releases)
     }
 }

@@ -79,9 +79,14 @@ class IssueRegressionsTest {
     }
     @Test fun parserEditorPreservesManagedAccountAndHasUsableDefault() {
         val current=Config(connectionMode="managed",managedUrl="https://watch.example",serverId="server",userId="user",metadataProvider="tmdb")
-        val saved=current.withSearchSettings(Config(jackett=" https://custom.example ",releaseApi="jacred"))
+        val draft=Config(jackett=" https://custom.example ",releaseApi="jacred",
+            releaseSearchMode=ReleaseSearchMode.Raw,managedSearchProvider=ManagedSearchProvider.Prowlarr)
+        val saved=current.withSearchSettings(draft)
         assertEquals(current.scope,saved.scope);assertEquals(current.managedUrl,saved.managedUrl)
-        assertEquals("tmdb",saved.metadataProvider);assertEquals("https://custom.example",saved.jackett)
+        assertEquals("tmdb",saved.metadataProvider);assertEquals(current.jackett,saved.jackett)
+        assertEquals(ReleaseSearchMode.Raw,saved.releaseSearchMode)
+        assertEquals(ManagedSearchProvider.Prowlarr,saved.managedSearchProvider)
+        assertEquals("https://custom.example",Config().withSearchSettings(draft).jackett)
         assertEquals(saved,decodeConfig(encodeConfig(saved)))
         assertEquals("https://jac.red",decodeConfig("{}").jackett)
         assertEquals("https://jac.red",decodeConfig("""{"jackett":{"baseUrl":""}}""").jackett)

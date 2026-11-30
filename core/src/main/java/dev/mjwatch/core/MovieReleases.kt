@@ -17,7 +17,7 @@ internal fun String.normalizedTitle() = lowercase().replace('ё', 'е').replace(
 
 enum class MovieReleaseMatch { Exact, Unconfirmed, Collection }
 
-class MovieReleaseMatcher(movie: Metadata) {
+class MovieReleaseMatcher(movie: Metadata, private val strict: Boolean = false) {
     private val names = listOfNotNull(movie.title, movie.originalTitle).map { it.normalizedTitle() }.toSet() - ""
     private val year = movie.year
 
@@ -50,17 +50,19 @@ class MovieReleaseMatcher(movie: Metadata) {
             } else if (beforeLabel in names) {
                 matchingTitle = true
                 collectionSuffix = true
-            } else if (year == null && names.any { beforeYear.normalizedTitle().startsWith("$it ") }) {
+            } else if (!strict && year == null && names.any { beforeYear.normalizedTitle().startsWith("$it ") }) {
                 matchingTitle = true
             }
         }
         if (!matchingTitle) return null
         if (collectionSuffix || range != null || videoStart?.let {collectionLabel.containsMatchIn(title.substring(it))} == true) {
+            if (strict) return null
             if (range != null && year != null && year !in range.first()..range.last()) return null
             return MovieReleaseMatch.Collection
         }
         return when {
-            year == null || years.isEmpty() -> MovieReleaseMatch.Unconfirmed
+            year == null -> if (!strict || years.isNotEmpty()) MovieReleaseMatch.Unconfirmed else null
+            years.isEmpty() -> if (strict) null else MovieReleaseMatch.Unconfirmed
             years.all { it == year } -> MovieReleaseMatch.Exact
             else -> null
         }

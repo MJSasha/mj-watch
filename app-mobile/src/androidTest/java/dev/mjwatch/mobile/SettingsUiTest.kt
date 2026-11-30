@@ -51,16 +51,27 @@ class SettingsUiTest {
     lateinit var model:WatchModel
     compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
     screenshot("settings")
-    compose.onNodeWithText("Jackett / JacRed").performClick()
-    compose.onNodeWithText("Адрес Jackett / JacRed").assertExists()
+    compose.onNodeWithText("Поиск раздач").performClick()
+    compose.onNodeWithText("Сбалансированный").assertIsSelected()
+    screenshot("release-search-modes")
+    compose.onNodeWithText("Без обработки").performClick()
+    compose.onNodeWithText("Без обработки").assertIsSelected()
+    val searchSettings=compose.onNodeWithTag("settings-list")
+    searchSettings.performScrollToNode(hasText("Поисковик"))
+    compose.onNodeWithText("Поисковик").performClick()
+    searchSettings.performScrollToNode(hasText("JacRed"))
+    compose.onNodeWithText("JacRed").performClick()
+    searchSettings.performScrollToNode(hasText("Адрес поисковика"))
+    compose.onNodeWithText("Адрес поисковика").assertExists()
     compose.onNodeWithText("Адрес TorrServer").assertDoesNotExist()
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить"))
     compose.onNodeWithText("Сохранить").performClick()
-    compose.waitUntil(10000) {model.state.value.page=="settings"}
+    compose.waitUntil(10000) {model.state.value.page=="settings"&&model.state.value.config.releaseSearchMode==ReleaseSearchMode.Raw}
+    Assert.assertEquals("jacred",model.state.value.config.releaseApi)
     Assert.assertEquals("fixture-password",model.secrets.get("torrPassword:http://127.0.0.1:8090"))
     compose.onNodeWithText("TorrServer").performClick()
     compose.onNodeWithText("Адрес TorrServer").assertExists()
-    compose.onNodeWithText("Адрес Jackett / JacRed").assertDoesNotExist()
+    compose.onNodeWithText("Адрес поисковика").assertDoesNotExist()
     screenshot("torrserver")
     compose.onNodeWithText("Адрес TorrServer").performTextReplacement("http://127.0.0.1:8091")
     compose.onNodeWithContentDescription("Назад").performClick()
@@ -113,7 +124,7 @@ class SettingsUiTest {
     compose.onNodeWithText("Источник поиска задаёт администратор сервера MJWatch.").assertExists()
     compose.onNodeWithText("Проверить поиск").assertExists()
     compose.onNodeWithText("Внешний источник").assertDoesNotExist()
-    compose.onNodeWithText("Адрес Jackett / JacRed").assertDoesNotExist()
+    compose.onNodeWithText("Адрес поисковика").assertDoesNotExist()
     compose.onNodeWithText("Сохранить").assertDoesNotExist()
  }
  @Test fun jacredHeadingStaysInPlaceDuringRefresh(){

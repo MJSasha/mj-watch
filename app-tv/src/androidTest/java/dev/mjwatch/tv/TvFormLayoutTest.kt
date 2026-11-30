@@ -42,7 +42,7 @@ class TvFormLayoutTest {
    ui.runOnUiThread{val insets=ViewCompat.getRootWindowInsets(decor);hidden=insets!=null&&!insets.isVisible(WindowInsetsCompat.Type.ime())&&insets.getInsets(WindowInsetsCompat.Type.ime()).bottom==0&&!imeAnimating.get()}
    return hidden
   }
-  for((page,label) in listOf("settings-search" to "Адрес Jackett / JacRed","settings-server" to "Адрес TorrServer")) {
+  for((page,label) in listOf("settings-search" to "Сбалансированный","settings-server" to "Адрес TorrServer")) {
    ui.runOnIdle{model.page(page)}
    ui.waitUntil(5000){runCatching{ui.onNodeWithText(label).assertIsFocused();true}.getOrDefault(false)}
    val bounds=ui.onNodeWithTag("settings-list").fetchSemanticsNode().boundsInRoot

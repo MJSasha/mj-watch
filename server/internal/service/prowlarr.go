@@ -48,7 +48,17 @@ func prowlarrGet(ctx context.Context, client *http.Client, key, path string) (*h
 
 func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identity) {
 	provider := s.searchProvider()
-	cursor := r.URL.Query().Get("cursor")
+	params := r.URL.Query()
+	cursor := params.Get("cursor")
+	raw := params.Get("raw") == "1"
+	switch requested := params.Get("provider"); requested {
+	case "":
+	case "prowlarr":
+		provider.Provider = requested
+	default:
+		fail(w, 400, "invalid_search_provider")
+		return
+	}
 	if provider.Provider != "prowlarr" {
 		if cursor != "" {
 			fail(w, 409, "search_expired")
@@ -58,15 +68,18 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 		return
 	}
 	if provider.APIKey == "" {
-		fail(w, 503, "prowlarr_unavailable")
+		fail(w, 503, "prowlarr_not_configured")
 		return
 	}
-	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	query := params.Get("query")
+	if !raw {
+		query = strings.TrimSpace(query)
+	}
 	if len(query) > 512 {
 		fail(w, 400, "invalid_search")
 		return
 	}
-	pageSize := r.URL.Query().Get("pageSize")
+	pageSize := params.Get("pageSize")
 	paged := pageSize == strconv.Itoa(prowlarrPageSize)
 	if (pageSize != "" && !paged) || (cursor != "" && !paged) {
 		fail(w, 400, "invalid_search_page")
@@ -85,7 +98,7 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 		s.mu.Lock()
 		snapshot := s.prowlarrPages[id]
 		s.mu.Unlock()
-		if snapshot.owner != owner || snapshot.query != query || snapshot.upstream != upstream ||
+		if snapshot.owner != owner || snapshot.query != query || snapshot.upstream != upstream || snapshot.raw != raw ||
 			!snapshot.expires.After(time.Now()) || start >= len(snapshot.rows) {
 			fail(w, 409, "search_expired")
 			return
@@ -160,15 +173,17 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 			}
 			return *release.Seeds
 		}
-		slices.SortStableFunc(results, func(a, b prowlarrRelease) int {
-			return cmp.Compare(seedCount(b), seedCount(a))
-		})
+		if !raw {
+			slices.SortStableFunc(results, func(a, b prowlarrRelease) int {
+				return cmp.Compare(seedCount(b), seedCount(a))
+			})
+		}
 		if len(results) > 500 {
 			results = results[:500]
 		}
 	}
 	if paged && len(results) > prowlarrPageSize {
-		id := s.saveProwlarrSnapshot(owner, query, upstream, results)
+		id := s.saveProwlarrSnapshot(owner, query, upstream, raw, results)
 		writeProwlarrPage(w, results, id, 0)
 		return
 	}
@@ -177,11 +192,12 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 
 type prowlarrSnapshot struct {
 	owner, query, upstream string
+	raw                    bool
 	expires                time.Time
 	rows                   []prowlarrRelease
 }
 
-func (s *Server) saveProwlarrSnapshot(owner, query, upstream string, rows []prowlarrRelease) string {
+func (s *Server) saveProwlarrSnapshot(owner, query, upstream string, raw bool, rows []prowlarrRelease) string {
 	now := time.Now()
 	id := Token()
 	s.mu.Lock()
@@ -200,7 +216,7 @@ func (s *Server) saveProwlarrSnapshot(owner, query, upstream string, rows []prow
 	if len(s.prowlarrPages) >= 16 {
 		delete(s.prowlarrPages, oldest)
 	}
-	s.prowlarrPages[id] = prowlarrSnapshot{owner, query, upstream, now.Add(10 * time.Minute), rows}
+	s.prowlarrPages[id] = prowlarrSnapshot{owner, query, upstream, raw, now.Add(10 * time.Minute), rows}
 	return id
 }
 

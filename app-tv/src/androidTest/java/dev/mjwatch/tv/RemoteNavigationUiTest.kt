@@ -105,7 +105,12 @@ class RemoteNavigationUiTest {
     @Test fun editorArrowsReachPasswordToggleWithoutLeavingUnsavedSettings() {
         val model=startAtHome()
         compose.runOnIdle {model.page("settings-search")}
-        val address=compose.onNodeWithText("Адрес Jackett / JacRed")
+        compose.onNodeWithText("Сбалансированный").assertIsFocused()
+        remote.pressDPadDown()
+        compose.onNodeWithText("Точный").assertIsFocused()
+        compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Адрес поисковика"))
+        val address=compose.onNodeWithText("Адрес поисковика")
+        address.performSemanticsAction(SemanticsActions.RequestFocus)
         address.assertIsFocused()
         Assert.assertFalse("Focusing a field must not open the keyboard",compose.runOnIdle {imeVisible()})
         remote.pressDPadCenter()
@@ -245,7 +250,7 @@ class RemoteNavigationUiTest {
         compose.runOnIdle {model.page("connection-choice")}
         compose.waitUntil(5000){runCatching{compose.onNodeWithText("Готовый TorrServer").assertIsFocused();true}.getOrDefault(false)}
         compose.runOnIdle {model.page("settings-search")}
-        compose.waitUntil(5000){runCatching{compose.onNodeWithText("Адрес Jackett / JacRed").assertIsFocused();true}.getOrDefault(false)}
+        compose.waitUntil(5000){runCatching{compose.onNodeWithText("Сбалансированный").assertIsFocused();true}.getOrDefault(false)}
         shot("tv-connection-focus")
         compose.runOnIdle {model.back()}
     }

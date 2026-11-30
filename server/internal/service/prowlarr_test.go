@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -187,5 +188,56 @@ func TestManagedProwlarrPagesKeepSeedOrder(t *testing.T) {
 	}
 	if searches != 1 {
 		t.Fatalf("requested Prowlarr %d times", searches)
+	}
+}
+
+func TestExplicitManagedProviderAndRawPagination(t *testing.T) {
+	s, owner := fixture(t)
+	dir := t.TempDir()
+	s.Config.SecretKey = filepath.Join(dir, "secret.key")
+	if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"provider":"jacred","apiKey":"activated-key"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const term = "  The Bear + сезон  "
+	rows := make([]map[string]any, 21)
+	for i := range rows {
+		rows[i] = map[string]any{"title": "Film", "protocol": "torrent", "seeders": i,
+			"magnetUrl": "magnet:?xt=urn:btih:1234567890123456789012345678901234567890"}
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var searches int
+	s.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		searches++
+		if r.URL.Path != "/api/v1/search" || r.URL.Query().Get("query") != term || r.Header.Get("X-Api-Key") != "activated-key" {
+			t.Fatalf("unexpected provider request %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(raw))}, nil
+	})
+	search := "search/releases?query=" + url.QueryEscape(term) + "&pageSize=20&provider=prowlarr"
+	if code, _ := call(t, s, owner, "GET", "search/releases?provider=other", nil); code != 400 {
+		t.Fatalf("got %d for an unsupported provider", code)
+	}
+	code, body := call(t, s, owner, "GET", search+"&raw=1", nil)
+	if code != 200 || body["provider"] != "prowlarr" {
+		t.Fatal(code, body)
+	}
+	first := body["Results"].([]any)
+	if first[0].(map[string]any)["seeds"] != float64(0) || first[19].(map[string]any)["seeds"] != float64(19) {
+		t.Fatal("the raw page changed the provider order")
+	}
+	cursor := "&cursor=" + body["nextCursor"].(string)
+	if code, _ := call(t, s, owner, "GET", search+cursor, nil); code != 409 {
+		t.Fatalf("got %d when reusing a cursor in another mode", code)
+	}
+	code, body = call(t, s, owner, "GET", search+"&raw=1"+cursor, nil)
+	last := body["Results"].([]any)
+	if code != 200 || len(last) != 1 || last[0].(map[string]any)["seeds"] != float64(20) || searches != 1 {
+		t.Fatal(code, body, searches)
+	}
+	if s.searchProvider().Provider != "jacred" {
+		t.Fatal("request-scoped provider changed the server default")
 	}
 }

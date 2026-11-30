@@ -405,7 +405,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,"Назад")}
-                                val title=when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->if(state.config.managed) "Поиск раздач" else "Jackett / JacRed";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->"Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
+                                val title=when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->"Поиск раздач";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->"Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,fontSize=if(tv) 30.sp else 24.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                                 if(page=="home") HomeServerButton(state,model,tv,reauthRequired)
                                 else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge("ДЕМО",accent=true)
@@ -1008,12 +1008,15 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 ) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val preferences=LocalContext.current.getSharedPreferences("playback-preferences",0)
-    var filter by rememberSaveable {mutableStateOf(preferences.getString("quality","Все") ?: "Все")}
+    val rawSearch=s.config.releaseSearchMode==ReleaseSearchMode.Raw
+    val strictSearch=s.config.releaseSearchMode==ReleaseSearchMode.Strict
+    var filter by rememberSaveable(rawSearch) {mutableStateOf(if(rawSearch) "Все" else preferences.getString("quality","Все") ?: "Все")}
     var selectedId by rememberSaveable {mutableStateOf(s.selected?.id)}
     var source by rememberSaveable {mutableStateOf("Все источники")}
     var seeds by rememberSaveable {mutableStateOf("Любые сиды")}
     var language by rememberSaveable {mutableStateOf("Любой язык")}
-    var season by rememberSaveable {mutableStateOf(s.releaseSeason)}
+    var season by rememberSaveable(rawSearch) {mutableStateOf(s.releaseSeason.takeUnless {rawSearch})}
+    val playbackSeason=season ?: s.releaseSeason.takeIf {rawSearch}
     var voice by rememberSaveable {mutableStateOf<String?>(null)}
     var filters by remember {mutableStateOf(false)}
     val filterButtonFocus=remember {FocusRequester()}
@@ -1036,11 +1039,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
         return
     }
-    val movie=s.selectedMetadata?.takeIf {it.kind=="movie"&&!s.config.demo}
-    val selectedFallback=s.selected.takeIf {s.nextReleaseCursor==null}
-    val indexedOptions=backgroundValue(s.results,selectedFallback,movie) {
-        val matcher=movie?.let(::MovieReleaseMatcher)
+    val movie=s.selectedMetadata?.takeIf {it.kind=="movie"&&!s.config.demo&&!rawSearch}
+    val series=s.selectedMetadata?.takeIf {it.kind=="tv"&&!s.config.demo&&!rawSearch}
+    val selectedFallback=s.selected.takeIf {s.nextReleaseCursor==null&&!rawSearch}
+    val indexedOptions=backgroundValue(s.results,selectedFallback,movie,series,strictSearch) {
+        val matcher=movie?.let {MovieReleaseMatcher(it,strictSearch)}
         val candidates=if(selectedFallback==null || s.results.any {it.id==selectedFallback.id}) s.results
+            else if(series!=null && !SeriesReleaseMatcher(series,strictSearch).matches(selectedFallback)) s.results
             else if(matcher==null) s.results+selectedFallback
             else matcher.rank(s.results+selectedFallback)
         val rows=candidates.map {
@@ -1146,7 +1151,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus) {
                     if(!filtering) {
                         selectedId=r.id
-                        if(tv) model.playRelease(r,season,fromDetailTab=detailHeader!=null)
+                        if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)
                     }
                 }
             }}
@@ -1196,7 +1201,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     enabled=selected!=null && available, icon=if (download) Icons.Outlined.FileDownload else Icons.Outlined.Cast) {
                     val current = model.remote.value
                     if (selected!=null && (download || current.canLaunch && current.profileKey==s.config.profileKey && current.target?.id==s.episodeTargetId))
-                        model.playRelease(selected,season,onTv=!download,download=download)
+                        model.playRelease(selected,playbackSeason,onTv=!download,download=download)
                 }
                 return@BoxWithConstraints
             }
@@ -1209,25 +1214,25 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     Action("Смотреть",false,watchButton,enabled=selected!=null,
                         icon=if(target!=null) Icons.Outlined.ArrowDropDown else Icons.Outlined.PlayArrow) {
                         if(selected!=null) {
-                            if(target==null)model.playRelease(selected,season,fromDetailTab=detailHeader!=null) else chooseDevice=true
+                            if(target==null)model.playRelease(selected,playbackSeason,fromDetailTab=detailHeader!=null) else chooseDevice=true
                         }
                     }
                     if(target!=null&&selected!=null) DropdownMenu(expanded=chooseDevice,onDismissRequest={chooseDevice=false}) {
                         DropdownMenuItem(text={Text("На этом устройстве")},leadingIcon={Icon(Icons.Outlined.Devices,null)},
                             modifier=Modifier.heightIn(min=48.dp).testTag("source-continue-local"),onClick={
                                 chooseDevice=false
-                                model.playRelease(selected,season,fromDetailTab=detailHeader!=null)
+                                model.playRelease(selected,playbackSeason,fromDetailTab=detailHeader!=null)
                             })
                         DropdownMenuItem(text={Text("На ТВ · ${target.name}")},leadingIcon={Icon(Icons.Outlined.Tv,null)},
                             modifier=Modifier.heightIn(min=48.dp).testTag("source-continue-tv"),enabled=remote.canLaunch,onClick={
                                 chooseDevice=false
                                 val current=model.remote.value.target
-                                if(current?.id==target.id&&current.instance==target.instance)model.playRelease(selected,season,onTv=true,fromDetailTab=detailHeader!=null)
+                                if(current?.id==target.id&&current.instance==target.instance)model.playRelease(selected,playbackSeason,onTv=true,fromDetailTab=detailHeader!=null)
                             })
                     }
                 }
                 Action("Скачать",false,Modifier.width(buttonWidth).heightIn(min=52.dp).testTag("source-download"),enabled=selected!=null&&!s.config.demo,secondary=true,icon=Icons.Outlined.FileDownload) {
-                    selected?.let {model.playRelease(it,season,download=true,fromDetailTab=detailHeader!=null)}
+                    selected?.let {model.playRelease(it,playbackSeason,download=true,fromDetailTab=detailHeader!=null)}
                 }
             }
         }
@@ -1648,7 +1653,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 @Composable private fun SettingsScreen(s:WatchState,model:WatchModel,tv:Boolean,showIntro:Boolean=true,section:String?=null,registerBack: (((() -> Unit)?) -> Unit)?=null) {
     val context=LocalContext.current
     val serverSearch=section=="search"&&s.config.managed
-    var c by remember { mutableStateOf(if(serverSearch) s.config else model.draftConfig ?: s.config) }
+    var c by remember { mutableStateOf(model.draftConfig?.takeIf {!serverSearch||it.profileKey==s.config.profileKey} ?: s.config) }
     var metadataToken by remember { mutableStateOf(model.draftMetadata) }; var key by remember { mutableStateOf(model.draftKey) }; var user by remember { mutableStateOf(model.draftUser) }; var password by remember { mutableStateOf(model.draftPassword) }
     var stopConfirmation by remember {mutableStateOf(false)}
     fun applySettings() {
@@ -1664,9 +1669,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             confirmButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={importError=""}) {Text("Понятно")}})
     }
     LaunchedEffect(Unit) { if(model.draftConfig==null) { metadataToken=model.secrets.get("tmdb"); key=model.secrets.get("jackett:${s.config.jackett}");user=model.secrets.get("torrUser:${s.config.torrServer}");password=model.secrets.get("torrPassword:${s.config.torrServer}") }; baseline=listOf(model.secrets.get("jackett:${s.config.jackett}"),model.secrets.get("torrUser:${s.config.torrServer}"),model.secrets.get("torrPassword:${s.config.torrServer}"),model.secrets.get("tmdb")) }
-    if(!serverSearch) LaunchedEffect(c,key,user,password,metadataToken) {model.draftConfig=c;model.draftKey=key;model.draftUser=user;model.draftPassword=password;model.draftMetadata=metadataToken}
+    LaunchedEffect(c,key,user,password,metadataToken) {
+        model.draftConfig=c
+        if(!serverSearch) {model.draftKey=key;model.draftUser=user;model.draftPassword=password;model.draftMetadata=metadataToken}
+    }
     val editorImeVisible=WindowInsets.ime.getBottom(LocalDensity.current)>0
-    val dirty=!serverSearch&&(c!=s.config||listOf(key,user,password,metadataToken)!=baseline)
+    val dirty=c!=s.config||(!serverSearch&&listOf(key,user,password,metadataToken)!=baseline)
     val requestBack=rememberUpdatedState<()->Unit>({if(dirty) leave=true else {model.discardDraft();model.back()}})
     DisposableEffect(Unit) {registerBack?.invoke {requestBack.value()};onDispose {registerBack?.invoke(null)}}
     BackHandler((tv||dirty)&&!editorImeVisible) {requestBack.value()}
@@ -1679,31 +1687,64 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     fun changed(new:Config) { c=new; model.invalidateChecks() }
     var setupStep by rememberSaveable {mutableIntStateOf(1)}
     val setup=!tv&&!s.configured
+    val searchSettings=section=="search"
+    val editorScroll=rememberLazyListState()
+    val searchModeFocus=remember {FocusRequester()}
+    LaunchedEffect(tv,searchSettings) {
+        if(tv&&searchSettings) {
+            editorScroll.scrollToItem(0)
+            withFrameNanos {}
+            searchModeFocus.requestFocus()
+        }
+    }
+    val canCheckSearch=c.managed||(!urlError(c.jackett)&&c.hasSearchIndexerIds()&&
+        (c.releaseApi!="prowlarr"||c.jackett.isNotBlank()))
     BackHandler(setup&&setupStep==2&&!editorImeVisible) {setupStep=1}
-    Row(Modifier.fillMaxSize().then(if(tv&&!s.configured) Modifier.padding(horizontal=tvUnit(80f)) else Modifier),horizontalArrangement=Arrangement.spacedBy(32.dp)) {
+    Row(Modifier.fillMaxSize().then(if(tv&&!s.configured) Modifier.padding(horizontal=tvUnit(80f)) else Modifier),
+        horizontalArrangement=if(searchSettings) Arrangement.Center else Arrangement.spacedBy(32.dp)) {
     if(tv&&showIntro) Column(Modifier.weight(.8f).padding(top=32.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
         Wordmark();Spacer(Modifier.height(24.dp));Text(if(s.configured) "Настройте\nсвои источники." else "Ваше кино.\nВаши источники.",fontSize=36.sp,lineHeight=44.sp,fontWeight=FontWeight.Bold)
         Text("Jackett найдёт раздачи.\nTorrServer подготовит поток.\nMJWatch начнёт просмотр.",fontSize=18.sp,lineHeight=28.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         Badge("Подключения",true)
     }
-    LazyColumn(Modifier.weight(1f).testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(horizontal=if(!tv&&!s.configured)20.dp else 0.dp,vertical=24.dp)) {
+    LazyColumn(Modifier.weight(1f,fill=!searchSettings).then(if(searchSettings) Modifier.widthIn(max=760.dp).fillMaxWidth() else Modifier).testTag("settings-list"),
+        state=editorScroll,verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(horizontal=if(!tv&&!s.configured)20.dp else 0.dp,vertical=24.dp)) {
         if(setup)item {Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             Text("ШАГ $setupStep ИЗ 2",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
             Heading(if(setupStep==1)"Добавьте источник раздач" else "Подключите TorrServer")
         }} else if(section==null)item{Heading("Подключения")}
-        if((!setup||setupStep==1)&&(section==null||section=="search"))item {SettingsCard("Источник раздач",Icons.Outlined.Search,tv){
+        if(searchSettings) {
+            item {ReleaseSearchModeSettings(c,tv,searchModeFocus,::changed)}
+            item {ReleaseSearchProviderSettings(c,tv,::changed)}
+        }
+        if((!setup||setupStep==1)&&(section==null||searchSettings))item {SettingsCard(if(searchSettings) "Подключение" else "Источник раздач",Icons.Outlined.Search,tv){
             if(c.managed) {
                 val account by model.managed.state.collectAsStateWithLifecycle()
-                SettingsHint("Источник поиска задаёт администратор сервера MJWatch.")
+                SettingsHint("Доступные поисковики настраивает администратор сервера MJWatch.")
                 if(account.scope==c.scope&&account.me?.optString("role")=="admin") {
                     Action("Управление поиском",tv,secondary=true,icon=Icons.Outlined.Tune){model.page("server-jacred")}
                 }
             } else {
-            Text("Jackett / JacRed находит раздачи для просмотра.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            NavigationTextField(c.jackett,{key="";changed(c.copy(jackett=it))},label={Text("Адрес Jackett / JacRed")},isError=urlError(c.jackett),supportingText={Text(if(urlError(c.jackett))"Введите http/https URL без логина, query и fragment" else "Например https://jac.red")},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SecretField(key,{key=it;model.invalidateChecks()},"API-ключ (если требуется)")
+            if(!searchSettings) Text("Jackett / JacRed находит раздачи для просмотра.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            val addressLabel=when {
+                !searchSettings -> "Адрес Jackett / JacRed"
+                c.releaseApi=="prowlarr" -> "Адрес Prowlarr"
+                else -> "Адрес поисковика"
             }
-            Action("Проверить поиск",tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,loading=s.checkingJackett){model.check(true,c,key,user,password)}
+            NavigationTextField(c.jackett,{key="";changed(c.copy(jackett=it))},label={Text(addressLabel)},isError=urlError(c.jackett),supportingText={Text(when {
+                urlError(c.jackett) -> "Введите адрес HTTP или HTTPS без логина и параметров"
+                c.releaseApi=="prowlarr" -> "Укажите базовый адрес вашего Prowlarr"
+                c.releaseApi=="torznab" -> "Укажите базовый адрес Jackett"
+                else -> "Например, https://jac.red"
+            })},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
+            SecretField(key,{key=it;model.invalidateChecks()},"API-ключ (если требуется)")
+            if(searchSettings&&c.releaseApi=="prowlarr") {
+                NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text("ID индексаторов Prowlarr")},
+                    isError=c.indexers.isNotBlank()&&!c.hasSearchIndexerIds(),supportingText={Text("Укажите числовые ID через запятую, например 2, 7")},
+                    modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
+            }
+            }
+            Action("Проверить поиск",tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,enabled=canCheckSearch,loading=s.checkingJackett){model.check(true,c,key,user,password)}
             OperationMessage(s.checkJackett)
         }}
         if((!setup||setupStep==2)&&(section==null||section=="server"))item {SettingsCard("Сервер видео",Icons.Outlined.Dns,tv){
@@ -1713,11 +1754,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             Action("Проверить TorrServer",tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,loading=s.checkingTorr){model.check(false,c,key,user,password)}
             OperationMessage(s.checkTorr)
         }}
-        if(section=="search"&&!c.managed)item {SettingsDisclosure("Параметры поиска","Протокол, индексаторы и локальный HTTP",Icons.Outlined.Tune,tv){
-            Text("Протокол поиска",style=MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("auto" to "Авто","torznab" to "Torznab","jacred" to "JacRed JSON").forEach{(id,label)->Pill(label,c.releaseApi==id,tv){changed(c.copy(releaseApi=id))}}}
-            SettingsHint("Авто подходит для большинства серверов. Выберите протокол вручную, если автоматическая проверка не распознала источник.")
-            NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text("Индексаторы (необязательно)")},supportingText={Text("Пусто — все источники")},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
+        if(searchSettings&&!c.managed)item {SettingsDisclosure("Дополнительные параметры",if(c.releaseApi=="prowlarr") "Локальный HTTP" else "Индексаторы и локальный HTTP",Icons.Outlined.Tune,tv){
+            if(c.releaseApi!="prowlarr") NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text("Индексаторы (необязательно)")},supportingText={Text("Пусто — все источники")},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
             SettingsToggle("Разрешить локальный HTTP",c.localHttp,{changed(c.copy(localHttp=it))},description="Для источника в вашей локальной сети")
         }}
         if(section=="server")item {SettingsDisclosure("Авторизация сервера",if(user.isNotBlank()||password.isNotBlank())"Авторизация настроена" else "Логин и пароль Basic Auth",Icons.Outlined.Lock,tv,initiallyOpen=user.isNotBlank()||password.isNotBlank()){
@@ -1745,7 +1783,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             Text("Оформление",style=MaterialTheme.typography.labelLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("system" to "Системная","dark" to "Тёмная","light" to "Светлая").forEach{(id,label)->Pill(label,c.theme==id,tv){c=c.copy(theme=id)}}}
         }}
-        if(!serverSearch&&(section!=null||!setup||setupStep==2||c.demo))item {Action(if(s.busy)"Сохранение…" else if(section==null)"Сохранить и продолжить" else "Сохранить",tv,Modifier.fillMaxWidth(),enabled=!s.busy,icon=Icons.Outlined.Check,loading=s.busy){applySettings()}}
+        if(section!=null||!setup||setupStep==2||c.demo)item {Action(if(s.busy)"Сохранение…" else if(section==null)"Сохранить и продолжить" else "Сохранить",tv,Modifier.fillMaxWidth(),enabled=!s.busy&&(!searchSettings||canCheckSearch),icon=Icons.Outlined.Check,loading=s.busy){applySettings()}}
         if(s.message.isNotBlank())item {OperationMessage(s.message,error=true)}
         if(section==null)item {SettingsCard("Перенос настроек",Icons.Outlined.ImportExport,tv){
             Action("Импорт конфигурации",tv,secondary=true,icon=Icons.Outlined.FileDownload) {try {val request=filePickerIntent(context,ActivityResultContracts.OpenDocument().createIntent(context,arrayOf("application/json")));if(request==null) importError="На устройстве нет приложения для выбора файлов. Подключитесь по QR или введите настройки вручную." else importer.launch(request)} catch(_:android.content.ActivityNotFoundException) {importError="На устройстве нет приложения для выбора файлов. Подключитесь по QR или введите настройки вручную."}}
@@ -1902,7 +1940,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     val managed=account.takeIf {it.scope==s.config.scope}
     val admin=managed?.me?.optString("role")=="admin"
     SettingsGroup(tv) {
-        SettingsActionRow(Icons.Outlined.Search,if(s.config.managed) "Поиск раздач" else "Jackett / JacRed",when {
+        SettingsActionRow(Icons.Outlined.Search,"Поиск раздач",when {
             s.config.demo -> "Демонстрационный режим"
             s.config.managed -> "Сервер MJWatch"
             else -> s.config.jackett

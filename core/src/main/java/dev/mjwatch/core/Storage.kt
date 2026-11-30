@@ -127,11 +127,12 @@ class Settings(private val context: Context) {
     }
 }
 fun encodeConfig(c: Config,includeAccount:Boolean=true): String {
-    require(c.releaseApi in setOf("auto","torznab","jacred")) {"Неизвестный API поиска"}
+    require(c.releaseApi in setOf("auto","torznab","jacred","prowlarr")) {"Неизвестный API поиска"}
+    require(c.managed||c.hasSearchIndexerIds()) {"Укажите числовые ID индексаторов Prowlarr"}
     listOf(c.jackett,c.torrServer).filter {it.isNotBlank()}.forEach {endpoint(it)}
     val indexers=org.json.JSONArray()
     c.indexers.split(',').map {it.trim()}.filter {it.isNotBlank()}.forEach {id ->
-        val path=c.torznabPaths[id] ?: "/api/v2.0/indexers/$id/results/torznab/api"
+        val path=c.torznabPaths[id] ?: defaultTorznabPath(c.releaseApi,id)
         validateTorznabPath(path)
         indexers.put(JSONObject().put("id",id).put("torznabPath",path).put("enabled",true))
     }
@@ -139,6 +140,7 @@ fun encodeConfig(c: Config,includeAccount:Boolean=true): String {
     if(c.managedUrl.isNotBlank()) require(endpoint(c.managedUrl).scheme=="https") {"MJWatch требует HTTPS"}
     return JSONObject().put("schemaVersion",2).put("connectionMode",c.connectionMode).put("managedUrl",c.managedUrl).put("serverId",if(includeAccount)c.serverId else "").put("userId",if(includeAccount)c.userId else "").put("demo",c.demo)
         .put("jackett",JSONObject().put("baseUrl",c.jackett).put("api",c.releaseApi).put("credentialRef","jackett-api-key").put("indexers",indexers))
+        .put("releaseSearch",JSONObject().put("mode",c.releaseSearchMode.id).put("managedProvider",c.managedSearchProvider.id))
         .put("torrServer",JSONObject().put("baseUrl",c.torrServer).put("credentialRef","torrserver-auth").put("saveToDatabase",false))
         .put("metadata",JSONObject().put("provider",c.metadataProvider).put("language","ru-RU").put("credentialRef","metadata-api-token"))
         .put("network",JSONObject().put("localHttpOptIn",c.localHttp).put("allowedLocalHttpOrigins",org.json.JSONArray(listOf(c.jackett,c.torrServer).filter {it.startsWith("http://")}.map {endpoint(it).origin()})))
@@ -148,10 +150,11 @@ fun decodeConfig(raw: String): Config {
     val j=JSONObject(raw);require(j.optInt("schemaVersion",1) in 1..2) {"Неизвестная версия конфигурации"}
     val jackett=j.optJSONObject("jackett");val server=j.optJSONObject("torrServer")
     val api=jackett?.optString("api","auto") ?: j.optString("releaseApi","auto")
-    require(api in setOf("auto","torznab","jacred")) {"Неизвестный API поиска"}
+    require(api in setOf("auto","torznab","jacred","prowlarr")) {"Неизвестный API поиска"}
+    val search=j.optJSONObject("releaseSearch")
     val sources=jackett?.optJSONArray("indexers") ?: org.json.JSONArray();val paths=mutableMapOf<String,String>()
     for(i in 0 until sources.length()) {val source=sources.getJSONObject(i);if(source.optBoolean("enabled",true)) {
-        val id=source.getString("id");val path=source.optString("torznabPath","/api/v2.0/indexers/$id/results/torznab/api")
+        val id=source.getString("id");val path=source.optString("torznabPath",defaultTorznabPath(api,id))
         require(Regex("[A-Za-z0-9_-]+").matches(id));validateTorznabPath(path);paths[id]=path
     }}
     // Read the early local flat schema too; all new exports follow the handoff's nested schema.
@@ -160,7 +163,9 @@ fun decodeConfig(raw: String): Config {
         torrServer=server?.optString("baseUrl") ?: j.optString("torrServer"),
         localHttp=j.optJSONObject("network")?.optBoolean("localHttpOptIn") ?: j.optBoolean("localHttp"),
         demo=j.optBoolean("demo"),theme=j.optJSONObject("appearance")?.optString("theme","system") ?: j.optString("theme","system"),
-        metadataProvider=j.optJSONObject("metadata")?.optString("provider","none") ?: j.optString("metadataProvider","none"),torznabPaths=paths,releaseApi=api,connectionMode=j.optString("connectionMode","direct").also {require(it in setOf("direct","managed"))},managedUrl=j.optString("managedUrl"),serverId=j.optString("serverId"),userId=j.optString("userId"))
+        metadataProvider=j.optJSONObject("metadata")?.optString("provider","none") ?: j.optString("metadataProvider","none"),torznabPaths=paths,releaseApi=api,connectionMode=j.optString("connectionMode","direct").also {require(it in setOf("direct","managed"))},managedUrl=j.optString("managedUrl"),serverId=j.optString("serverId"),userId=j.optString("userId"),
+        releaseSearchMode=ReleaseSearchMode.entries.firstOrNull {it.id==search?.optString("mode")} ?: ReleaseSearchMode.Balanced,
+        managedSearchProvider=ManagedSearchProvider.entries.firstOrNull {it.id==search?.optString("managedProvider")} ?: ManagedSearchProvider.Default)
 }
 
 fun Release.json(): String = JSONObject().put("id", id).put("title", title).put("source", source)

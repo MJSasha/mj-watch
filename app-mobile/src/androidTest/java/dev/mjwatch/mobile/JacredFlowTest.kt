@@ -43,7 +43,7 @@ class JacredFlowTest {
  }
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
  @Test fun checksAndSearchKeepPhonePlaybackAvailable() {
-    compose.onNodeWithText("Jackett / JacRed").performClick()
+    compose.onNodeWithText("Поиск раздач").performClick()
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Проверить поиск"))
     compose.onNodeWithText("Проверить поиск").performClick()
     compose.waitUntil(10000) {compose.onAllNodesWithText("JacRed JSON: подключение проверено").fetchSemanticsNodes().isNotEmpty()}

@@ -23,6 +23,41 @@ class ContractsTest {
         assertFalse(org.json.JSONObject(saved).getJSONObject("jackett").has("external"))
         assertEquals(managed,decodeConfig(saved))
     }
+    @Test fun searchPreferencesPreserveLegacyDefaultsAndRoundTripEveryMode() {
+        val legacy = decodeConfig("{}")
+        assertEquals(ReleaseSearchMode.Balanced, legacy.releaseSearchMode)
+        assertEquals(ManagedSearchProvider.Default, legacy.managedSearchProvider)
+        for (mode in ReleaseSearchMode.entries) for (provider in ManagedSearchProvider.entries) {
+            val config = legacy.copy(releaseSearchMode = mode, managedSearchProvider = provider)
+            assertEquals(config, decodeConfig(encodeConfig(config)))
+        }
+        assertEquals(legacy, decodeConfig("""{"releaseSearch":{"mode":"future","managedProvider":"future"}}"""))
+    }
+    @Test fun directProwlarrUsesItsTorznabPathsAndKeepsTheLiteralQuery() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val selected = dev.mjwatch.core.Config(jackett = server.url("/prefix").toString(), indexers = "2",
+                releaseApi = "prowlarr", localHttp = true, releaseSearchMode = ReleaseSearchMode.Raw)
+            val config = decodeConfig(encodeConfig(selected))
+            assertEquals("/2/api", config.torznabPaths["2"])
+            assertTrue(config.hasSearchIndexerIds())
+            for (invalid in listOf("", "0", "-2", "all", "2,bad", "9999999999")) {
+                assertFalse(invalid, selected.copy(indexers = invalid).hasSearchIndexerIds())
+            }
+            val repo = TorznabRepository(config, "fixture", guardedClient(config))
+            server.enqueue(MockResponse().setBody("<caps/>"))
+            server.enqueue(MockResponse().setBody(fixture("torznab.xml")))
+            val query = "  Медведь + The Bear  "
+            assertEquals(2, repo.search(query).releases.size)
+            val caps = server.takeRequest().requestUrl!!
+            val search = server.takeRequest().requestUrl!!
+            assertEquals("/prefix/2/api", caps.encodedPath)
+            assertEquals("caps", caps.queryParameter("t"))
+            assertEquals("/prefix/2/api", search.encodedPath)
+            assertEquals("search", search.queryParameter("t"))
+            assertEquals(query, search.queryParameter("q"))
+        }
+    }
     @Test fun jacredJsonContractAndConfigRoundTrip() {
         val items=JacredJson.releases(fixture("jacred.json"),"all")
         assertEquals(1,items.size);val r=items.single()

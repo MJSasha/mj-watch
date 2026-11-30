@@ -410,8 +410,9 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
     val fallback=release?.takeIf {
         when {
             m==null || s.config.demo -> true
-            m.kind=="movie" -> MovieReleaseMatcher(m).match(it)!=null
-            m.kind=="tv" -> SeriesReleaseMatcher(m).matches(it)
+            s.config.releaseSearchMode==ReleaseSearchMode.Raw -> false
+            m.kind=="movie" -> MovieReleaseMatcher(m,s.config.releaseSearchMode==ReleaseSearchMode.Strict).match(it)!=null
+            m.kind=="tv" -> SeriesReleaseMatcher(m,s.config.releaseSearchMode==ReleaseSearchMode.Strict).matches(it)
             else -> true
         }
     }

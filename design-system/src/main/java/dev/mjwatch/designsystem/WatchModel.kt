@@ -213,18 +213,12 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         else SearchResult(emptyList())
     }
 
-    private suspend fun searchTitle(item:Metadata, repository:ReleaseRepository):TitleReleaseSearch {
-        val fetch=releasePage(repository)
-        return if(item.kind=="tv") TitleReleaseSearch.startSeries(item,fetch)
-        else TitleReleaseSearch.startMovie(item,fetch)
-    }
-
     fun search(query:String) = search(query,releasesOnly=false)
     private fun search(query:String,releasesOnly:Boolean,item:Metadata?=null) {
         if(!releasesOnly) tvSearchOrigin=null
         val term=query.trim()
-        val activeQuery=term.length>=2||releasesOnly&&term.isNotEmpty()
         val config=state.value.config
+        val activeQuery=term.length>=2||(releasesOnly||config.releaseSearchMode==ReleaseSearchMode.Raw)&&term.isNotEmpty()
         cancel(); pageIndex=0; titleReleaseSearch=null; val token=generation
         update { it.copy(selectedMetadata=it.selectedMetadata?.takeIf {m->m.title==term},metadata=emptyList(),results=emptyList(),more=false,nextReleaseCursor=null,episodeTargetId=null,episodeDownload=false,releaseSeason=null,releaseEpisode=null,query=query,focusKey=if(isTv&&!releasesOnly) "" else it.focusKey,page=if(releasesOnly) "releases" else "search",busy=activeQuery,message="",failures=emptyList()) }
         if(!activeQuery) return
@@ -238,9 +232,12 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 try {
                     val repository=repositories(config).first
                     val contextual=item?.takeUnless {config.demo}?.let {
-                        withContext(Dispatchers.IO) {searchTitle(it,repository)}
+                        withContext(Dispatchers.IO) {TitleReleaseSearch.start(it,config.releaseSearchMode,releasePage(repository))}
                     }
-                    val result=contextual?.result ?: withContext(Dispatchers.IO) {repository.search(term)}
+                    val result=contextual?.result ?: withContext(Dispatchers.IO) {
+                        val first=repository.search(if(config.releaseSearchMode==ReleaseSearchMode.Raw) query else term)
+                        if(config.demo) first else first.copy(releases=rankReleaseQuery(query,config.releaseSearchMode,first.releases))
+                    }
                     if(token==generation) {
                         titleReleaseSearch=contextual
                         update {it.copy(results=result.releases,more=result.more,nextReleaseCursor=result.nextCursor,failures=result.failures,message=when {
@@ -276,12 +273,16 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 val page=if(retryFailed) pageIndex else pageIndex+1
                 val result=withContext(Dispatchers.IO) {
                     val repository=repositories(previous.config).first as? TorznabRepository ?: return@withContext null
-                    val next=repository.searchPage(previous.query.trim(),page,
+                    val query=if(previous.config.releaseSearchMode==ReleaseSearchMode.Raw) previous.query else previous.query.trim()
+                    val next=repository.searchPage(query,page,
                         if(retryFailed&&previous.nextReleaseCursor==null) previous.failures.map {it.substringBefore(':')}.toSet() else null,
                         cursor=previous.nextReleaseCursor)
                     if(previous.nextReleaseCursor!=null && next.releases.isEmpty() && next.failures.isNotEmpty()) {
                         next.copy(releases=previous.results,more=previous.more,nextCursor=previous.nextReleaseCursor)
-                    } else next.copy(releases=(previous.results+next.releases).distinctBy {it.hash ?: it.id})
+                    } else next.copy(releases=rankReleaseQuery(query,previous.config.releaseSearchMode,
+                        (previous.results+next.releases).distinctBy {
+                            if(previous.config.releaseSearchMode==ReleaseSearchMode.Raw) it.id else it.hash ?: it.id
+                        }))
                 }
                 if(token==generation) {
                     if(result!=null&&!retryFailed) pageIndex=page
@@ -325,7 +326,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         if(item.kind in setOf("movie","tv") && !config.demo) {
             val current=detailReleaseSearch.takeIf {detailSourceKey==key}
             val next=withContext(Dispatchers.IO) {
-                if(loadMore && current!=null) current.loadMore(releasePage(repository)) else searchTitle(item,repository)
+                val fetch=releasePage(repository)
+                if(loadMore && current!=null) current.loadMore(fetch) else TitleReleaseSearch.start(item,config.releaseSearchMode,fetch)
             }
             detailSourceKey=key
             detailReleaseSearch=next
@@ -556,16 +558,30 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         val target=if(c.managed&&!c.historyEnabled) "managed-login" else if(state.value.page.startsWith("settings-")) "settings" else "home"
         update {it.copy(busy=true,message="")}
         viewModelScope.launch { try {
-            android.util.Log.i("MJWatch", "Saving configuration (demo=${c.demo})"); if(section!="search")validate(c);encodeConfig(c)
+            android.util.Log.i("MJWatch", "Saving configuration (demo=${c.demo})")
+            if(section!="search") validate(c)
+            if(!c.managed&&c.releaseApi=="prowlarr") require(input.jackett.isNotBlank()) {"Укажите адрес Prowlarr"}
+            encodeConfig(c)
             withContext(Dispatchers.IO) {
                 if(section==null||section=="catalog")secrets.put("tmdb",metadataToken)
-                if(section==null||section=="search")secrets.put("jackett:${c.jackett}",key)
+                if(section==null||section=="search"&&!c.managed)secrets.put("jackett:${c.jackett}",key)
                 if(section==null||section=="server") {
                     secrets.put("torrAuth:${c.torrServer}",if(user.isBlank()) "" else Credentials.basic(user,password))
                     secrets.put("torrUser:${c.torrServer}",user);secrets.put("torrPassword:${c.torrServer}",password)
                 }
             }
-            android.util.Log.i("MJWatch", "Credentials saved"); cachedRepositories=null;settings.destination(target);settings.save(c,preserveManagedAddress=true); android.util.Log.i("MJWatch", "Configuration saved"); draftConfig=null; draftKey=""; draftUser=""; draftPassword=""; draftMetadata=""; update { it.copy(page=target,busy=false,message="Настройки сохранены · подключения можно проверить отдельно") }
+            android.util.Log.i("MJWatch", "Credentials saved"); cachedRepositories=null;settings.destination(target);settings.save(c,preserveManagedAddress=true); android.util.Log.i("MJWatch", "Configuration saved"); discardDraft()
+            val searchChanged=section=="search"&&current!=c
+            if(searchChanged) {
+                tvSearchOrigin=null
+                titleReleaseSearch=null
+                pageIndex=0
+            }
+            update {
+                val next=if(searchChanged) it.copy(query="",results=emptyList(),metadata=emptyList(),more=false,
+                    nextReleaseCursor=null,failures=emptyList()) else it
+                next.copy(page=target,busy=false,message="Настройки сохранены · подключения можно проверить отдельно")
+            }
         } catch(e:Exception) { update { it.copy(busy=false,message=safeError(e)) } } }
     }
     override fun onCleared() { db.close(); super.onCleared() }

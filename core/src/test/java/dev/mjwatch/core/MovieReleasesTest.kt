@@ -50,7 +50,7 @@ class MovieReleasesTest {
                 else -> SearchResult(listOf(release("new", "Shrek (2001) 1080p", 10)))
             }
         }
-        val initial = TitleReleaseSearch.startMovie(shrek, fetch)
+        val initial = TitleReleaseSearch.startMovie(shrek, fetch = fetch)
         assertEquals(listOf("exact", "yearless"), initial.result.releases.map { it.id })
         assertEquals("broad", initial.result.nextCursor)
         val failed = initial.loadMore(fetch)
