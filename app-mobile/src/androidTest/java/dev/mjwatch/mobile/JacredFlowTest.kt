@@ -24,6 +24,8 @@ class JacredFlowTest {
  @get:Rule(order=0) val setup=object:org.junit.rules.ExternalResource() {
     override fun before()=runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
+        context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
+        Settings(context).handleLegacyHistory()
         val video=context.assets.open("demo.mp4").use {it.readBytes()}
         server.dispatcher=object:Dispatcher() {override fun dispatch(request:RecordedRequest):MockResponse {
             paths.add(request.path!!)
@@ -43,6 +45,7 @@ class JacredFlowTest {
  }
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
  @Test fun checksAndSearchKeepPhonePlaybackAvailable() {
+    compose.waitUntil(10000) {compose.onAllNodesWithText("Поиск раздач").fetchSemanticsNodes().isNotEmpty()}
     compose.onNodeWithText("Поиск раздач").performClick()
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Проверить поиск"))
     compose.onNodeWithText("Проверить поиск").performClick()

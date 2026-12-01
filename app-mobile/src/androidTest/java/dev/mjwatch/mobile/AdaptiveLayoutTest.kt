@@ -2,6 +2,7 @@ package dev.mjwatch.mobile
 
 import android.animation.ValueAnimator
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.ViewCompat
@@ -175,7 +176,7 @@ class AdaptiveLayoutTest {
   swipeBetweenTabs(left=false)
   Assert.assertEquals("settings-storage",model.state.value.page)
  }
- @Test fun inlineReleaseActionsStayAboveNavigationAndRespondToTouch() {
+ @Test fun inlineReleaseActionsStayAboveSystemNavigationAndRespondToTouch() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
   Assume.assumeTrue(ui.activity.resources.configuration.screenHeightDp>=480)
   val model=ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
@@ -186,16 +187,18 @@ class AdaptiveLayoutTest {
   val navigation=ui.onNodeWithTag("bottom-navigation")
   val watch=ui.onNodeWithTag("source-continue")
   val download=ui.onNodeWithTag("source-download")
-  fun assertActionsClear() {
-   val navigationTop=navigation.assertIsDisplayed().getUnclippedBoundsInRoot().top
-   for(action in listOf(watch,download)) {
-    Assert.assertTrue("Release action must be above the floating navigation",
-     action.assertIsDisplayed().getUnclippedBoundsInRoot().bottom<=navigationTop)
-   }
-  }
   val window=ui.activity.window
   val type=WindowInsetsCompat.Type.navigationBars()
   val controller=WindowCompat.getInsetsController(window,window.decorView)
+  fun assertActionsClear() {
+   navigation.assertDoesNotExist()
+   val bottomInset=ui.runOnIdle {ViewCompat.getRootWindowInsets(window.decorView)?.getInsets(type)?.bottom ?: 0}
+   val navigationTop=ui.onRoot().getUnclippedBoundsInRoot().bottom-(bottomInset/density).dp
+   for(action in listOf(watch,download)) {
+    Assert.assertTrue("Release action must be above system navigation",
+     action.assertIsDisplayed().getUnclippedBoundsInRoot().bottom<=navigationTop)
+   }
+  }
   assertActionsClear()
   try {
    ui.runOnIdle {controller.hide(type)}
