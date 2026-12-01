@@ -145,6 +145,8 @@ class PlaybackActivity : ComponentActivity() {
     var firstFrameSeen=false; private set
     private var terminalError=false
     private var firstFrame=false
+    private var startupRestarted=false
+    private var startupPosition=0L
     private var recoveryJob:Job?=null
     private var stablePlayback:Job?=null
     private var retries=0
@@ -326,6 +328,15 @@ class PlaybackActivity : ComponentActivity() {
                 }
             }).build()
             player.addListener(object: Player.Listener {
+                override fun onTimelineChanged(timeline:Timeline,reason:Int) {
+                    if (firstFrame || player.duration <= 0 || startupPosition < player.duration) return
+                    val item=player.currentMediaItem
+                    handler.post {
+                        if (!released && player.currentMediaItem === item && player.duration > 0 &&
+                            startupPosition >= player.duration) restartStartup()
+                    }
+                }
+
                 override fun onTracksChanged(tracks:Tracks) {
                     if (!tracks.isEmpty) lastKnownTracks = tracks
                     restoreAudio(tracks)
@@ -352,8 +363,16 @@ class PlaybackActivity : ComponentActivity() {
                         status=null
                     }
                     if(state==Player.STATE_ENDED) {
+                        if (!firstFrame) {
+                            val sessionId=playbackSession
+                            handler.post {
+                                if(!released&&sessionId==playbackSession&&!firstFrame&&!terminalError&&
+                                    player.playbackState==Player.STATE_ENDED) recoverStartupEnd()
+                            }
+                            return
+                        }
                         save(true)
-                        if (firstFrame && player.playWhenReady && !seekToEnd) offerMovieRating(config)
+                        if (player.playWhenReady && !seekToEnd) offerMovieRating(config)
                         val hasMarkedTail=skipSegments.any {it.kind==SegmentKind.OUTRO||it.kind==SegmentKind.PREVIEW}
                         if(!intent.getBooleanExtra("mobile",true)&&hasMarkedTail&&player.playWhenReady&&episodeIndex>=0&&episodeIndex<episodes.lastIndex&&
                             preferences.getBoolean("auto-next",true)) {
@@ -412,7 +431,7 @@ class PlaybackActivity : ComponentActivity() {
                 progress?.durationMs ?: intent.getLongExtra(EXTRA_RUNTIME_MS, 0),
                 INITIAL_BUFFER_MS,
             )
-            player.setMediaItem(mediaItem(uri),savedInstanceState?.getLong("position") ?: if(intent.hasExtra("remotePosition"))intent.getLongExtra("remotePosition",0).coerceAtLeast(0) else progress?.takeUnless { it.completed }?.positionMs ?: 0)
+            setMedia(uri,savedInstanceState?.getLong("position") ?: if(intent.hasExtra("remotePosition"))intent.getLongExtra("remotePosition",0) else progress?.takeUnless { it.completed }?.positionMs ?: 0)
             startedAt=System.currentTimeMillis(); player.prepare(); player.playWhenReady=savedInstanceState?.getBoolean("playing",true) ?: true
             view.requestFocus()
             fetchSkipSegments(config)
@@ -601,7 +620,7 @@ class PlaybackActivity : ComponentActivity() {
         val previousWrite=lastProgressWrite
         episodeLoad?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();handler.removeCallbacksAndMessages(null)
         segmentLookup?.cancel();skipSegments=emptyList()
-        firstFrame=false;firstFrameSeen=false;episodeCompleted=false;terminalError=false;retries=0
+        firstFrame=false;firstFrameSeen=false;startupRestarted=false;episodeCompleted=false;terminalError=false;retries=0
         decoderRecoveryPending=null
         resetLoadingProgress()
         startupExpectedBytes = startupByteTarget(0, 0, INITIAL_BUFFER_MS)
@@ -624,7 +643,7 @@ class PlaybackActivity : ComponentActivity() {
         episodeLoad=scope.launch {
             previousWrite?.join()
             val progress=if(config.historyEnabled)withContext(Dispatchers.IO) {db.syncDao().resumeProgress(config.scope,releaseId,contentIdentity.ifBlank {"$releaseId|$path"})} else null
-            player.setMediaItem(mediaItem(episode.uri),progress?.takeUnless {it.completed}?.positionMs ?: 0)
+            setMedia(episode.uri,progress?.takeUnless {it.completed}?.positionMs ?: 0)
             startedAt=System.currentTimeMillis();player.prepare();player.play()
             fetchSkipSegments(config)
         }
@@ -670,10 +689,42 @@ class PlaybackActivity : ComponentActivity() {
         }
     }
 
+    private fun setMedia(uri:String,position:Long) {
+        startupPosition=position.coerceAtLeast(0)
+        player.setMediaItem(mediaItem(uri),startupPosition)
+    }
+
+    private fun restartStartup() {
+        startupRestarted=true
+        startedAt=System.currentTimeMillis()
+        status=bufferingStatus(false)
+        setMedia(intent.getStringExtra("uri")!!,0)
+        player.prepare()
+    }
+
+    private fun recoverStartupEnd() {
+        diagnostics.record(Diagnostics.Event.PLAYBACK_PREPARATION) {
+            "ended_before_first_frame=true offline=$offline posMs=${player.currentPosition} retry=$retries"
+        }
+        if (!startupRestarted && startupPosition > 0) {
+            restartStartup()
+        } else if (!offline && retries < 3) {
+            recoverPlayback(automatic=true, restartFromBeginning=true)
+        } else {
+            terminalError=true
+            status=if(offline) localFailureStatus() else PlaybackStatus(
+                "Не удалось запустить видео",
+                "Поток закончился до первого кадра. Повторите попытку или выберите другую раздачу.",
+                retry=true,
+            )
+        }
+    }
+
     private fun retryPlayback() {
+        if(!::player.isInitialized||released)return
         if(!offline) {
-            recoverPlayback(automatic=false)
-        } else if(::player.isInitialized&&!released) {
+            recoverPlayback(automatic=false, restartFromBeginning=!firstFrame&&player.playbackState==Player.STATE_ENDED)
+        } else {
             terminalError=false
             startedAt=System.currentTimeMillis()
             player.prepare()
@@ -700,14 +751,14 @@ class PlaybackActivity : ComponentActivity() {
         val details=format?.let {f->listOfNotNull(f.codecs,if(f.width>0&&f.height>0) "${f.width}×${f.height}" else null,if(f.channelCount>0) "Каналов: ${f.channelCount}" else null,error?.failedMediaCodec()?.name?.let {"Декодер: $it"}).joinToString(" · ")}.orEmpty()
         status=playbackFailureStatus(error?.errorCode,format?.sampleMimeType,details,offline)
     }
-    private fun recoverPlayback(automatic:Boolean) {
+    private fun recoverPlayback(automatic:Boolean,restartFromBeginning:Boolean=false) {
         if(!::player.isInitialized||released||recoveryJob?.isActive==true)return
         val config=playbackConfig ?: return
         if(!automatic) {
             retries=0
             streamView=java.util.UUID.randomUUID().toString()
         }
-        val position=player.currentPosition.coerceAtLeast(0)
+        val position=if(restartFromBeginning) 0L else player.currentPosition.coerceAtLeast(0)
         val playing=player.playWhenReady
         terminalError=false;startedAt=System.currentTimeMillis()
         resetLoadingProgress()
@@ -756,7 +807,7 @@ class PlaybackActivity : ComponentActivity() {
                         source.legacyQueue?.let {intent.putExtra("episodes",it)}
                     }
                     startedAt=System.currentTimeMillis()
-                    player.setMediaItem(mediaItem(intent.getStringExtra("uri")!!),position)
+                    setMedia(intent.getStringExtra("uri")!!,position)
                     player.prepare();player.playWhenReady=playing
                     return@launch
                 } catch(e:TimeoutCancellationException) {

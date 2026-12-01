@@ -339,10 +339,9 @@ private fun Modifier.swipeBetweenDestinations(
                     }
                 }
             }
-            val detailNav=page=="detail" && width<600 && LocalConfiguration.current.screenHeightDp>=480
-            val showBottomBar=!rail&&(top||detailNav)&&state.configured
+            val showBottomBar=!rail&&top&&state.configured
             val floatingNavigation=showBottomBar&&!imeVisible
-            val activeDestination=(if(detailNav) state.originPage else page).let {
+            val activeDestination=page.let {
                 if(it=="history"||LibrarySection.fromRoute(it)!=null) "library" else it
             }
             val swipeEnabled = !tv && width < 600 && top && state.configured && !imeVisible

@@ -88,7 +88,7 @@ class MetadataFlowTest {
     Assert.assertEquals(2f/3f,(artwork.right-artwork.left).value/height.value,0.02f)
     Assert.assertTrue("Title should sit over the lower part of the poster",title.top>artwork.top+height/2&&title.bottom<artwork.bottom)
     val configuration=compose.activity.resources.configuration
-    val hasBottomNavigation=configuration.screenWidthDp<600 && configuration.screenHeightDp>=480
+    val hasBottomNavigation=configuration.screenWidthDp<600
     val navigation=compose.onNodeWithTag("bottom-navigation")
     val withinNavigation=hasAnyAncestor(hasTestTag("bottom-navigation"))
     val before=if(hasBottomNavigation) {
@@ -97,6 +97,9 @@ class MetadataFlowTest {
     } else null
     compose.onNode(resultTitle and hasClickAction()).performClick()
     compose.waitUntil(5000) {model.state.value.page=="detail"&&model.state.value.selectedMetadata?.id==item.id}
+    navigation.assertDoesNotExist()
+    compose.onNode(hasContentDescription("Назад") and hasAnyAncestor(hasTestTag("detail-toolbar"))).performClick()
+    compose.waitUntil(5000) {model.state.value.page=="search"}
     if(before!=null) {
         Assert.assertEquals(before,navigation.getUnclippedBoundsInRoot())
         compose.onNode(withinNavigation and hasContentDescription("Поиск") and hasClickAction()).assertIsSelected()

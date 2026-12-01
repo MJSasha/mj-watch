@@ -114,6 +114,35 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_CENTER)
     }
     @After fun cleanup() {instrumentation.runOnMainSync {activity()?.finish()}}
+    @Test fun episodeStartsFromBeginningWhenInitialPositionIsPastTheEnd() {
+        val context=instrumentation.targetContext
+        context.startActivity(Intent(context,PlaybackActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra("uri","asset:///demo.mp4")
+            .putExtra("path","Show.S03E08.mp4")
+            .putExtra("fileId",8)
+            .putExtra("mobile",false)
+            .putExtra("remotePosition",120_000L))
+        var snapshot="Player activity did not start"
+        try {
+            compose.waitUntil(15000) {
+                var playingFromStart=false
+                instrumentation.runOnMainSync {
+                    activity()?.let { current ->
+                        val player=field(current,"player") as? Player ?: return@let
+                        snapshot="frame=${current.firstFrameSeen}, state=${player.playbackState}, position=${player.currentPosition}, duration=${player.duration}, error=${player.playerError}"
+                        playingFromStart=current.firstFrameSeen && player.playbackState==Player.STATE_READY &&
+                            player.currentPosition in 0L..5_000L
+                    }
+                }
+                playingFromStart
+            }
+        } catch(e:ComposeTimeoutException) {
+            throw AssertionError(snapshot,e)
+        }
+        compose.onNodeWithText("Просмотр завершён").assertDoesNotExist()
+    }
+
     @Test fun remoteOnlyWalkthroughKeepsFocusAcrossTracksAndNestedVideoPanels() {
         launch(series=true,title="Тихая орбита",label="Сезон 1 · Серия 4")
         compose.waitUntil(5000) {compose.onAllNodesWithTag("player-prompt").fetchSemanticsNodes().isNotEmpty()}
