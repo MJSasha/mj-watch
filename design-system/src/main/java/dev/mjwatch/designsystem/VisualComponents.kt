@@ -5,6 +5,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -35,6 +39,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
@@ -96,7 +101,7 @@ import kotlinx.coroutines.launch
 }
 @Composable internal fun Pill(text:String,selected:Boolean,tv:Boolean=false,modifier:Modifier=Modifier,onClick:()->Unit) {
     val colors=MaterialTheme.colorScheme
-    if(tv) androidx.tv.material3.Button(onClick=onClick,shape=androidx.tv.material3.ButtonDefaults.shape(shape=RoundedCornerShape(12.dp)),scale=androidx.tv.material3.ButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.ButtonDefaults.colors(containerColor=if(selected) colors.primaryContainer else colors.surface,contentColor=if(selected) colors.onPrimaryContainer else colors.onSurfaceVariant,focusedContainerColor=if(selected) colors.primaryContainer else colors.surface,focusedContentColor=if(selected) colors.onPrimaryContainer else colors.onSurface),border=androidx.tv.material3.ButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp)),modifier=modifier.heightIn(min=48.dp).semantics {this.selected=selected}) {Text(text,fontSize=18.sp,lineHeight=24.sp,color=androidx.tv.material3.LocalContentColor.current)}
+    if(tv) TvSelection(text, selected, modifier, role = Role.Button, onClick = onClick)
     else {
         val shape = RoundedCornerShape(12.dp)
         FilterChip(
@@ -109,8 +114,8 @@ import kotlinx.coroutines.launch
         )
     }
 }
-@Composable internal fun SettingsToggle(label:String,checked:Boolean,onCheckedChange:(Boolean)->Unit,modifier:Modifier=Modifier,description:String?=null,icon:ImageVector?=null) {
-    Row(modifier.fillMaxWidth().heightIn(min=48.dp).tvFocusRing(true,MaterialTheme.shapes.small).toggleable(value=checked,role=Role.Switch,onValueChange=onCheckedChange).padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+@Composable internal fun SettingsToggle(label:String,checked:Boolean,onCheckedChange:(Boolean)->Unit,modifier:Modifier=Modifier,description:String?=null,icon:ImageVector?=null,contentPadding:PaddingValues=PaddingValues(16.dp)) {
+    Row(modifier.fillMaxWidth().heightIn(min=48.dp).tvFocusRing(true,MaterialTheme.shapes.small).toggleable(value=checked,role=Role.Switch,onValueChange=onCheckedChange).padding(contentPadding),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
         if(icon!=null) Icon(icon,null,Modifier.size(24.dp))
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             Text(label,style=MaterialTheme.typography.bodyLarge)
@@ -202,17 +207,54 @@ internal fun titleKind(m:Metadata) = if(m.kind=="tv") "Сериал" else "Фи�
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(if(tv) 16.dp else 20.dp)) {
         labels.forEach {label->
             val active=selected==label
-            val indicator by animateColorAsState(if(active) MaterialTheme.colorScheme.primary else Color.Transparent,tween(160),label="Tab indicator")
-            Column(Modifier.width(IntrinsicSize.Max).heightIn(min=48.dp).then(if(active&&selectedFocus!=null)Modifier.focusRequester(selectedFocus) else Modifier).selectableTab(active,tv) {onSelect(label)},horizontalAlignment=Alignment.CenterHorizontally) {
-                Text(label,color=if(active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,fontSize=if(tv) 18.sp else 14.sp,lineHeight=if(tv) 24.sp else 20.sp,fontWeight=FontWeight.Medium,modifier=Modifier.padding(vertical=12.dp))
-                Box(Modifier.height(3.dp).widthIn(min=32.dp).fillMaxWidth().background(indicator))
+            val modifier = if(active && selectedFocus != null) Modifier.focusRequester(selectedFocus) else Modifier
+            if (tv) TvSelection(label, active, modifier) { onSelect(label) }
+            else {
+                val indicator by animateColorAsState(if(active) MaterialTheme.colorScheme.primary else Color.Transparent,tween(160),label="Tab indicator")
+                Column(modifier.width(IntrinsicSize.Max).heightIn(min=48.dp).selectableTab(active) {onSelect(label)},horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(label,color=if(active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium,modifier=Modifier.padding(vertical=12.dp))
+                    Box(Modifier.height(3.dp).widthIn(min=32.dp).fillMaxWidth().background(indicator))
+                }
             }
         }
     }
 }
-@Composable private fun Modifier.selectableTab(selected:Boolean,tv:Boolean,onClick:()->Unit):Modifier {
+
+@Composable private fun Modifier.selectableTab(selected:Boolean,onClick:()->Unit):Modifier {
     var focused by remember {mutableStateOf(false)}
     return this.onFocusChanged {focused=it.isFocused}.border(if(focused) 2.dp else 0.dp,if(focused) MaterialTheme.colorScheme.primary else Color.Transparent,RoundedCornerShape(8.dp)).background(if(focused) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,RoundedCornerShape(8.dp)).selectable(selected=selected,role=Role.Tab,onClick=onClick).padding(horizontal=4.dp)
+}
+
+@Composable internal fun TvSelection(
+    label: String, selected: Boolean, modifier: Modifier = Modifier, role: Role = Role.Tab,
+    shape: Shape = RoundedCornerShape(12.dp), icon: ImageVector? = null, onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val hovered by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
+    val base = if (selected) colors.primaryContainer else colors.surface
+    val foreground = when {
+        selected -> colors.onPrimaryContainer
+        focused || hovered -> colors.onSurface
+        else -> colors.onSurfaceVariant
+    }
+    val container = when {
+        pressed -> foreground.copy(alpha = .12f).compositeOver(base)
+        selected || focused -> base
+        hovered -> colors.surfaceContainerHigh
+        else -> base
+    }
+    Box(modifier.heightIn(min = 48.dp).tvFocusRing(true, shape).clip(shape).background(container)
+        .selectable(selected = selected, interactionSource = interactions, indication = null, role = role, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = foreground)
+            Text(label, color = foreground, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center)
+        }
+    }
 }
 
 /** A dialog gets its own window. Place focus after that window becomes active. */

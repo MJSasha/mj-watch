@@ -11,6 +11,7 @@ import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.runner.RunWith
@@ -89,6 +90,17 @@ class SettingsUiTest {
     compose.onNode(hasText("Выключены") and isSelectable()).performClick()
     val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("playback-preferences",0)
     Assert.assertTrue(prefs.getBoolean("subtitles-off",false))
+    val ratings=TitleRatings(InstrumentationRegistry.getInstrumentation().targetContext)
+    val promptEnabled=runBlocking {ratings.promptEnabled.first()}
+    try {
+        openSettingsRow("Оценка фильма")
+        val ratingPrompt=compose.onNode(hasText("Оценка фильма") and isToggleable()).assertIsDisplayed()
+        compose.waitUntil(5000) {
+            runCatching {if(promptEnabled) ratingPrompt.assertIsOff() else ratingPrompt.assertIsOn()}.isSuccess
+        }
+        compose.onNodeWithText("Общие").assertDoesNotExist()
+        screenshot("playback-settings")
+    } finally {runBlocking {ratings.setPromptEnabled(promptEnabled)}}
     openSettingsRow("Обновления")
     compose.onNodeWithText("Обновление MJWatch").assertExists()
     compose.onNodeWithText("Проверить сейчас").assertExists()

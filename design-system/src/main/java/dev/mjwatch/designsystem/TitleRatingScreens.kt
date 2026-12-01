@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -116,16 +115,16 @@ internal fun RatedTitleCard(
 }
 
 @Composable
-internal fun MovieRatingSettings(tv: Boolean) {
-    val context = LocalContext.current
-    val ratings = remember(context) { TitleRatings(context) }
+internal fun MovieRatingToggle(tv: Boolean, ratings: TitleRatings) {
     val scope = rememberCoroutineScope()
     val enabled by remember(ratings) {
         ratings.promptEnabled.catch { if (it is IOException) emit(true) else throw it }
     }.collectAsState(initial = true)
     var error by remember { mutableStateOf(false) }
-    SettingsCard("Общие", Icons.Outlined.StarBorder, tv) {
-        SettingsToggle("Предлагать оценить фильм после просмотра", enabled, { value ->
+    SettingsToggle(
+        label = "Оценка фильма",
+        checked = enabled,
+        onCheckedChange = { value ->
             scope.launch {
                 try {
                     ratings.setPromptEnabled(value)
@@ -134,7 +133,10 @@ internal fun MovieRatingSettings(tv: Boolean) {
                     error = true
                 }
             }
-        })
-        if (error) OperationMessage("Не удалось сохранить настройку", error = true)
-    }
+        },
+        description = "Предлагать после просмотра",
+        icon = Icons.Outlined.StarBorder,
+        contentPadding = if (tv) PaddingValues(16.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+    )
+    if (error) OperationMessage("Не удалось сохранить настройку", error = true)
 }

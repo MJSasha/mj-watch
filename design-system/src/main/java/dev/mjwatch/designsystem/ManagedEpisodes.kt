@@ -199,11 +199,13 @@ private fun episodeStill(path: String, config: Config): String? {
                                     true
                                 }
                             } else Modifier
-                        Box(navigation.heightIn(min=48.dp).tvFocusRing(true,shape).clip(shape)
+                        val label = if (number == 0) "Спецвыпуски" else "Сезон $number"
+                        if (tv) TvSelection(label, selected, navigation, role = Role.RadioButton, shape = shape) { season = number }
+                        else Box(navigation.heightIn(min=48.dp).clip(shape)
                             .background(if (selected) colors.primaryContainer else colors.surface)
                             .selectable(selected=selected, role=Role.RadioButton, onClick={ season = number })
                             .padding(horizontal=13.dp,vertical=6.dp), contentAlignment=Alignment.Center) {
-                            Text(if (number == 0) "Спецвыпуски" else "Сезон $number",
+                            Text(label,
                                 color=if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant, style=MaterialTheme.typography.bodyMedium)
                         }
                     }

@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 package dev.mjwatch.tv
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -40,6 +41,28 @@ class UiAuditRegressionTest {
         compose.waitUntil(5000) {model.state.value.config.demo&&model.state.value.configured}
         return model
     }
+    @Test fun televisionTabHoverDoesNotChangeTheFocusedAppearance() {
+        val model = model()
+        val categories = hasAnyAncestor(hasTestTag("home-categories"))
+        val inactive = compose.onNode(categories and hasText(CatalogSection.MOVIES.label)).assertIsNotSelected()
+        val resting = inactive.captureToImage().asAndroidBitmap()
+        inactive.performMouseInput { enter(center) }
+        Assert.assertFalse("An unfocused tab should respond to hover", resting.sameAs(inactive.captureToImage().asAndroidBitmap()))
+        inactive.performMouseInput { exit(center) }
+
+        fun assertFocusWins(node: SemanticsNodeInteraction) {
+            node.assertIsSelected().performSemanticsAction(SemanticsActions.RequestFocus)
+            val focused = node.assertIsFocused().captureToImage().asAndroidBitmap()
+            node.performMouseInput { enter(center) }
+            node.assertIsFocused().assertIsSelected()
+            Assert.assertTrue("Hover should not add a layer over focus", focused.sameAs(node.captureToImage().asAndroidBitmap()))
+            node.performMouseInput { exit(center) }
+        }
+        assertFocusWins(compose.onNode(categories and hasText(CatalogSection.FOR_YOU.label)))
+        compose.runOnIdle { model.open(DemoReleases.items.last()) }
+        assertFocusWins(compose.onNodeWithTag("detail-tab-episodes"))
+    }
+
     @Test fun russianReleaseCountsIgnoreSystemLanguage() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val expected=mapOf(0 to "0 раздач",1 to "1 раздача",2 to "2 раздачи",5 to "5 раздач",11 to "11 раздач",21 to "21 раздача",22 to "22 раздачи",25 to "25 раздач")

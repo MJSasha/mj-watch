@@ -148,7 +148,7 @@ private fun DetailContent(
                 if (!tv) {
                     RemoteStatus(model,release?.id.orEmpty(),metadata?.id,onStart=saved?.let { { model.resume(it,onTv=true) } })
                 }
-                DetailTabs(tabs,tab,tabFocus,tag={ label ->
+                DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
                     when (label) {
                         "Раздачи" -> if (saved == null) "detail-tab-releases" else "detail-sources"
                         "Серии" -> "detail-tab-episodes"
@@ -405,14 +405,14 @@ private fun HeroAction(
 }
 
 @Composable
-private fun DetailTabs(labels:List<String>,current:String,focus:FocusRequester,tag:(String)->String,onSelect:(String)->Unit) {
+private fun DetailTabs(labels:List<String>,current:String,focus:FocusRequester,tv:Boolean,tag:(String)->String,onSelect:(String)->Unit) {
     val colors=MaterialTheme.colorScheme
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
         labels.forEach {label ->
             val active=label==current
-            Box(Modifier.heightIn(min=48.dp).testTag(tag(label))
-                .then(if(active)Modifier.focusRequester(focus) else Modifier)
-                .tvFocusRing(true,RoundedCornerShape(6.dp)).selectable(active,role=Role.Tab,onClick={onSelect(label)})) {
+            val modifier = Modifier.testTag(tag(label)).then(if(active)Modifier.focusRequester(focus) else Modifier)
+            if (tv) TvSelection(label, active, modifier) { onSelect(label) }
+            else Box(modifier.heightIn(min=48.dp).selectable(active,role=Role.Tab,onClick={onSelect(label)})) {
                 Text(label,Modifier.align(Alignment.Center).padding(horizontal=4.dp,vertical=10.dp),
                     color=if(active) colors.onSurface else colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium)
                 if(active) Box(Modifier.matchParentSize(),contentAlignment=Alignment.BottomCenter) {

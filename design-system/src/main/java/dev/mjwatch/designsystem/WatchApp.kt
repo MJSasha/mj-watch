@@ -2136,7 +2136,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
 
 @Composable private fun SettingsOverview(s:WatchState,model:WatchModel,tv:Boolean,sectionFocus:FocusRequester,onExit:()->Unit) {
-    var section by rememberSaveable {mutableStateOf("Подключения")}
+    var selectedSection by rememberSaveable {mutableStateOf("Подключения")}
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     var themes by remember {mutableStateOf(false)}
     if(themes) AlertDialog(onDismissRequest={themes=false},title={Text("Тема")},text={Column {listOf("system" to "Как в системе","dark" to "Тёмная","light" to "Светлая").forEach {(id,label)->PreferenceChoice(label,s.config.theme==id) {scope.launch {Settings(context).save(s.config.copy(theme=id))};themes=false}}}},confirmButton={TextButton(onClick={themes=false}) {Text("Закрыть")}})
@@ -2145,17 +2145,20 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         listOf("system" to "Как в системе","dark" to "Тёмная","light" to "Светлая").forEach {(id,label)->PreferenceChoice(label,s.config.theme==id,tv) {scope.launch {Settings(context).save(s.config.copy(theme=id))}}}
     }}
     if(tv) {
+        val sections = listOfNotNull("Подключения", "Аккаунт".takeIf { s.config.managed },
+            "Воспроизведение", "Оформление", "О приложении")
+        val section = selectedSection.takeIf { it in sections } ?: sections.first()
         val panelFocus=remember {FocusRequester()}
         Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
             Column(Modifier.width(tvUnit(320f)).verticalScroll(rememberScrollState()).focusProperties {
                 onEnter={if(requestedFocusDirection==FocusDirection.Left) sectionFocus.requestFocus()}
             }.focusGroup(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                ((listOf("Подключения")+if(s.config.managed)listOf("Аккаунт") else emptyList())+listOf("Общие","Воспроизведение","Оформление","О приложении")).forEach {label->
+                sections.forEach {label->
                     val active=section==label
                     Action(label,true,Modifier.fillMaxWidth().then(if(active) Modifier.focusRequester(sectionFocus) else Modifier)
                         .focusProperties {right=panelFocus}
-                        .onFocusChanged {if(it.isFocused) section=label}
-                        .semantics {selected=active;role=Role.Tab},secondary=!active) {section=label}
+                        .onFocusChanged {if(it.isFocused) selectedSection=label}
+                        .semantics {selected=active;role=Role.Tab},secondary=!active) {selectedSection=label}
                 }
                 Action("Выйти из приложения",true,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)
             }
@@ -2164,7 +2167,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
                 "Подключения"->SettingsCard("Источники и сервер",Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
                 "Аккаунт"->AccountLinks(s,model,true)
-                "Общие"->MovieRatingSettings(true)
                 "Воспроизведение"->PlaybackPreferences(true,model)
                 "Оформление"->appearance()
                 else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text("TMDB: необязательный каталог. This product uses the TMDB API but is not endorsed or certified by TMDB.")}
@@ -2175,7 +2177,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         item {SettingsCard("Источники и сервер",Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.managed)item {SettingsCard("Аккаунт",Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
-        item {MovieRatingSettings(false)}
         item {PlaybackPreferences(false,model)}
         item {SettingsCard("Оформление",Icons.Outlined.Contrast,false) {
             SettingsActionRow(Icons.Outlined.Palette,"Тема",when(s.config.theme) {"dark"->"Тёмная";"light"->"Светлая";else->"Как в системе"},false) {themes=true}
@@ -2215,6 +2216,8 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         SettingsActionRow(Icons.Outlined.Translate,"Язык аудио",when(audio) {"ru"->"Русский";"en"->"Английский";"ja"->"Японский";else->"Авто"},tv) {dialog=true}
         SettingsDivider()
         SettingsActionRow(Icons.Outlined.Subtitles,"Субтитры",subtitleLabel,tv) {subtitleDialog=true}
+        SettingsDivider()
+        MovieRatingToggle(tv, model.titleRatings)
         }
     }
 }

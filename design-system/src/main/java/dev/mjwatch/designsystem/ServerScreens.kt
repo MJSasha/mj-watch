@@ -413,9 +413,11 @@ private enum class JacredSection(val title: String) {
  Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
   JacredSection.entries.forEach {destination->
    val current=destination==section
-   OutlinedButton(
+   val modifier=Modifier.weight(1f).fillMaxHeight()
+   if(tv) TvSelection(destination.title,current,modifier){onSelect(destination)}
+   else OutlinedButton(
     onClick={onSelect(destination)},
-    modifier=Modifier.weight(1f).fillMaxHeight().tvFocusRing(tv).semantics{selected=current;role=Role.Tab},
+    modifier=modifier.semantics{selected=current;role=Role.Tab},
     colors=ButtonDefaults.outlinedButtonColors(
      containerColor=if(current)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
      contentColor=if(current)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,

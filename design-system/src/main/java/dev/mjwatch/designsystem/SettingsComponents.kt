@@ -51,15 +51,19 @@ import androidx.compose.ui.unit.dp
  Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
   for(second in listOf(false,true)){
    val isSelected=selectedSecond==second
-   OutlinedButton(
+   val label=if(second)secondLabel else firstLabel
+   val icon=if(second)secondIcon else firstIcon
+   val modifier=Modifier.weight(1f).fillMaxHeight()
+   if(tv) TvSelection(label,isSelected,modifier,icon=icon){onSelect(second)}
+   else OutlinedButton(
     onClick={onSelect(second)},
-    modifier=Modifier.weight(1f).fillMaxHeight().tvFocusRing(tv).semantics{selected=isSelected;role=Role.Tab},
+    modifier=modifier.semantics{selected=isSelected;role=Role.Tab},
     colors=ButtonDefaults.outlinedButtonColors(containerColor=if(isSelected)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
     contentPadding=PaddingValues(horizontal=8.dp,vertical=8.dp),
    ){
-    Icon(if(second)secondIcon else firstIcon,null,Modifier.size(18.dp))
+    Icon(icon,null,Modifier.size(18.dp))
     Spacer(Modifier.width(8.dp))
-    Text(if(second)secondLabel else firstLabel)
+    Text(label)
    }
   }
  }
