@@ -12,15 +12,21 @@ import org.json.JSONObject
 private val Context.movieRatingsStore by preferencesDataStore("movie-ratings")
 private val promptKey = booleanPreferencesKey("prompt-after-playback")
 private val movieId = Regex("tmdb:movie:[0-9]+")
+private val seriesId = Regex("tmdb:tv:[0-9]+")
 
 fun isRateableMovie(id: String) = id == "demo:orbit" || movieId.matches(id)
-val Config.movieRatingScope get() = if (demo) "demo:$profileKey" else profileKey
+val Metadata.canBeRated get() = when (kind) {
+    "movie" -> isRateableMovie(id)
+    "tv" -> id == "demo:series" || seriesId.matches(id)
+    else -> false
+}
+val Config.titleRatingScope get() = if (demo) "demo:$profileKey" else profileKey
 
-data class MovieRating(val movie: Metadata, val score: Int, val ratedAt: Long)
+data class TitleRating(val title: Metadata, val score: Int, val ratedAt: Long)
 
-class MovieRatings(context: Context) {
+class TitleRatings(context: Context) {
     private val store = context.applicationContext.movieRatingsStore
-    private fun prefix(config: Config) = "rating:${config.movieRatingScope}:"
+    private fun prefix(config: Config) = "rating:${config.titleRatingScope}:"
     private fun key(config: Config, id: String) = stringPreferencesKey(prefix(config) + id)
 
     val promptEnabled = store.data.map { it[promptKey] ?: true }.distinctUntilChanged()
@@ -37,24 +43,25 @@ class MovieRatings(context: Context) {
         val prefix = prefix(config)
         preferences.asMap().mapNotNull { (key, value) ->
             (value as? String)?.takeIf { key.name.startsWith(prefix) }?.let(::decode)
-        }.sortedWith(compareByDescending<MovieRating> { it.score }
-            .thenByDescending { it.ratedAt }.thenBy { it.movie.id })
+        }.sortedWith(compareByDescending<TitleRating> { it.score }
+            .thenByDescending { it.ratedAt }.thenBy { it.title.id })
     }.distinctUntilChanged()
 
-    suspend fun setRating(config: Config, movie: Metadata, score: Int?) {
-        require(isRateableMovie(movie.id) && movie.kind == "movie")
+    suspend fun setRating(config: Config, title: Metadata, score: Int?) {
+        require(title.canBeRated)
         require(score == null || score in 1..10)
         store.edit { preferences ->
-            val key = key(config, movie.id)
+            val key = key(config, title.id)
             if (score == null) preferences.remove(key)
-            else preferences[key] = JSONObject().put("movie", JSONObject(movie.json()))
+            // Keep the field name used by existing local ratings.
+            else preferences[key] = JSONObject().put("movie", JSONObject(title.json()))
                 .put("score", score).put("ratedAt", System.currentTimeMillis()).toString()
         }
     }
 
-    private fun decode(raw: String): MovieRating {
+    private fun decode(raw: String): TitleRating {
         val json = JSONObject(raw)
-        return MovieRating(metadataFromJson(json.getJSONObject("movie").toString()),
+        return TitleRating(metadataFromJson(json.getJSONObject("movie").toString()),
             json.getInt("score"), json.getLong("ratedAt"))
     }
 }

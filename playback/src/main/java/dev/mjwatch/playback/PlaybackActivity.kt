@@ -157,7 +157,7 @@ class PlaybackActivity : ComponentActivity() {
     private lateinit var diagnostics: Diagnostics
     private var decoderRecoveryPending: DecoderFallback.Recovery? = null
     private var playbackConfig:Config?=null
-    private val ratings by lazy { MovieRatings(applicationContext) }
+    private val ratings by lazy { TitleRatings(applicationContext) }
     private var ratingOffered = false
     private var seekToEnd = false
     private var ratingPrompt by androidx.compose.runtime.mutableStateOf<MovieMetadata?>(null)
@@ -224,7 +224,7 @@ class PlaybackActivity : ComponentActivity() {
                     surface = Color(0xFF222232), onSurface = Color(0xFFF4F4FA),
                     surfaceContainerHigh = Color(0xFF222232),
                 )) {
-                    MovieRatingDialog(movie.title, savedScore = null, tv = !intent.getBooleanExtra("mobile",true),
+                    TitleRatingDialog(movie.title, savedScore = null, tv = !intent.getBooleanExtra("mobile",true),
                         afterPlayback = true, onDismiss = { ratingPrompt = null }) { score ->
                         ratings.setRating(requireNotNull(playbackConfig), movie, score)
                     }
@@ -255,7 +255,7 @@ class PlaybackActivity : ComponentActivity() {
             }
             episodeIndex=episodes.indexOfFirst {it.path==path&&it.fileId==fileId}
             val config=Settings(applicationContext).config.first();playbackConfig=config
-            if (savedInstanceState?.getString("rating-profile") == config.movieRatingScope) {
+            if (savedInstanceState?.getString("rating-profile") == config.titleRatingScope) {
                 ratingPrompt = savedInstanceState.getString("rating-prompt")?.let(::metadataFromJson)
             }
             val uri=intent.getStringExtra("uri") ?: return@launch finish()
@@ -1180,7 +1180,7 @@ class PlaybackActivity : ComponentActivity() {
         }
         outState.putBoolean("rating-offered", ratingOffered)
         outState.putString("rating-prompt", ratingPrompt?.json())
-        outState.putString("rating-profile", playbackConfig?.movieRatingScope)
+        outState.putString("rating-profile", playbackConfig?.titleRatingScope)
         super.onSaveInstanceState(outState)
     }
     override fun onStop() { if(::player.isInitialized&&!released&&!isInPictureInPictureMode) { player.pause(); save() }; super.onStop() }

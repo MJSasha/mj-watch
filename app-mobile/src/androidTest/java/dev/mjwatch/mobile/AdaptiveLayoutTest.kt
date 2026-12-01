@@ -1,5 +1,6 @@
 package dev.mjwatch.mobile
 
+import android.animation.ValueAnimator
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -37,7 +38,7 @@ class AdaptiveLayoutTest {
   val model=ui.runOnIdle {ViewModelProvider(ui.activity)[WatchModel::class.java]}
   ui.waitUntil(15000) {model.state.value.configured}
   val config=model.state.value.config
-  val ratings=MovieRatings(InstrumentationRegistry.getInstrumentation().targetContext)
+  val ratings=TitleRatings(InstrumentationRegistry.getInstrumentation().targetContext)
   val movie=Metadata("tmdb:movie:990000001","Фильм для проверки топа",null,null,year=2026)
   runBlocking {ratings.setRating(config,movie,9)}
   try {
@@ -74,6 +75,38 @@ class AdaptiveLayoutTest {
    runBlocking {ratings.setRating(config,movie,null)}
   }
  }
+ @Test fun seriesRatingCanBeEditedInItsCardAndAppearsOnceInTheTop() {
+  val model=ui.runOnIdle {ViewModelProvider(ui.activity)[WatchModel::class.java]}
+  ui.waitUntil(15000) {model.state.value.configured}
+  val config=model.state.value.config
+  val ratings=TitleRatings(InstrumentationRegistry.getInstrumentation().targetContext)
+  val series=Metadata("tmdb:tv:990000002","Сериал для проверки топа",null,null,kind="tv")
+  runBlocking {ratings.setRating(config,series,null)}
+  try {
+   ui.runOnIdle {model.metadata(series)}
+   ui.onNodeWithTag("detail-rate").assertContentDescriptionEquals("Оценить сериал").performClick()
+   ui.onNodeWithText("Оценить сериал").assertIsDisplayed()
+   ui.onNodeWithTag("rating-score-7").performClick()
+   ui.onNodeWithTag("rating-save").performClick()
+   ui.waitUntil(5000) {ui.onAllNodesWithText("Моя оценка · 7/10").fetchSemanticsNodes().isNotEmpty()}
+   ui.onNodeWithTag("detail-rate").performClick()
+   ui.onNodeWithTag("rating-score-9").performClick()
+   ui.onNodeWithTag("rating-save").performClick()
+   ui.waitUntil(5000) {ui.onAllNodesWithText("Моя оценка · 9/10").fetchSemanticsNodes().isNotEmpty()}
+   ui.runOnIdle {model.page("library")}
+   ui.onNodeWithTag("library-overview").performScrollToNode(hasTestTag("open-library-top"))
+   ui.onNodeWithTag("open-library-top").performClick()
+   ui.onAllNodesWithText(series.title).assertCountEquals(1)
+   ui.onNodeWithText("9/10").assertIsDisplayed()
+   ui.onNodeWithText(series.title).performClick()
+   ui.onNodeWithText("Моя оценка · 9/10").assertIsDisplayed()
+   ui.onNodeWithTag("detail-rate").performClick()
+   ui.onNodeWithText("Удалить оценку").performClick()
+   ui.waitUntil(5000) {ui.onAllNodesWithContentDescription("Оценить сериал").fetchSemanticsNodes().isNotEmpty()}
+  } finally {
+   runBlocking {ratings.setRating(config,series,null)}
+  }
+ }
  @Test fun horizontalSwipesFollowThePhoneNavigationOrder() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
   val model=ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
@@ -99,7 +132,30 @@ class AdaptiveLayoutTest {
    swipe(Offset(center.x * 1.5f, 20f * density), Offset(center.x * 0.5f, 20f * density))
   }
   assertDestination("home","Главная")
-  swipeBetweenTabs(left=true)
+  if (ValueAnimator.areAnimatorsEnabled()) {
+   val home=ui.onNodeWithTag("home-list")
+   val search=ui.onNodeWithTag("search-field")
+   val bar=ui.onNodeWithTag("bottom-navigation")
+   val homeStart=home.getUnclippedBoundsInRoot().left
+   val barStart=bar.getUnclippedBoundsInRoot()
+   ui.mainClock.autoAdvance=false
+   try {
+    swipeBetweenTabs(left=true)
+    ui.mainClock.advanceTimeBy(64)
+    Assert.assertEquals("home",model.state.value.page)
+    Assert.assertTrue(home.getUnclippedBoundsInRoot().left<homeStart)
+    ui.mainClock.advanceTimeUntil(1000) { model.state.value.page=="search" }
+    ui.mainClock.advanceTimeByFrame()
+    val searchEntering=search.getUnclippedBoundsInRoot().left
+    Assert.assertEquals(barStart,bar.getUnclippedBoundsInRoot())
+    ui.mainClock.advanceTimeBy(250)
+    Assert.assertTrue(searchEntering>search.getUnclippedBoundsInRoot().left)
+   } finally {
+    ui.mainClock.autoAdvance=true
+   }
+  } else {
+   swipeBetweenTabs(left=true)
+  }
   assertDestination("search","Поиск")
   swipeBetweenTabs(left=true)
   assertDestination("library","Моё")

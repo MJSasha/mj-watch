@@ -20,19 +20,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.DemoReleases
-import dev.mjwatch.core.MovieRating
-import dev.mjwatch.core.MovieRatings
-import dev.mjwatch.core.movieRatingScope
+import dev.mjwatch.core.TitleRating
+import dev.mjwatch.core.TitleRatings
+import dev.mjwatch.core.titleRatingScope
 import java.io.IOException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun rememberMovieRatings(config: Config): State<Result<List<MovieRating>>?> {
+internal fun rememberTitleRatings(config: Config): State<Result<List<TitleRating>>?> {
     val context = LocalContext.current
-    val ratings = remember(context) { MovieRatings(context) }
-    return key(config.movieRatingScope) {
+    val ratings = remember(context) { TitleRatings(context) }
+    return key(config.titleRatingScope) {
         remember(ratings) {
             ratings.observe(config).map { Result.success(it) }
                 .catch { if (it is IOException) emit(Result.failure(it)) else throw it }
@@ -41,14 +41,14 @@ internal fun rememberMovieRatings(config: Config): State<Result<List<MovieRating
 }
 
 @Composable
-internal fun MovieTop(config: Config, model: WatchModel, tv: Boolean, restoreId: String?, onOpen: (String) -> Unit) {
-    val result by rememberMovieRatings(config)
-    val movies = result?.getOrNull().orEmpty()
+internal fun PersonalTop(config: Config, model: WatchModel, tv: Boolean, restoreId: String?, onOpen: (String) -> Unit) {
+    val result by rememberTitleRatings(config)
+    val titles = result?.getOrNull().orEmpty()
     val listState = rememberLazyListState()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(restoreId, movies.isNotEmpty()) {
+    LaunchedEffect(restoreId, titles.isNotEmpty()) {
         if (tv && restoreId != null) {
-            val index = movies.indexOfFirst { it.movie.id == restoreId }
+            val index = titles.indexOfFirst { it.title.id == restoreId }
             if (index >= 0) {
                 listState.scrollToItem(index)
                 withFrameNanos {}
@@ -65,16 +65,16 @@ internal fun MovieTop(config: Config, model: WatchModel, tv: Boolean, restoreId:
         when {
             result == null -> item { LoadingIndicator("Загружаем оценки…") }
             result?.isFailure == true -> item { OperationMessage("Не удалось загрузить оценки", error = true) }
-            movies.isEmpty() -> item {
-                Empty("Мой топ пока пуст", "Оцените фильм, чтобы он появился здесь", tv, "Найти фильм") {
+            titles.isEmpty() -> item {
+                Empty("Мой топ пока пуст", "Здесь появятся фильмы и сериалы, которые вы оценили", tv, "Открыть поиск") {
                     model.page("search")
                 }
             }
         }
-        items(movies, key = { it.movie.id }) { rating ->
-            MovieTopCard(
+        items(titles, key = { it.title.id }) { rating ->
+            RatedTitleCard(
                 rating, config, model, tv,
-                modifier = if (rating.movie.id == restoreId) Modifier.focusRequester(focus) else Modifier,
+                modifier = if (rating.title.id == restoreId) Modifier.focusRequester(focus) else Modifier,
                 onOpen = onOpen,
             )
         }
@@ -82,30 +82,31 @@ internal fun MovieTop(config: Config, model: WatchModel, tv: Boolean, restoreId:
 }
 
 @Composable
-internal fun MovieTopCard(
-    rating: MovieRating, config: Config, model: WatchModel, tv: Boolean,
+internal fun RatedTitleCard(
+    rating: TitleRating, config: Config, model: WatchModel, tv: Boolean,
     modifier: Modifier = Modifier, compact: Boolean = false, onOpen: (String) -> Unit = {},
 ) {
-    val movie = rating.movie
-    val demo = movie.id == "demo:orbit"
+    val title = rating.title
+    val demo = DemoReleases.items.firstOrNull { it.id == title.id }
     NativeCard(tv, modifier.fillMaxWidth(), outlined = true, onClick = {
-        onOpen(movie.id)
-        if (demo) model.open(DemoReleases.items.first { it.id == movie.id }, metadata = null)
-        else model.metadata(movie, cache = false)
+        onOpen(title.id)
+        if (demo != null) model.open(demo, metadata = null)
+        else model.metadata(title, cache = false)
     }) {
         Row(
             Modifier.fillMaxWidth().then(if (compact) Modifier.padding(end = 12.dp) else Modifier.padding(12.dp)),
             horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(movie, config, Modifier.size(width = if (tv) 64.dp else 48.dp,
+            Artwork(title, config, Modifier.size(width = if (tv) 64.dp else 48.dp,
                 height = if (tv) 96.dp else 72.dp)
-                .then(if (compact) Modifier else Modifier.clip(MaterialTheme.shapes.small)), demo = demo)
+                .then(if (compact) Modifier else Modifier.clip(MaterialTheme.shapes.small)), demo = demo != null)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(movie.title,
+                Text(title.title,
                     style = if (compact) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
-                movie.year?.let { Text(it.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                val subtitle = listOfNotNull(title.year?.toString(), "Сериал".takeIf { title.kind == "tv" })
+                if (subtitle.isNotEmpty()) Text(subtitle.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("${rating.score}/10", style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary)
@@ -116,7 +117,7 @@ internal fun MovieTopCard(
 @Composable
 internal fun MovieRatingSettings(tv: Boolean) {
     val context = LocalContext.current
-    val ratings = remember(context) { MovieRatings(context) }
+    val ratings = remember(context) { TitleRatings(context) }
     val scope = rememberCoroutineScope()
     val enabled by remember(ratings) {
         ratings.promptEnabled.catch { if (it is IOException) emit(true) else throw it }

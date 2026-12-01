@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class,androidx.compose.foundation.ExperimentalFoundationApi::class)
 package dev.mjwatch.designsystem
 
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Build
 import android.speech.RecognizerIntent
@@ -15,6 +16,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -52,6 +56,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -89,13 +94,15 @@ internal val LocalImages=staticCompositionLocalOf<ImageLoader> {error("Image loa
 internal val LocalFloatingNavigationClearance = compositionLocalOf { 0.dp }
 private val destinations=listOf(Destination("home","Главная",Icons.Filled.Home),Destination("search","Поиск",Icons.Outlined.Search),Destination("library","Моё",Icons.Filled.Bookmarks),Destination("settings","Настройки",Icons.Filled.Settings))
 
+private data class DestinationSwipe(val destination: String, val direction: Int)
+
 private fun Modifier.swipeBetweenDestinations(
     page: String,
     activeDestination: String,
     direction: LayoutDirection,
     systemGestures: WindowInsets,
-    model: WatchModel,
-): Modifier = pointerInput(page, activeDestination, direction, systemGestures, model) {
+    onSwipe: (DestinationSwipe) -> Unit,
+): Modifier = pointerInput(page, activeDestination, direction, systemGestures) {
     val index = destinations.indexOfFirst { it.id == activeDestination }
     val forward = if (direction == LayoutDirection.Ltr) -1 else 1
     val minDistance = maxOf(56.dp.toPx(), viewConfiguration.touchSlop)
@@ -112,8 +119,8 @@ private fun Modifier.swipeBetweenDestinations(
             if (change.id != down.id || change.isConsumed) break
             val displacement = change.position - down.position
             if (!change.pressed) {
-                if (step != 0 && displacement.x * step * forward >= minDistance && model.state.value.page == page) {
-                    model.page(destinations[index + step].id)
+                if (step != 0 && displacement.x * step * forward >= minDistance) {
+                    onSwipe(DestinationSwipe(destinations[index + step].id, step * forward))
                 }
                 break
             }
@@ -240,7 +247,7 @@ private fun Modifier.swipeBetweenDestinations(
                 "detail"->state.selectedMetadata?.id ?: state.selected?.id.orEmpty()
                 "releases"->releaseSelection
                 "files"->state.selected?.id.orEmpty()+state.config.torrServer+":${state.releaseSeason}:${state.releaseEpisode}"
-                else->if(libraryPage&&!tv) state.config.movieRatingScope else ""
+                else->if(libraryPage&&!tv) state.config.titleRatingScope else ""
             }
             val railFocus=remember(tv) {railItems.associate {it.id to FocusRequester()}}
             val searchFieldFocus=remember {FocusRequester()}
@@ -338,6 +345,24 @@ private fun Modifier.swipeBetweenDestinations(
             val activeDestination=(if(detailNav) state.originPage else page).let {
                 if(it=="history"||LibrarySection.fromRoute(it)!=null) "library" else it
             }
+            val swipeEnabled = !tv && width < 600 && top && state.configured && !imeVisible
+            var swipeRequest by remember(page, swipeEnabled) { mutableStateOf<DestinationSwipe?>(null) }
+            var swipeArrival by remember { mutableStateOf<DestinationSwipe?>(null) }
+            val swipeEntry = remember(page) { swipeArrival?.takeIf { it.destination == page } }
+            val swipeOffset = remember(page) { Animatable(-(swipeEntry?.direction ?: 0) * 0.26f) }
+            LaunchedEffect(swipeOffset, swipeRequest) {
+                swipeArrival = null
+                val swipe = swipeRequest
+                if (swipe == null) {
+                    if (swipeOffset.value != 0f) swipeOffset.animateTo(0f, tween(180, easing = LinearOutSlowInEasing))
+                } else {
+                    swipeOffset.animateTo(swipe.direction * 0.18f, tween(90, easing = FastOutLinearInEasing))
+                    if (model.state.value.page == page) {
+                        swipeArrival = swipe
+                        model.page(swipe.destination)
+                    }
+                }
+            }
             Scaffold(modifier=updateOfferInput,containerColor=colors.background,snackbarHost={SnackbarHost(snackbar)},bottomBar={
                 if(!imeVisible) Box {
                     val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
@@ -386,9 +411,23 @@ private fun Modifier.swipeBetweenDestinations(
             }) {padding->
                 val clearance=if(floatingNavigation) padding.calculateBottomPadding() else 0.dp
                 val direction=LocalLayoutDirection.current
-                val swipeNavigation=if (!tv && width < 600 && top && state.configured && !imeVisible) {
-                    Modifier.swipeBetweenDestinations(page, activeDestination, direction, WindowInsets.systemGestures, model)
+                val swipeNavigation=if (swipeEnabled) {
+                    Modifier.swipeBetweenDestinations(page, activeDestination, direction, WindowInsets.systemGestures) { swipe ->
+                        if (model.state.value.page == page) {
+                            if (ValueAnimator.areAnimatorsEnabled()) swipeRequest = swipe
+                            else model.page(swipe.destination)
+                        }
+                    }
                 } else Modifier
+                val screenMotion = when {
+                    tv -> Modifier
+                    swipeRequest != null || swipeEntry != null -> Modifier.graphicsLayer {
+                        val offset = swipeOffset.value
+                        translationX = offset * size.width
+                        alpha = 1f - abs(offset)
+                    }
+                    else -> Modifier.softEntrance(screenKey)
+                }
                 val screenPadding=if(floatingNavigation) PaddingValues(
                     start=padding.calculateStartPadding(direction), top=padding.calculateTopPadding(),
                     end=padding.calculateEndPadding(direction),
@@ -457,7 +496,7 @@ private fun Modifier.swipeBetweenDestinations(
                                         nestedMenuFocus.requestFocus())
                             }
                             .focusRequester(nestedContentFocus).focusRestorer().focusGroup() else Modifier)
-                        .then(if(tv) Modifier else Modifier.softEntrance(screenKey))) {
+                        .then(screenMotion)) {
                         if(!(tv&&(cinematic||page=="search"))&&page!="detail"&&!(tv&&page=="settings"&&!state.configured)) {
                             Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
@@ -653,7 +692,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
     val restoreCard=remember(s.catalogSection) {lastCard.takeIf {allowAutoFocus}}
     val restoreDemoCard=remember(s.catalogSection) {s.focusKey.takeIf {allowAutoFocus}}
     val hero=s.catalog.firstOrNull {it.id==featured} ?: entries.firstOrNull {it.metadata?.id==featured}?.metadata ?: s.catalog.firstOrNull()
-    val continuing=remember(library) {entries.filter {it.canContinue(library?.unfinishedReleaseIds.orEmpty())}}
+    val continuing=remember(library) {entries.filter {it.canContinue(library?.unfinishedTitleKeys.orEmpty())}}
     val inset=tvUnit(40f)
     val hasCategories=s.config.metadataProvider=="tmdb"||s.config.demo
     val tabsFocus=remember {FocusRequester()}
@@ -742,12 +781,12 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
     }
 }
 
-private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&&releaseIds.any {it in unfinished}
+private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&&key in unfinished
 
 @Composable private fun HomeScreen(s:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,tv:Boolean,allowAutoFocus:Boolean) {
     if(tv) {TvHomeScreen(s,library,model,allowAutoFocus);return}
     val entries=library?.titles.orEmpty()
-    val continuing=remember(library) {entries.filter {it.canContinue(library?.unfinishedReleaseIds.orEmpty())}}
+    val continuing=remember(library) {entries.filter {it.canContinue(library?.unfinishedTitleKeys.orEmpty())}}
     val category=s.catalogSection.label;var featured by rememberSaveable(s.catalogSection) {mutableStateOf<String?>(null)}
     val catalogue=s.catalog
     val hero=catalogue.firstOrNull {it.id==featured} ?: entries.firstOrNull {it.metadata?.id==featured}?.metadata ?: catalogue.firstOrNull()
@@ -1687,7 +1726,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     if(menu) {
         AlertDialog(onDismissRequest={menu=false},title={Text(e.title)},text={Text(if(bookmarkOnly) "Убрать из подборки?" else "Позиция просмотра будет удалена. Фильм останется доступен в каталоге.")},confirmButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),onClick={model.remove(item.records,bookmarkOnly);menu=false}) {Icon(Icons.Outlined.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text("Удалить")}},dismissButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvDialogStartFocus(tv).tvFocusRing(tv),onClick={menu=false}) {Text("Отмена")}})
     }
-    val p=remember(item,progress) {item.releaseIds.mapNotNull(progress::get).maxByOrNull {it.updatedAt}}
+    val p=remember(item,progress) {item.progress(progress)}
     val config=state.config
     val catalogMetadata = remember(state.catalog, e.metadataId) { state.catalog.firstOrNull { it.id == e.metadataId } }
     val metadata = item.metadata ?: catalogMetadata
@@ -1803,10 +1842,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 }
 
 @Composable private fun LibraryOverview(state: WatchState, library: WatchModel.LibrarySnapshot?, model: WatchModel) {
-    val ratings by rememberMovieRatings(state.config)
+    val ratings by rememberTitleRatings(state.config)
     val top = ratings?.getOrNull().orEmpty().take(2)
     val continuing = remember(library) {
-        library?.titles.orEmpty().filter { it.canContinue(library?.unfinishedReleaseIds.orEmpty()) }.take(2)
+        library?.titles.orEmpty().filter { it.canContinue(library?.unfinishedTitleKeys.orEmpty()) }.take(2)
     }
     val watchLater = remember(library) { library?.titles.orEmpty().filter { it.entry.bookmarked }.take(3) }
     LazyColumn(
@@ -1844,10 +1883,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         when {
             ratings == null -> item { LoadingIndicator("Загружаем оценки…") }
             ratings?.isFailure == true -> item { OperationMessage("Не удалось загрузить оценки", error = true) }
-            top.isEmpty() -> item { LibraryOverviewHint("Оцените фильм, чтобы он появился здесь.") }
+            top.isEmpty() -> item { LibraryOverviewHint("Здесь появятся фильмы и сериалы, которые вы оценили.") }
         }
-        items(top, key = { "top:${it.movie.id}" }) { rating ->
-            MovieTopCard(rating, state.config, model, false, compact = true)
+        items(top, key = { "top:${it.title.id}" }) { rating ->
+            RatedTitleCard(rating, state.config, model, false, compact = true)
         }
     }
 }
@@ -1883,7 +1922,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         library?.titles.orEmpty().filter {entry->
             when(tab) {
                 LibrarySection.WatchLater -> entry.entry.bookmarked
-                LibrarySection.Continue -> entry.canContinue(library?.unfinishedReleaseIds.orEmpty())
+                LibrarySection.Continue -> entry.canContinue(library?.unfinishedTitleKeys.orEmpty())
                 else -> entry.entry.openedAt>0
             }
         }
@@ -1897,8 +1936,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         val columns=if(tv) 4 else 2
         val cards=remember(filtered,bookmarkOnly,columns) {filtered.chunked(if(bookmarkOnly) columns else 1)}
         if(tab==LibrarySection.Top) {
-            key(libraryState.config.movieRatingScope) {
-                MovieTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
+            key(libraryState.config.titleRatingScope) {
+                PersonalTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
             }
         } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             if(library==null) item {LoadingIndicator("Загружаем библиотеку…")}

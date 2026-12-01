@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mjwatch.core.*
-import dev.mjwatch.playback.MovieRatingDialog
+import dev.mjwatch.playback.TitleRatingDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -106,7 +106,8 @@ private fun DetailContent(
     val titleProgress = remember(progress,linkedIds,release?.id) {
         progress.filter { it.releaseId == release?.id || it.releaseId in linkedIds }
     }
-    val saved = titleProgress.filter { it.positionMs > 0 && !it.completed }.maxByOrNull { it.updatedAt }
+    val latest = titleProgress.maxByOrNull { it.updatedAt }
+    val saved = latest?.takeIf { it.canResume }
     val offline = if (!tv && series == null) {
         val context = LocalContext.current
         key(s.config) {
@@ -134,7 +135,7 @@ private fun DetailContent(
     var restoreEpisode by remember(id) { mutableStateOf(lastEpisode) }
     var chooseEpisode by remember(id) { mutableStateOf(false) }
     var firstFocus by remember(id) { mutableStateOf(restoreEpisode == null || tab != "Серии") }
-    val openEpisodes: (() -> Unit)? = if (tv && showEpisodes && saved == null) {{
+    val openEpisodes: (() -> Unit)? = if (showEpisodes && saved == null && (tv || latest != null)) {{
         selectedTab = "Серии"
         chooseEpisode = true
     }} else null
@@ -250,16 +251,20 @@ private fun DetailHero(
     var offlineError by remember(state.config, state.selectedMetadata?.id, state.selected?.id) { mutableStateOf("") }
     val m = state.selectedMetadata
     val r = state.selected
-    val movie = m?.takeIf { it.kind == "movie" && isRateableMovie(it.id) }
-        ?: r?.takeIf { m == null && it.id == "demo:orbit" }?.let { Metadata(it.id, title, null, null) }
-    val ratings = remember(context) { MovieRatings(context) }
-    var editRating by rememberSaveable(movie?.id, state.config.movieRatingScope) { mutableStateOf(false) }
-    val score = if (movie != null) {
-        val savedRating by remember(ratings, state.config.movieRatingScope, movie.id) {
-            ratings.observeRating(state.config, movie.id).catch { if (it is java.io.IOException) emit(null) else throw it }
-        }.collectAsState(initial = null)
-        savedRating?.score
-    } else null
+    val ratingTitle = m?.takeIf { it.canBeRated }
+        ?: r?.takeIf { m == null && it.id in setOf("demo:orbit", "demo:series") }
+            ?.let { Metadata(it.id, title, null, null, kind = if (series) "tv" else "movie") }
+    val rateLabel = if (series) "Оценить сериал" else "Оценить фильм"
+    val ratings = remember(context) { TitleRatings(context) }
+    var editRating by rememberSaveable(ratingTitle?.id, state.config.titleRatingScope) { mutableStateOf(false) }
+    val score = ratingTitle?.let { rated ->
+        key(state.config.titleRatingScope, rated.id) {
+            val savedRating by remember(ratings) {
+                ratings.observeRating(state.config, rated.id).catch { if (it is java.io.IOException) emit(null) else throw it }
+            }.collectAsState(initial = null)
+            savedRating?.score
+        }
+    }
     val demoArt = r?.id?.startsWith("demo:") == true
     val art = demoArt || (state.config.metadataProvider == "tmdb" && (m?.backdrop != null || m?.poster != null))
     val configuration = LocalConfiguration.current
@@ -333,7 +338,7 @@ private fun DetailHero(
                                 scope.launch {
                                     try {
                                         val intent = offlinePlaybackIntent(context, state.config, offline, mobile = true)
-                                        movie?.let { intent.putExtra(dev.mjwatch.playback.PlaybackActivity.EXTRA_RATING_MOVIE, it.json()) }
+                                        ratingTitle?.let { intent.putExtra(dev.mjwatch.playback.PlaybackActivity.EXTRA_RATING_MOVIE, it.json()) }
                                         if (model.state.value.config == state.config) player.launch(intent)
                                     } catch (e: CancellationException) {
                                         throw e
@@ -355,9 +360,9 @@ private fun DetailHero(
                         HeroAction(if(wide || compact) { if(bookmarked) "В моём" else "В моё" } else null,bookmarkIcon,
                             Modifier.testTag("detail-bookmark").semantics {contentDescription=bookmarkLabel},
                             primary=false,wide=wide,onClick=model::bookmark)
-                        if (movie != null) {
+                        if (ratingTitle != null) {
                             val ratingAction = Modifier.testTag("detail-rate").then(
-                                if (score == null) Modifier.semantics { contentDescription = "Оценить фильм" }
+                                if (score == null) Modifier.semantics { contentDescription = rateLabel }
                                 else Modifier
                             )
                             HeroAction(score?.let { "Моя оценка · $it/10" },
@@ -370,9 +375,9 @@ private fun DetailHero(
             }
         }
     }
-    if (movie != null && editRating) {
-        MovieRatingDialog(movie.title, score, tv, onDismiss = { editRating = false }) {
-            ratings.setRating(state.config, movie, it)
+    if (ratingTitle != null && editRating) {
+        TitleRatingDialog(ratingTitle.title, score, tv, rateLabel = rateLabel, onDismiss = { editRating = false }) {
+            ratings.setRating(state.config, ratingTitle, it)
         }
     }
 }

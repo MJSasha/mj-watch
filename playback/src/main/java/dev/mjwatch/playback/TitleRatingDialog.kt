@@ -33,11 +33,12 @@ import java.io.IOException
 import kotlinx.coroutines.launch
 
 @Composable
-fun MovieRatingDialog(
+fun TitleRatingDialog(
     title: String,
     savedScore: Int?,
     tv: Boolean,
     afterPlayback: Boolean = false,
+    rateLabel: String = "Оценить фильм",
     onDismiss: () -> Unit,
     onSave: suspend (Int?) -> Unit,
 ) {
@@ -81,7 +82,7 @@ fun MovieRatingDialog(
                 Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(if (savedScore == null) "Оценить фильм" else "Моя оценка",
+                Text(if (savedScore == null) rateLabel else "Моя оценка",
                     style = MaterialTheme.typography.headlineSmall)
                 Text(title, style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)

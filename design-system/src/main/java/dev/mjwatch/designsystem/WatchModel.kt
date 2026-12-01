@@ -56,7 +56,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 if(current==null||position.updatedAt>current.updatedAt) put(position.releaseId,position)
             }
         }
-        val unfinishedReleaseIds=positions.asSequence().filter {!it.completed&&it.positionMs>0}.map {it.releaseId}.toSet()
+        val unfinishedTitleKeys=titles.filter {it.progress(latestProgress)?.canResume==true}.mapTo(HashSet()) {it.key}
     }
     private fun snapshot(c:Config,entries:List<LibraryEntry>,positions:List<Progress>,cache:List<CachedMetadata>):LibrarySnapshot {
         val byId=cache.associateBy {it.id}
@@ -416,15 +416,18 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         update {it.copy(busy=true,remotePlayback=onTv,message="")}
         work=viewModelScope.launch {
             try {
-                val release=withContext(Dispatchers.IO) {
+                val recovered=saved.resumeRelease(context?.title ?: state.value.selected?.title ?: saved.releaseId,"История просмотра")
+                val local=withContext(Dispatchers.IO) {
                     val raw=secrets.get("release:${c.scope}:${saved.releaseId}")
                     raw.takeIf {it.isNotBlank()}?.let {runCatching {releaseFromJson(it)}.getOrNull()}
-                        ?: saved.resumeRelease(context?.title ?: state.value.selected?.title ?: saved.releaseId,"История просмотра")
+                        ?.takeIf {!it.magnet.isNullOrBlank()||!it.download.isNullOrBlank()}
                 }
+                val release=local ?: recovered
                 checkNotNull(release) {"Сохранённая раздача недоступна. Выберите другую."}
                 if(token==generation) {
                     if(canStartPlayback&&(!onTv||isTv||route==remote.value.target?.let {it.id+":"+it.instance})) {
-                        open(release,focusKey=focus,metadata=context);update {it.copy(resumePath=saved.path,remotePlayback=onTv)};prepare()
+                        open(release,focusKey=focus,metadata=context);update {it.copy(resumePath=saved.path,remotePlayback=onTv)}
+                        prepare(recovered?.takeIf {local?.magnet.isNullOrBlank()&&local!=null})
                     } else update {it.copy(busy=false,message="Адресат изменился. Запустите видео на выбранном ТВ.")}
                 }
             } catch(e:CancellationException) {throw e} catch(e:Exception) {if(token==generation) update {it.copy(busy=false,message=safeError(e))}}
@@ -503,7 +506,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         update {it.copy(remotePlayback=onTv,downloadSelection=download,releaseSeason=season,releaseEpisode=episode)}
         prepare()
     }
-    fun prepare() {
+    fun prepare() = prepare(null)
+
+    private fun prepare(fallback:Release?) {
         if(!canStartPlayback)return
         if(state.value.busy) return
         cancel(); val token=generation; val release=state.value.selected ?: return
@@ -513,7 +518,13 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 val gateway=repositories().second
                 val previous=state.value.handle
                 val known=previous?.hash ?: release.hash.takeUnless {state.value.config.managed}
-                var h=if(known==null) gateway.add(release) else try {gateway.status(known)} catch(e:HttpFailure) {if(e.status==404) gateway.add(release) else throw e}
+                var h=try {
+                    if(known==null) gateway.add(release) else try {gateway.status(known)} catch(e:HttpFailure) {if(e.status==404) gateway.add(release) else throw e}
+                } catch(e:HttpFailure) {
+                    if(fallback==null||e.status !in setOf(404,410)) throw e
+                    if(token==generation) update {it.copy(selected=fallback,handle=null)}
+                    gateway.add(fallback)
+                }
                 // Keep the acknowledged handle for safe retries; never add twice after metadata timeout.
                 if(token==generation) {update {it.copy(handle=h,selected=if(it.config.managed) it.selected else it.selected?.copy(hash=h.hash),message="Ожидаем список файлов…")}}
                 var polls=0

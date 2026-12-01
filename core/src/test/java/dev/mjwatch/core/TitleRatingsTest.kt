@@ -13,9 +13,9 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35], manifest = org.robolectric.annotation.Config.NONE)
-class MovieRatingsTest {
+class TitleRatingsTest {
     @Test fun localRatingsSupportEditingRemovalAndProfileIsolation() = runBlocking {
-        val ratings = MovieRatings(RuntimeEnvironment.getApplication())
+        val ratings = TitleRatings(RuntimeEnvironment.getApplication())
         val direct = Config()
         val managed = Config(connectionMode = "managed", serverId = "server", userId = "user")
         val first = Metadata("tmdb:movie:42", "Film", null, null, year = 2026)
@@ -29,7 +29,7 @@ class MovieRatingsTest {
         ratings.setRating(direct, first, 10)
         ratings.setRating(managed, first, 1)
         assertEquals(listOf(10, 7), ratings.observe(direct).first().map { it.score })
-        assertEquals(first, ratings.observe(direct).first().first().movie)
+        assertEquals(first, ratings.observe(direct).first().first().title)
         assertEquals(1, ratings.observeRating(managed, first.id).first()?.score)
         assertTrue(ratings.observe(direct.copy(demo = true)).first().isEmpty())
         ratings.setRating(direct, first, null)
@@ -37,6 +37,26 @@ class MovieRatingsTest {
         assertEquals(listOf(7), ratings.observe(direct).first().map { it.score })
         assertTrue(runCatching { ratings.setRating(direct, second, 11) }.exceptionOrNull() is IllegalArgumentException)
         assertFalse(isRateableMovie("tmdb:tv:42"))
+    }
+
+    @Test fun aSeriesHasOneEditableRatingInTheSameTopAsMovies() = runBlocking {
+        val ratings = TitleRatings(RuntimeEnvironment.getApplication())
+        val config = Config(connectionMode = "managed", serverId = "ratings-test", userId = "viewer")
+        val series = Metadata("tmdb:tv:42", "Series", null, null, kind = "tv")
+        val movie = Metadata("tmdb:movie:42", "Film", null, null)
+        ratings.setRating(config, series, 7)
+        ratings.setRating(config, movie, 8)
+        ratings.setRating(config, series.copy(year = 2020), 9)
+
+        assertEquals(listOf(series.id, movie.id), ratings.observe(config).first().map { it.title.id })
+        assertEquals(9, ratings.observeRating(config, series.id).first()?.score)
+        assertEquals(8, ratings.observeRating(config, movie.id).first()?.score)
+        assertFalse(isRateableMovie(series.id))
+        assertFalse(series.copy(id = movie.id).canBeRated)
+
+        ratings.setRating(config, series, null)
+        assertNull(ratings.observeRating(config, series.id).first())
+        assertEquals(listOf(movie.id), ratings.observe(config).first().map { it.title.id })
     }
 
     @Test fun externalRatingIsOptionalAndSurvivesCacheRoundTrip() {

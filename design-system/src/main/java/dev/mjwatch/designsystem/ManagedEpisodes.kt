@@ -150,12 +150,11 @@ private fun episodeStill(path: String, config: Config): String? {
         val scope = rememberCoroutineScope()
         val returnFocus = remember { FocusRequester() }
         LaunchedEffect(tv, chooseEpisode, restoreEpisode, season, groups) {
-            if (!tv) return@LaunchedEffect
             if (chooseEpisode && season != null) {
                 listState.scrollToItem(1)
-                withFrameNanos {}
-                if (seasonFocus.requestFocus()) onFocusPlaced()
-            } else if (restoreEpisode != null && groups.isNotEmpty()) {
+                if (tv) withFrameNanos {}
+                if (!tv || seasonFocus.requestFocus()) onFocusPlaced()
+            } else if (tv && restoreEpisode != null && groups.isNotEmpty()) {
                 val row = groups.indexOfFirst { episodes -> episodes.any { it.number == restoreEpisode } }
                 if (row < 0) {
                     listState.scrollToItem(1)

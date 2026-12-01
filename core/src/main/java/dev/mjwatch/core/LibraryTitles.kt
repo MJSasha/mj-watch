@@ -3,6 +3,7 @@ package dev.mjwatch.core
 data class LibraryTitle(val entry:LibraryEntry,val metadata:Metadata?,val records:List<LibraryEntry>) {
     val key=entry.metadataId ?: entry.id
     val releaseIds=records.map {it.id}.toSet()
+    fun progress(positions:Map<String,Progress>)=releaseIds.mapNotNull(positions::get).maxByOrNull {it.updatedAt}
     fun progress(positions:List<Progress>)=positions.filter {it.releaseId in releaseIds}.maxByOrNull {it.updatedAt}
 }
 
@@ -22,6 +23,8 @@ fun Config.withSearchSettings(draft:Config): Config {
     return if (managed) preferences else preferences.copy(jackett=draft.jackett.trim().ifBlank {Config().jackett},
         indexers=draft.indexers,releaseApi=draft.releaseApi,torznabPaths=draft.torznabPaths,localHttp=draft.localHttp)
 }
+
+val Progress.canResume get() = positionMs > 0 && !completed
 
 /** Episode identity comes from the saved file, including its season directory. */
 fun Progress.episodeLabel():String? {
