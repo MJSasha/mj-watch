@@ -178,13 +178,20 @@ class WatchModel(app:Application): AndroidViewModel(app) {
 
     suspend fun loadTitleFacts(item: Metadata, config: Config) {
         if (config.demo || config.metadataProvider != "tmdb" || !item.id.matches(Regex("tmdb:(movie|tv):[0-9]+"))) return
-        val detail = withContext(Dispatchers.IO) { metadataRepository(config).titleFacts(item.id,withArtwork=true) } ?: return
+        val detail = try {
+            withContext(Dispatchers.IO) { metadataRepository(config).titleFacts(item.id,withArtwork=true) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return
         update { current ->
             val selected = current.selectedMetadata
             if (current.config != config || selected?.id != item.id || current.page != "detail") current
             else current.copy(selectedMetadata = selected.copy(
                 genre = detail.genre ?: selected.genre, runtimeMinutes = detail.runtimeMinutes ?: selected.runtimeMinutes,
-                logo = detail.logo ?: selected.logo, originalTitle = detail.originalTitle ?: selected.originalTitle
+                logo = detail.logo ?: selected.logo, originalTitle = detail.originalTitle ?: selected.originalTitle,
+                tmdbRating = detail.tmdbRating ?: selected.tmdbRating
             ))
         }
     }

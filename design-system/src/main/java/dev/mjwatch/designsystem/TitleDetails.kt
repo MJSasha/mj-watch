@@ -46,11 +46,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mjwatch.core.*
+import dev.mjwatch.playback.MovieRatingDialog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 internal fun detailContentInset(wide:Boolean,width:Dp):Dp =
     if (wide) (width * .05f).coerceIn(24.dp,72.dp) else 20.dp
+
+internal fun formatTmdbRating(rating: Double): String =
+    String.format(java.util.Locale.forLanguageTag("ru"), "%.1f", rating)
 
 @Composable
 internal fun DetailScreen(
@@ -245,6 +250,16 @@ private fun DetailHero(
     var offlineError by remember(state.config, state.selectedMetadata?.id, state.selected?.id) { mutableStateOf("") }
     val m = state.selectedMetadata
     val r = state.selected
+    val movie = m?.takeIf { it.kind == "movie" && isRateableMovie(it.id) }
+        ?: r?.takeIf { m == null && it.id == "demo:orbit" }?.let { Metadata(it.id, title, null, null) }
+    val ratings = remember(context) { MovieRatings(context) }
+    var editRating by rememberSaveable(movie?.id, state.config.movieRatingScope) { mutableStateOf(false) }
+    val score = if (movie != null) {
+        val savedRating by remember(ratings, state.config.movieRatingScope, movie.id) {
+            ratings.observeRating(state.config, movie.id).catch { if (it is java.io.IOException) emit(null) else throw it }
+        }.collectAsState(initial = null)
+        savedRating?.score
+    } else null
     val demoArt = r?.id?.startsWith("demo:") == true
     val art = demoArt || (state.config.metadataProvider == "tmdb" && (m?.backdrop != null || m?.poster != null))
     val configuration = LocalConfiguration.current
@@ -290,6 +305,10 @@ private fun DetailHero(
                     else listOfNotNull(r?.source?.takeIf { it.isNotBlank() && !it.contains("fixture",ignoreCase=true) },
                         r?.resolution?.takeUnless { it=="Не указано" })
                     if (facts.isNotEmpty()) Text(facts.joinToString(" · "),color=if(art) Color(0xffe4e6e9) else colors.onSurfaceVariant,fontSize=16.sp,lineHeight=23.sp)
+                    if (movie != null) m?.tmdbRating?.let { rating ->
+                        val formatted = formatTmdbRating(rating)
+                        Text("TMDB · $formatted/10", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
                     FlowRow(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(if(wide) 8.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         val episode = saved?.let { episodeNumber(it.path).episode }
                         val label = when {
@@ -314,6 +333,7 @@ private fun DetailHero(
                                 scope.launch {
                                     try {
                                         val intent = offlinePlaybackIntent(context, state.config, offline, mobile = true)
+                                        movie?.let { intent.putExtra(dev.mjwatch.playback.PlaybackActivity.EXTRA_RATING_MOVIE, it.json()) }
                                         if (model.state.value.config == state.config) player.launch(intent)
                                     } catch (e: CancellationException) {
                                         throw e
@@ -335,10 +355,24 @@ private fun DetailHero(
                         HeroAction(if(wide || compact) { if(bookmarked) "В моём" else "В моё" } else null,bookmarkIcon,
                             Modifier.testTag("detail-bookmark").semantics {contentDescription=bookmarkLabel},
                             primary=false,wide=wide,onClick=model::bookmark)
+                        if (movie != null) {
+                            val ratingAction = Modifier.testTag("detail-rate").then(
+                                if (score == null) Modifier.semantics { contentDescription = "Оценить фильм" }
+                                else Modifier
+                            )
+                            HeroAction(score?.let { "Моя оценка · $it/10" },
+                                if (score == null) Icons.Outlined.StarBorder else Icons.Outlined.Star,
+                                ratingAction, primary = false, wide = wide) { editRating = true }
+                        }
                     }
                     if (offlineError.isNotEmpty()) OperationMessage(offlineError, error = true)
                 }
             }
+        }
+    }
+    if (movie != null && editRating) {
+        MovieRatingDialog(movie.title, score, tv, onDismiss = { editRating = false }) {
+            ratings.setRating(state.config, movie, it)
         }
     }
 }

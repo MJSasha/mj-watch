@@ -927,7 +927,21 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         onClick=onClick,outlined=!tv) {
         val frame = if(tv) Modifier.padding(TvPosterClearance).tvPosterFocus(focused) else Modifier
         Box(frame) {
-            CinematicTitleTile(m,c,m.title,titleSubtitle(m),artworkTag="poster-${m.id}")
+            CinematicTitleTile(m,c,m.title,titleSubtitle(m),artworkTag="poster-${m.id}",action={
+                m.tmdbRating?.takeIf { m.kind == "movie" }?.let { rating ->
+                    val score = formatTmdbRating(rating)
+                    Text(
+                        score,
+                        Modifier.align(Alignment.TopEnd).padding(8.dp)
+                            .background(Color(0xE6161B24), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                            .clearAndSetSemantics { contentDescription = "Рейтинг TMDB $score из 10" },
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            })
         }
     }
 }
@@ -1380,6 +1394,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         .putExtra(PlaybackActivity.EXTRA_RUNTIME_MS,(metadata?.runtimeMinutes ?: 0) * 60_000L)
                         .putExtra("remoteContentId","${handle.contentHash}:${file.serverFileId}")
                         .putExtra("metadataId",metadata?.id).putExtra("artMetadataId",metadata?.id)
+                        .putExtra(PlaybackActivity.EXTRA_RATING_MOVIE,metadata?.takeIf { isRateableMovie(it.id) }?.json())
                         .putExtra("segmentSeason",season ?: -1).putExtra("segmentEpisode",episode ?: -1)
                         .putExtra(PlaybackActivity.EXTRA_SEGMENT_QUEUE_SEASON,implicitSeason ?: -1)
                         .putExtra("artBackdrop",metadata?.backdrop).putExtra("artPoster",metadata?.poster).putExtra("artLogo",metadata?.logo)
@@ -1696,11 +1711,16 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        WatchTabs(if(tv) listOf("Продолжить","Буду смотреть","История") else listOf("Продолжить","Загрузки","Буду смотреть","История"),tab,tv) {if(it=="Загрузки"&&libraryState.page=="history") model.openDownloads() else tab=it}
+        val tabs = listOfNotNull("Продолжить", "Мой топ", "Загрузки".takeUnless { tv }, "Буду смотреть", "История")
+        WatchTabs(tabs,tab,tv) {if(it=="Загрузки"&&libraryState.page=="history") model.openDownloads() else tab=it}
         val bookmarkOnly=tab=="Буду смотреть"
         val columns=if(tv) 4 else 2
         val cards=remember(filtered,bookmarkOnly,columns) {filtered.chunked(if(bookmarkOnly) columns else 1)}
-        if(tab=="Загрузки"&&!tv) OfflineScreen(libraryState.config) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        if(tab=="Мой топ") {
+            key(libraryState.config.movieRatingScope) {
+                MovieTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
+            }
+        } else if(tab=="Загрузки"&&!tv) OfflineScreen(libraryState.config) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             if(library==null) item {LoadingIndicator("Загружаем библиотеку…")}
             else if(filtered.isEmpty()) item { Empty("Пока пусто",if(tab=="Буду смотреть") "Сохраните фильм или сериал на потом" else if(!libraryState.config.managed) "В direct история и позиции не сохраняются. Избранное доступно отдельно." else "Здесь появится то, что вы смотрели",tv,onClick={model.page("search")}) }
             items(cards,key={it.first().key}) {row ->
@@ -1882,7 +1902,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
             Column(Modifier.width(tvUnit(320f)).verticalScroll(rememberScrollState()).focusProperties {
                 onEnter={if(requestedFocusDirection==FocusDirection.Left) sectionFocus.requestFocus()}
             }.focusGroup(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                ((listOf("Подключения")+if(s.config.managed)listOf("Аккаунт") else emptyList())+listOf("Воспроизведение","Оформление","О приложении")).forEach {label->
+                ((listOf("Подключения")+if(s.config.managed)listOf("Аккаунт") else emptyList())+listOf("Общие","Воспроизведение","Оформление","О приложении")).forEach {label->
                     val active=section==label
                     Action(label,true,Modifier.fillMaxWidth().then(if(active) Modifier.focusRequester(sectionFocus) else Modifier)
                         .focusProperties {right=panelFocus}
@@ -1896,6 +1916,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
                 "Подключения"->SettingsCard("Источники и сервер",Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
                 "Аккаунт"->AccountLinks(s,model,true)
+                "Общие"->MovieRatingSettings(true)
                 "Воспроизведение"->PlaybackPreferences(true,model)
                 "Оформление"->appearance()
                 else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text("TMDB: необязательный каталог. This product uses the TMDB API but is not endorsed or certified by TMDB.")}
@@ -1906,6 +1927,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         item {SettingsCard("Источники и сервер",Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.managed)item {SettingsCard("Аккаунт",Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
+        item {MovieRatingSettings(false)}
         item {PlaybackPreferences(false,model)}
         item {SettingsCard("Оформление",Icons.Outlined.Contrast,false) {
             SettingsActionRow(Icons.Outlined.Palette,"Тема",when(s.config.theme) {"dark"->"Тёмная";"light"->"Светлая";else->"Как в системе"},false) {themes=true}
