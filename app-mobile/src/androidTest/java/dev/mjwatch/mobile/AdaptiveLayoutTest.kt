@@ -1,5 +1,6 @@
 package dev.mjwatch.mobile
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.ViewCompat
@@ -32,6 +33,51 @@ class AdaptiveLayoutTest {
   Assert.assertTrue(device.takeScreenshot(File(dir,"$name.png")))
  }
  @After fun restoreRotation(){device.setOrientationNatural();device.unfreezeRotation()}
+ @Test fun horizontalSwipesFollowThePhoneNavigationOrder() {
+  Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
+  val model=ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
+  ui.waitUntil(15000) { model.state.value.configured }
+  val content=ui.onNodeWithTag("app-content")
+  val navigation=hasAnyAncestor(hasTestTag("bottom-navigation")) and hasClickAction()
+  val topInset=ui.runOnIdle {
+   ViewCompat.getRootWindowInsets(ui.activity.window.decorView)?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+  }
+  fun swipeBetweenTabs(left: Boolean) = content.performTouchInput {
+   val start=Offset(center.x * 1.5f, topInset + 28f * density)
+   val end=start.copy(x=center.x * 0.5f)
+   if (left) swipe(start,end) else swipe(end,start)
+  }
+  fun assertDestination(page: String, label: String) {
+   ui.onNode(navigation and hasContentDescription(label)).assertIsSelected()
+   Assert.assertEquals(page,model.state.value.page)
+  }
+
+  swipeBetweenTabs(left=false)
+  assertDestination("home","Главная")
+  ui.onNodeWithTag("home-list").performTouchInput {
+   swipe(Offset(center.x * 1.5f, 20f * density), Offset(center.x * 0.5f, 20f * density))
+  }
+  assertDestination("home","Главная")
+  swipeBetweenTabs(left=true)
+  assertDestination("search","Поиск")
+  swipeBetweenTabs(left=true)
+  assertDestination("library","Моё")
+  swipeBetweenTabs(left=true)
+  swipeBetweenTabs(left=true)
+  assertDestination("settings","Настройки")
+  ui.onNodeWithTag("settings-list").performTouchInput { swipeUp() }
+  assertDestination("settings","Настройки")
+  swipeBetweenTabs(left=false)
+  assertDestination("library","Моё")
+  swipeBetweenTabs(left=false)
+  assertDestination("search","Поиск")
+  swipeBetweenTabs(left=false)
+  assertDestination("home","Главная")
+
+  ui.runOnIdle { model.page("settings-storage") }
+  swipeBetweenTabs(left=false)
+  Assert.assertEquals("settings-storage",model.state.value.page)
+ }
  @Test fun inlineReleaseActionsStayAboveNavigationAndRespondToTouch() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
   Assume.assumeTrue(ui.activity.resources.configuration.screenHeightDp>=480)

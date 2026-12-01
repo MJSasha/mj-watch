@@ -17,6 +17,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +40,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -78,11 +82,51 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 private data class Destination(val id:String,val title:String,val icon:ImageVector)
 internal val LocalImages=staticCompositionLocalOf<ImageLoader> {error("Image loader unavailable")}
 internal val LocalFloatingNavigationClearance = compositionLocalOf { 0.dp }
 private val destinations=listOf(Destination("home","Главная",Icons.Filled.Home),Destination("search","Поиск",Icons.Outlined.Search),Destination("library","Моё",Icons.Filled.Bookmarks),Destination("settings","Настройки",Icons.Filled.Settings))
+
+private fun Modifier.swipeBetweenDestinations(
+    page: String,
+    activeDestination: String,
+    direction: LayoutDirection,
+    systemGestures: WindowInsets,
+    model: WatchModel,
+): Modifier = pointerInput(page, activeDestination, direction, systemGestures, model) {
+    val index = destinations.indexOfFirst { it.id == activeDestination }
+    val forward = if (direction == LayoutDirection.Ltr) -1 else 1
+    val minDistance = maxOf(56.dp.toPx(), viewConfiguration.touchSlop)
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.type != PointerType.Touch || down.position.x < systemGestures.getLeft(this@pointerInput, direction) ||
+            down.position.x >= size.width - systemGestures.getRight(this@pointerInput, direction)
+        ) return@awaitEachGesture
+
+        var step = 0
+        while (true) {
+            // At the Main pass, scrollable children have already seen the move.
+            val change = awaitPointerEvent().changes.singleOrNull() ?: break
+            if (change.id != down.id || change.isConsumed) break
+            val displacement = change.position - down.position
+            if (!change.pressed) {
+                if (step != 0 && displacement.x * step * forward >= minDistance && model.state.value.page == page) {
+                    model.page(destinations[index + step].id)
+                }
+                break
+            }
+            if (step == 0) {
+                if (displacement.getDistance() < viewConfiguration.touchSlop) continue
+                if (abs(displacement.y) >= abs(displacement.x)) break
+                step = if (displacement.x * forward > 0) 1 else -1
+                if (index + step !in destinations.indices) break
+            }
+            change.consume()
+        }
+    }
+}
 
 @Composable fun WatchApp(
     model:WatchModel,tv:Boolean,scanQr:(()->Unit)?=null,animateStartup:Boolean=false,startupWindowReady:Boolean=true,
@@ -290,7 +334,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
             val detailNav=page=="detail" && width<600 && LocalConfiguration.current.screenHeightDp>=480
             val showBottomBar=!rail&&(top||detailNav)&&state.configured
             val floatingNavigation=showBottomBar&&!imeVisible
-            val activeDestination=if(detailNav) state.originPage else page
+            val activeDestination=(if(detailNav) state.originPage else page).let { if(it=="history") "library" else it }
             Scaffold(modifier=updateOfferInput,containerColor=colors.background,snackbarHost={SnackbarHost(snackbar)},bottomBar={
                 if(!imeVisible) Box {
                     val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
@@ -311,7 +355,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                                 windowInsets=WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
                             ) {
                                 destinations.forEach { destination ->
-                                    val selected=destination.id==activeDestination||destination.id=="library"&&activeDestination=="history"
+                                    val selected=destination.id==activeDestination
                                     NavigationBarItem(
                                         selected=selected,
                                         enabled=showBottomBar,
@@ -339,6 +383,9 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
             }) {padding->
                 val clearance=if(floatingNavigation) padding.calculateBottomPadding() else 0.dp
                 val direction=LocalLayoutDirection.current
+                val swipeNavigation=if (!tv && width < 600 && top && state.configured && !imeVisible) {
+                    Modifier.swipeBetweenDestinations(page, activeDestination, direction, WindowInsets.systemGestures, model)
+                } else Modifier
                 val screenPadding=if(floatingNavigation) PaddingValues(
                     start=padding.calculateStartPadding(direction), top=padding.calculateTopPadding(),
                     end=padding.calculateEndPadding(direction),
@@ -399,6 +446,7 @@ private val destinations=listOf(Destination("home","Главная",Icons.Filled
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().imePadding().clipToBounds()
+                        .then(swipeNavigation)
                         .then(if(nestedRail&&state.configured) Modifier
                             .onKeyEvent {event->
                                 event.key==Key.DirectionLeft&&event.type==KeyEventType.KeyDown&&
