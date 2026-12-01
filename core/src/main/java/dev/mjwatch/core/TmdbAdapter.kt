@@ -96,18 +96,24 @@ internal fun JSONObject.tmdbRating(): Double? = optDouble("vote_average")
     .takeIf { it in 0.0..10.0 && optInt("vote_count") > 0 }
 
 fun Metadata.json():String=JSONObject().put("id",id).put("title",title).put("poster",poster).put("overview",overview)
-    .put("kind",kind).put("year",year).put("backdrop",backdrop).put("animation",animation).put("originalLanguage",originalLanguage).put("genre",genre).put("runtimeMinutes",runtimeMinutes).put("logo",logo).put("originalTitle",originalTitle).put("tmdbRating",tmdbRating).toString()
+    .put("kind",kind).put("year",year).put("backdrop",backdrop).put("animation",animation).put("originalLanguage",originalLanguage).put("genre",genre).put("runtimeMinutes",runtimeMinutes).put("logo",logo).put("originalTitle",originalTitle).put("tmdbRating",tmdbRating ?: JSONObject.NULL).toString()
 fun metadataFromJson(raw:String):Metadata {val j=JSONObject(raw)
     fun optional(key:String)=if(j.isNull(key)) null else j.optString(key)
     return Metadata(j.getString("id"),j.getString("title"),optional("poster"),optional("overview"),j.optString("kind","movie"),if(j.isNull("year")) null else j.getInt("year"),optional("backdrop"),j.optBoolean("animation"),optional("originalLanguage"),optional("genre"),j.optInt("runtimeMinutes").takeIf { it > 0 },optional("logo"),optional("originalTitle"),j.optDouble("tmdbRating").takeIf { it in 0.0..10.0 })
 }
 data class MetadataResult(val items:List<Metadata>,val cached:Boolean)
 class MetadataRepository(private val adapter:MetadataAdapter,private val dao:WatchDao,private val namespace:String="") {
-    suspend fun details(id:String,withArtwork:Boolean=false):Metadata? {
+    suspend fun details(id:String,withArtwork:Boolean=false,refreshMissingRating:Boolean=false):Metadata? {
         if(withArtwork) return titleFacts(id,withArtwork=true)
         val key=if(namespace.isBlank())id else "$namespace:$id"
-        dao.metadata(key)?.let {return metadataFromJson(it.json)}
-        return adapter.details(id)?.also {dao.put(CachedMetadata(key,it.json(),System.currentTimeMillis()))}
+        val cached = dao.metadata(key)
+        val stored = cached?.let { metadataFromJson(it.json) }
+        if (cached != null && stored != null) {
+            val recentlyChecked = !refreshMissingRating || stored.tmdbRating != null ||
+                (System.currentTimeMillis() - cached.updatedAt < 86_400_000L && JSONObject(cached.json).has("tmdbRating"))
+            if (recentlyChecked) return stored
+        }
+        return adapter.details(id)?.also { dao.put(CachedMetadata(key,it.json(),System.currentTimeMillis())) } ?: stored
     }
     suspend fun titleFacts(id: String, withArtwork:Boolean=false): Metadata? {
         // Catalogue entries and detail responses have different fields. Keep the richer

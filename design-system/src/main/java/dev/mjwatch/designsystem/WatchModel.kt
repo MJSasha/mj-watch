@@ -9,11 +9,23 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.Credentials
 
+internal enum class LibrarySection(val route: String, val title: String) {
+    Continue("library-continue", "Продолжить"),
+    WatchLater("library-watch-later", "Буду смотреть"),
+    Top("library-top", "Мой топ"),
+    Downloads("library-downloads", "Загрузки"),
+    History("library-history", "История");
+
+    companion object {
+        fun fromRoute(page: String) = entries.firstOrNull { it.route == page }
+    }
+}
+
 data class WatchState(val initializing:Boolean=true,val legacyHistoryRecords:Int=0,val page:String="home", val query:String="", val results:List<Release> = emptyList(),
     val catalogSection:CatalogSection=CatalogSection.FOR_YOU,val catalog:List<Metadata> = emptyList(),val catalogBusy:Boolean=false,val catalogMessage:String="",val metadataCached:Boolean=false,val more:Boolean=false, val metadata:List<Metadata> = emptyList(), val selectedMetadata:Metadata?=null,val resumePath:String?=null,val releaseSeason:Int?=null,val releaseEpisode:Int?=null, val selected:Release?=null,val handle:TorrentHandle?=null,val busy:Boolean=false,val message:String="",val failures:List<String> = emptyList(),
     val episodeTargetId:String?=null,val episodeDownload:Boolean=false,
     val nextReleaseCursor:String?=null,val loadingMore:Boolean=false,
-    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val openDownloadsRequested:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",val checkJackett:String="Не проверено",val checkTorr:String="Не проверено",val checkingJackett:Boolean=false,val checkingTorr:Boolean=false)
+    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",val checkJackett:String="Не проверено",val checkTorr:String="Не проверено",val checkingJackett:Boolean=false,val checkingTorr:Boolean=false)
 data class LibraryRemoval(
     val profileKey:String,
     val entries:List<LibraryEntry>,
@@ -91,7 +103,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         var first=true;var catalogSource:Triple<String,String,String>?=null
         combine(settings.config,settings.destination) {c,d->c to d}.collect {(c,d) ->
             val changed=state.value.config.profileKey!=c.profileKey
-            if(changed){tvSearchOrigin=null;discardDraft();this@WatchModel.cancel();catalogJob?.cancel();cachedRepositories=null;update{it.copy(query="",results=emptyList(),more=false,nextReleaseCursor=null,episodeTargetId=null,episodeDownload=false,releaseSeason=null,releaseEpisode=null,metadata=emptyList(),catalog=emptyList(),selected=null,selectedMetadata=null,handle=null,resumePath=null,removed=null,message="",focusKey="",openDownloadsRequested=false)}}
+            if(changed){tvSearchOrigin=null;discardDraft();this@WatchModel.cancel();catalogJob?.cancel();cachedRepositories=null;update{it.copy(query="",results=emptyList(),more=false,nextReleaseCursor=null,episodeTargetId=null,episodeDownload=false,releaseSeason=null,releaseEpisode=null,metadata=emptyList(),catalog=emptyList(),selected=null,selectedMetadata=null,handle=null,resumePath=null,removed=null,message="",focusKey="")}}
             update {it.copy(initializing=false,config=c,configured=c.demo||c.torrServer.isNotBlank()||c.historyEnabled,page=if(first&&it.page!="invitation-register") if(!c.demo&&c.torrServer.isBlank()&&!c.historyEnabled) "connection-choice" else d else it.page)}
             val source=Triple(c.profileKey,c.metadataProvider,c.managedUrl)
             if(catalogSource!=source) {catalogSource=source;refreshCatalog()}
@@ -101,7 +113,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     init {viewModelScope.launch {
         combine(settings.config,scopedLibrary) {c,snapshot->Triple(c,snapshot.context,snapshot.entries.mapNotNull {it.metadataId}.distinct())}.distinctUntilChanged().collectLatest {(c,context,ids)->
             if(context==c.profileKey&&c.metadataProvider=="tmdb"&&!c.demo) for(id in ids) {
-                try {withContext(Dispatchers.IO) {metadataRepository(c).details(id)}}
+                try {withContext(Dispatchers.IO) {metadataRepository(c).details(id,refreshMissingRating=true)}}
                 catch(e:CancellationException){throw e}catch(_:Exception) { /* Cached title remains available offline. */ }
             }
         }
@@ -133,7 +145,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             pageIndex=search.first
         }
         update {current->
-            val base=current.copy(page=page,message="",openDownloadsRequested=false)
+            val base=current.copy(page=page,message="")
             search?.second?.let { previous->
                 base.copy(query=previous.query,results=previous.results,metadata=previous.metadata,metadataCached=previous.metadataCached,
                     more=previous.more,nextReleaseCursor=previous.nextReleaseCursor,failures=previous.failures,message=previous.message,
@@ -144,12 +156,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     fun openDownloads() {
         if(isTv) return
-        detailOrigin=null
-        cancel()
-        update {it.copy(page="library",message="",openDownloadsRequested=true)}
+        page(LibrarySection.Downloads.route)
         viewModelScope.launch {settings.destination("library")}
     }
-    fun consumeOpenDownloads() {update {it.copy(openDownloadsRequested=false)}}
     fun back() {
         if(state.value.page=="invitation-register"){if(invitation.state.value.busy)return;invitation.dismiss()}
         val s=state.value;cancel()
@@ -157,7 +166,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             playerClosed()
             return
         }
-        val target=when {isTv&&!s.configured&&s.page in setOf("managed-login","server-install","settings-server","connections")->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page=="connections" -> "settings";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;else -> "home"}
+        val target=when {isTv&&!s.configured&&s.page in setOf("managed-login","server-install","settings-server","connections")->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page=="connections" -> "settings";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;LibrarySection.fromRoute(s.page)!=null -> "library";else -> "home"}
         showPage(target)
     }
     fun cancel() { generation++; work?.cancel(); update { it.copy(busy=false,loadingMore=false) } }
@@ -311,7 +320,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     fun metadata(item:Metadata,focusKey:String=item.id,cache:Boolean=true) {
         rememberTvSearch(focusKey)
         detailOrigin=null
-        cancel();update {it.copy(selectedMetadata=item,selected=null,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,releaseSeason=null,releaseEpisode=null,page="detail",originPage=if(it.page in setOf("home","search","library","history")) it.page else it.originPage,focusKey=focusKey,handle=null)}
+        cancel();update {it.copy(selectedMetadata=item,selected=null,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,releaseSeason=null,releaseEpisode=null,page="detail",originPage=if(it.page in setOf("home","search","library","history")||LibrarySection.fromRoute(it.page)!=null) it.page else it.originPage,focusKey=focusKey,handle=null)}
         val c=state.value.config
         viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled){if(cache)dao.put(CachedMetadata("${c.scope}:${item.id}",item.json(),System.currentTimeMillis()));managed.record(c,"opening",item.id,LibraryEntry(item.id,item.title,"TMDB",System.currentTimeMillis(),metadataId=item.id).syncJson())}}
     }
@@ -367,7 +376,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
 
     fun open(release:Release,focusKey:String=release.id,metadata:Metadata?=state.value.selectedMetadata?.takeIf {state.value.page in setOf("releases","search","detail")}) {
         rememberTvSearch(focusKey)
-        cancel(); update { it.copy(selectedMetadata=metadata,selected=release,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,page="detail",originPage=if(it.page in listOf("search","home","library","history")) it.page else it.originPage,focusKey=if(it.page=="releases"&&metadata!=null) it.focusKey else focusKey,handle=null,message="") }
+        cancel(); update { it.copy(selectedMetadata=metadata,selected=release,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,page="detail",originPage=if(it.page in listOf("search","home","library","history")||LibrarySection.fromRoute(it.page)!=null) it.page else it.originPage,focusKey=if(it.page=="releases"&&metadata!=null) it.focusKey else focusKey,handle=null,message="") }
         val c=state.value.config
         viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled) {
             secrets.put("release:${c.scope}:${release.id}",release.json())

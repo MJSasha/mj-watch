@@ -121,13 +121,13 @@ class OfflineDesignReviewTest {
                 assertTrue("Download must leave the TV connected", RemotePlaybackService.state.value.canLaunch)
                 assertTrue("Download must not issue a TV load command", received.isEmpty())
                 if (!before) {
-                    ui.onNode(hasText("Моё") and !hasClickAction()).assertIsDisplayed()
-                    ui.onNodeWithText("Загрузки").assertIsSelected()
+                    ui.onNodeWithText("Загрузки").assertIsDisplayed()
+                    ui.onNodeWithContentDescription("Назад").performClick()
+                    ui.onNodeWithTag("library-overview").assertIsDisplayed()
                     ui.onNodeWithText("Буду смотреть").assertExists()
-                    ui.onNodeWithText("Буду смотреть").performClick()
                     ui.onNodeWithTag("offline-list").assertDoesNotExist()
-                    ui.onNodeWithText("Загрузки").performClick()
-                    ui.onNodeWithText("Загрузки").assertIsSelected()
+                    ui.onNodeWithTag("open-library-downloads").performClick()
+                    ui.onNodeWithText("Загрузки").assertIsDisplayed()
                     ui.onNodeWithTag("offline-play-${download.id}").assertIsDisplayed()
                 }
                 capture("04-ready-downloads")

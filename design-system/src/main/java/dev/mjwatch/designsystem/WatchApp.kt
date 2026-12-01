@@ -176,7 +176,7 @@ private fun Modifier.swipeBetweenDestinations(
     if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text("Прежняя локальная история")},text={Text("Найдено ${state.legacyHistoryRecords} записей открытий и позиций. В direct история скрыта и больше не обновляется. Импорт на сервер доступен отдельным действием.")},confirmButton={TextButton(onClick={model.managed.direct(false);model.legacyHandled()}){Text("Сохранить отдельно")}},dismissButton={TextButton(onClick={model.managed.direct(true);model.legacyHandled()}){Text("Удалить локальную историю")}})
     val snackbar=remember {SnackbarHostState()}
     LaunchedEffect(state.page,state.message) {
-        if(state.page in setOf("detail","home","library","history")&&state.message.isNotBlank()) snackbar.showSnackbar(state.message,duration=SnackbarDuration.Long)
+        if((state.page in setOf("detail","home","library","history")||LibrarySection.fromRoute(state.page)!=null)&&state.message.isNotBlank()) snackbar.showSnackbar(state.message,duration=SnackbarDuration.Long)
     }
     LaunchedEffect(state.removed) {state.removed?.let {removal->
         if(snackbar.showSnackbar(if(removal.bookmarks) "Убрано из подборки" else "Удалено из истории","Отменить",duration=SnackbarDuration.Long)==SnackbarResult.ActionPerformed) model.undo(removal) else model.clearUndo()
@@ -221,6 +221,8 @@ private fun Modifier.swipeBetweenDestinations(
             val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history","История",Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val releaseSheet=!tv&&width<840&&state.page=="releases"
             val page=if(releaseSheet) "detail" else state.page
+            val librarySection=LibrarySection.fromRoute(page)
+            val libraryPage=page in setOf("library","history")||librarySection!=null
             val indexedFiles = if (page == "files") {
                 val files = state.handle?.files.orEmpty()
                 backgroundValue(files) { sortedVideoFiles(files).map { it to episodeNumber(it.path) } }
@@ -238,8 +240,7 @@ private fun Modifier.swipeBetweenDestinations(
                 "detail"->state.selectedMetadata?.id ?: state.selected?.id.orEmpty()
                 "releases"->releaseSelection
                 "files"->state.selected?.id.orEmpty()+state.config.torrServer+":${state.releaseSeason}:${state.releaseEpisode}"
-                "library","history"->if(tv) "" else state.config.profileKey
-                else->""
+                else->if(libraryPage&&!tv) state.config.movieRatingScope else ""
             }
             val railFocus=remember(tv) {railItems.associate {it.id to FocusRequester()}}
             val searchFieldFocus=remember {FocusRequester()}
@@ -334,7 +335,9 @@ private fun Modifier.swipeBetweenDestinations(
             val detailNav=page=="detail" && width<600 && LocalConfiguration.current.screenHeightDp>=480
             val showBottomBar=!rail&&(top||detailNav)&&state.configured
             val floatingNavigation=showBottomBar&&!imeVisible
-            val activeDestination=(if(detailNav) state.originPage else page).let { if(it=="history") "library" else it }
+            val activeDestination=(if(detailNav) state.originPage else page).let {
+                if(it=="history"||LibrarySection.fromRoute(it)!=null) "library" else it
+            }
             Scaffold(modifier=updateOfferInput,containerColor=colors.background,snackbarHost={SnackbarHost(snackbar)},bottomBar={
                 if(!imeVisible) Box {
                     val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
@@ -460,9 +463,14 @@ private fun Modifier.swipeBetweenDestinations(
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,"Назад")}
-                                val title=when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->"Поиск раздач";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->if(selectingEpisodes) "Выберите серию" else "Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
-                                if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,fontSize=if(tv) 30.sp else 24.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                                val title=librarySection?.title ?: when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->"Поиск раздач";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->if(selectingEpisodes) "Выберите серию" else "Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
+                                val libraryOverview=page=="library"&&!tv
+                                if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,
+                                    style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
+                                    fontSize=when {libraryOverview->34.sp;tv->30.sp;else->24.sp},
+                                    fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                                 if(page=="home") HomeServerButton(state,model,tv,reauthRequired)
+                                else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f)
                                 else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge("ДЕМО",accent=true)
                             }
                         }
@@ -513,7 +521,10 @@ private fun Modifier.swipeBetweenDestinations(
                                     "settings-catalog"->if(state.config.managed) Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(20.dp)){SettingsCard("Каталог и обложки",Icons.Outlined.Movie,tv){SettingsHint("Каталог TMDB работает через сервер MJWatch. Ключ хранится у владельца сервера.");Action("Проверить каталог",tv,Modifier.fillMaxWidth(),loading=state.catalogBusy){model.refreshCatalog(true)};OperationMessage(state.catalogMessage);SettingsActionRow(Icons.Outlined.ManageAccounts,"Аккаунт и сервер","Управление подключением",tv){model.page("managed-account")}}} else SettingsScreen(state,model,tv,showIntro=false,section="catalog",registerBack={editorBack=it})
                                     "settings-updates"->LazyColumn(Modifier.testTag("settings-list"),contentPadding=PaddingValues(vertical=16.dp)) {item {UpdateSection(model.updates,tv)}}
                                     "search"->BoundedPane(!tv,maxWidth=840.dp) {SearchScreen(state,model,tv,searchScroll,searchFieldFocus,!railFocused)}
-                                    "library","history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused)
+                                    "library"->if(tv) LibraryScreen(state,currentLibrary,model,true,!railFocused)
+                                        else BoundedPane(true) {LibraryOverview(state,currentLibrary,model)}
+                                    "history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused,
+                                        section=LibrarySection.History.takeUnless { tv })
                                     "detail"->if(!tv&&width>=840&&state.originPage=="search") Row(Modifier.fillMaxSize()) {
                                         Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {Heading("Поиск");Spacer(Modifier.height(16.dp));SearchScreen(state,model,false,searchScroll)}
                                         VerticalDivider()
@@ -522,11 +533,14 @@ private fun Modifier.swipeBetweenDestinations(
                                     "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus)
                                     "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes)
                                     "preparing"->PreparingScreen(state,model,tv)
+                                    else->if(librarySection!=null) BoundedPane(!tv) {
+                                        LibraryScreen(state,currentLibrary,model,tv,!railFocused,librarySection)
+                                    }
                                 }
                             }
                             }
                             }
-                            if(state.busy&&page in setOf("home","library","history")) {
+                            if(state.busy&&(page=="home"||libraryPage)) {
                                 Surface(Modifier.align(Alignment.BottomCenter).padding(bottom=clearance).padding(12.dp),shape=MaterialTheme.shapes.medium) {
                                     LoadingIndicator("Открываем карточку…",Modifier.widthIn(max=280.dp))
                                 }
@@ -976,22 +990,25 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         val frame = if(tv) Modifier.padding(TvPosterClearance).tvPosterFocus(focused) else Modifier
         Box(frame) {
             CinematicTitleTile(m,c,m.title,titleSubtitle(m),artworkTag="poster-${m.id}",action={
-                m.tmdbRating?.takeIf { m.kind == "movie" }?.let { rating ->
-                    val score = formatTmdbRating(rating)
-                    Text(
-                        score,
-                        Modifier.align(Alignment.TopEnd).padding(8.dp)
-                            .background(Color(0xE6161B24), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
-                            .clearAndSetSemantics { contentDescription = "Рейтинг TMDB $score из 10" },
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                m.tmdbRating?.let { rating ->
+                    TmdbRatingBadge(rating, Modifier.align(Alignment.TopEnd).padding(8.dp))
                 }
             })
         }
     }
+}
+
+@Composable private fun TmdbRatingBadge(rating: Double, modifier: Modifier = Modifier) {
+    val score = formatTmdbRating(rating)
+    Text(
+        score,
+        modifier.background(Color(0xE6161B24), RoundedCornerShape(8.dp))
+            .padding(horizontal = 7.dp, vertical = 4.dp)
+            .clearAndSetSemantics { contentDescription = "Рейтинг TMDB $score из 10" },
+        color = Color.White,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+    )
 }
 
 private fun titleSubtitle(metadata:Metadata) = listOfNotNull(metadata.year?.toString(),titleKind(metadata)).joinToString(" · ")
@@ -1006,9 +1023,10 @@ private const val PosterAspectRatio = 2f / 3f
     artworkTag:String,
     demo:Boolean=false,
     action:(@Composable BoxScope.()->Unit)?=null,
-    progress:(@Composable ()->Unit)?=null
+    progress:(@Composable ()->Unit)?=null,
+    compactCaption:Boolean=false,
 ) {
-    CinematicArtworkTile(title,subtitle,artworkTag,PosterAspectRatio,action,progress) { modifier ->
+    CinematicArtworkTile(title,subtitle,artworkTag,PosterAspectRatio,action,progress,compactCaption) { modifier ->
         Artwork(metadata,config,modifier,backdrop=true,demo=demo,alignment=Alignment.Center,posterFirst=true)
     }
 }
@@ -1020,6 +1038,7 @@ private const val PosterAspectRatio = 2f / 3f
     aspectRatio:Float,
     action:(@Composable BoxScope.()->Unit)?=null,
     progress:(@Composable ()->Unit)?=null,
+    compactCaption:Boolean=false,
     artwork:@Composable (Modifier)->Unit,
 ) {
     val captionBackground = Color(0xFF161B24)
@@ -1032,11 +1051,16 @@ private const val PosterAspectRatio = 2f / 3f
                     0f to Color.Transparent,
                     0.35f to captionBackground.copy(alpha=0.66f),
                     1f to captionBackground.copy(alpha=0.82f)
-                )).padding(start=12.dp,end=12.dp,top=24.dp,bottom=12.dp),
+                )).padding(
+                    start=if(compactCaption) 8.dp else 12.dp,
+                    end=if(compactCaption) 8.dp else 12.dp,
+                    top=24.dp,bottom=if(compactCaption) 8.dp else 12.dp,
+                ),
             verticalArrangement=Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                title,color=Color.White,fontSize=16.sp,lineHeight=20.sp,fontWeight=FontWeight.Bold,
+                title,color=Color.White,fontSize=if(compactCaption) 14.sp else 16.sp,
+                lineHeight=if(compactCaption) 17.sp else 20.sp,fontWeight=FontWeight.Bold,
                 maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             if(subtitle.isNotBlank()) Text(subtitle,color=Color(0xFFBDC7D3),fontSize=13.sp,lineHeight=16.sp,
@@ -1657,7 +1681,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
 }
 
-@Composable private fun LibraryCard(item:LibraryTitle,progress:Map<String,Progress>,state:WatchState,model:WatchModel,tv:Boolean,showMenu:Boolean=false,bookmarkOnly:Boolean=false,restoreFocus:Boolean=false,onOpen:()->Unit={},onFocus:()->Unit={}) {
+@Composable private fun LibraryCard(item:LibraryTitle,progress:Map<String,Progress>,state:WatchState,model:WatchModel,tv:Boolean,showMenu:Boolean=false,bookmarkOnly:Boolean=false,restoreFocus:Boolean=false,compact:Boolean=false,onOpen:()->Unit={},onFocus:()->Unit={}) {
     val e=item.entry
     var menu by remember {mutableStateOf(false)}
     if(menu) {
@@ -1665,22 +1689,30 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
     val p=remember(item,progress) {item.releaseIds.mapNotNull(progress::get).maxByOrNull {it.updatedAt}}
     val config=state.config
-    val metadata=remember(item,state.catalog) {item.metadata ?: state.catalog.firstOrNull {it.id==e.metadataId}}
+    val catalogMetadata = remember(state.catalog, e.metadataId) { state.catalog.firstOrNull { it.id == e.metadataId } }
+    val metadata = item.metadata ?: catalogMetadata
+    val tmdbRating = metadata?.tmdbRating ?: catalogMetadata?.tmdbRating
     val requester=remember {FocusRequester()}
     LaunchedEffect(Unit) {if(tv&&restoreFocus) {withFrameNanos {};requester.requestFocus()}}
     val duration=p?.durationMs?.takeIf {it>0}
     val position=p?.positionMs?.coerceAtLeast(0L)
-    val elapsed=position?.let {time(it.coerceAtMost(duration ?: it))}
+    val elapsed=position?.let {
+        val watched=it.coerceAtMost(duration ?: it)
+        if(compact) android.text.format.DateUtils.formatElapsedTime(watched/1000) else time(watched)
+    }
     val number=p?.let {episodeNumber(it.path)}
     val episode=number?.episode?.let {index->listOfNotNull(number.season?.let {"С$it"},"Серия $index").joinToString(" · ")}
-    val subtitle=listOfNotNull(episode,elapsed).joinToString(" · ").ifEmpty {
+    val progressText=if(compact&&episode==null&&elapsed!=null&&duration!=null) {
+        "$elapsed из ${android.text.format.DateUtils.formatElapsedTime(duration/1000)}"
+    } else elapsed
+    val subtitle=listOfNotNull(episode,progressText).joinToString(" · ").ifEmpty {
         metadata?.let(::titleSubtitle) ?: e.source
     }
     val colors=MaterialTheme.colorScheme
     val surface=colors.surface
     val secondary=colors.onSurfaceVariant
     val track=colors.outline.copy(alpha=.48f)
-    val artHeight=if(tv) tvUnit(176f) else 96.dp
+    val artHeight=when {tv->tvUnit(176f);compact->72.dp;else->96.dp}
     val demoArt=e.id.startsWith("demo:")&&metadata?.backdrop==null&&metadata?.poster==null
     val playbackProgress:(@Composable ()->Unit)? = if(position!=null&&duration!=null) {{
         val fraction by animateFloatAsState(
@@ -1707,7 +1739,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if(bookmarkOnly) {
             val frame = if(tv) Modifier.padding(TvPosterClearance).tvPosterFocus(focused) else Modifier
             Box(frame) {
-                CinematicTitleTile(metadata,config,e.title,subtitle,"library-poster-${e.id}",demo=demoArt,
+                CinematicTitleTile(metadata,config,e.title,if(compact) "" else subtitle,"library-poster-${e.id}",demo=demoArt,
+                    compactCaption=compact,
                     progress=playbackProgress,action=if(showMenu&&!tv) {{
                         IconButton(onClick={menu=true},modifier=Modifier.align(Alignment.TopEnd)) {
                             Icon(Icons.Outlined.MoreVert,"Действия с «${e.title}»",
@@ -1724,9 +1757,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 start=if(tv) tvUnit(24f) else 12.dp,end=if(tv) tvUnit(24f) else 12.dp,
                 top=if(tv) tvUnit(20f) else 8.dp,bottom=if(tv) tvUnit(20f) else 8.dp
             ), verticalArrangement=Arrangement.spacedBy(if(tv) tvUnit(8f) else 4.dp)) {
-                Text(e.title,fontWeight=FontWeight.Bold,fontSize=if(tv) tvUnit(25.6f).value.sp else 18.sp,
-                    lineHeight=if(tv) tvUnit(32f).value.sp else 22.sp,color=colors.onSurface,
-                    maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(e.title,Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=when {tv->tvUnit(25.6f).value.sp;compact->16.sp;else->18.sp},
+                        lineHeight=when {tv->tvUnit(32f).value.sp;compact->20.sp;else->22.sp},color=colors.onSurface,
+                        maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    tmdbRating?.let { TmdbRatingBadge(it) }
+                }
                 if(subtitle.isNotEmpty()) Text(subtitle,fontSize=if(tv) tvUnit(18f).value.sp else 14.sp,
                     lineHeight=if(tv) tvUnit(24f).value.sp else 18.sp,color=secondary)
                 playbackProgress?.invoke()
@@ -1739,44 +1775,140 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
 }
 
-@Composable private fun LibraryScreen(libraryState:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,tv:Boolean,allowAutoFocus:Boolean) {
-    var tab by rememberSaveable { mutableStateOf(if(model.state.value.page=="history") "История" else "Продолжить") }
-    LaunchedEffect(libraryState.openDownloadsRequested) {
-        if(!tv&&libraryState.page=="library"&&libraryState.openDownloadsRequested) {
-            tab="Загрузки"
-            model.consumeOpenDownloads()
+@Composable private fun LibraryHeaderActions(model: WatchModel, showLabels: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(LibrarySection.Downloads to Icons.Outlined.FileDownload, LibrarySection.History to Icons.Outlined.History)
+            .forEach { (section, icon) ->
+                val open = { if (section == LibrarySection.Downloads) model.openDownloads() else model.page(section.route) }
+                val modifier = Modifier.testTag("open-${section.route}")
+                if (showLabels) {
+                    FilledTonalButton(
+                        onClick = open,
+                        modifier = modifier.heightIn(min = 48.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                    ) {
+                        Icon(icon, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(section.title, style = MaterialTheme.typography.labelMedium)
+                    }
+                } else {
+                    FilledTonalIconButton(onClick = open, modifier = modifier.size(48.dp)) {
+                        Icon(icon, section.title)
+                    }
+                }
+            }
+    }
+}
+
+@Composable private fun LibraryOverview(state: WatchState, library: WatchModel.LibrarySnapshot?, model: WatchModel) {
+    val ratings by rememberMovieRatings(state.config)
+    val top = ratings?.getOrNull().orEmpty().take(2)
+    val continuing = remember(library) {
+        library?.titles.orEmpty().filter { it.canContinue(library?.unfinishedReleaseIds.orEmpty()) }.take(2)
+    }
+    val watchLater = remember(library) { library?.titles.orEmpty().filter { it.entry.bookmarked }.take(3) }
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("library-overview"),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp + LocalFloatingNavigationClearance.current),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { LibraryOverviewHeading(LibrarySection.Continue, model) }
+        if (library == null) item { LoadingIndicator("Загружаем библиотеку…") }
+        else if (continuing.isEmpty()) item {
+            LibraryOverviewHint(if (state.config.managed) "Здесь появятся фильмы и сериалы, которые вы начали смотреть."
+                else "В прямом режиме позиции просмотра не сохраняются.")
+        }
+        items(continuing, key = { "continue:${it.key}" }) { item ->
+            LibraryCard(item, library?.latestProgress.orEmpty(), state, model, false, compact = true)
+        }
+
+        item { Box(Modifier.padding(top = 12.dp)) { LibraryOverviewHeading(LibrarySection.WatchLater, model) } }
+        if (watchLater.isEmpty()) {
+            if (library != null) item { LibraryOverviewHint("Сохраняйте фильмы и сериалы, чтобы вернуться к ним позже.") }
+        } else item {
+            Row(Modifier.widthIn(max=468.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                watchLater.forEach { item ->
+                    key(item.key) {
+                        Box(Modifier.weight(1f)) {
+                            LibraryCard(item, library?.latestProgress.orEmpty(), state, model, false, bookmarkOnly = true, compact = true)
+                        }
+                    }
+                }
+                repeat(3 - watchLater.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+
+        item { Box(Modifier.padding(top = 12.dp)) { LibraryOverviewHeading(LibrarySection.Top, model) } }
+        when {
+            ratings == null -> item { LoadingIndicator("Загружаем оценки…") }
+            ratings?.isFailure == true -> item { OperationMessage("Не удалось загрузить оценки", error = true) }
+            top.isEmpty() -> item { LibraryOverviewHint("Оцените фильм, чтобы он появился здесь.") }
+        }
+        items(top, key = { "top:${it.movie.id}" }) { rating ->
+            MovieTopCard(rating, state.config, model, false, compact = true)
         }
     }
+}
+
+@Composable private fun LibraryOverviewHeading(section: LibrarySection, model: WatchModel) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(section.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        TextButton(
+            onClick = { model.page(section.route) },
+            modifier = Modifier.testTag("open-${section.route}").semantics {
+                contentDescription = "Открыть раздел «${section.title}»"
+            },
+            contentPadding = PaddingValues(start = 8.dp),
+        ) {
+            Text(if (section == LibrarySection.Top) "Весь топ" else "Весь список")
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable private fun LibraryOverviewHint(message: String) {
+    Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable private fun LibraryScreen(libraryState:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,tv:Boolean,allowAutoFocus:Boolean,section:LibrarySection?=null) {
+    var selected by rememberSaveable {
+        mutableStateOf(if(libraryState.page=="history") LibrarySection.History else LibrarySection.Continue)
+    }
+    val tab = section ?: selected
     var returnFocusId by rememberSaveable {mutableStateOf<String?>(null)}
     val restoreFocusId=remember {returnFocusId.takeIf {allowAutoFocus}}
     val filtered=remember(library,tab) {
         library?.titles.orEmpty().filter {entry->
             when(tab) {
-                "Буду смотреть" -> entry.entry.bookmarked
-                "Продолжить" -> entry.canContinue(library?.unfinishedReleaseIds.orEmpty())
+                LibrarySection.WatchLater -> entry.entry.bookmarked
+                LibrarySection.Continue -> entry.canContinue(library?.unfinishedReleaseIds.orEmpty())
                 else -> entry.entry.openedAt>0
             }
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        val tabs = listOfNotNull("Продолжить", "Мой топ", "Загрузки".takeUnless { tv }, "Буду смотреть", "История")
-        WatchTabs(tabs,tab,tv) {if(it=="Загрузки"&&libraryState.page=="history") model.openDownloads() else tab=it}
-        val bookmarkOnly=tab=="Буду смотреть"
+        if(section==null) {
+            val tabs = listOf(LibrarySection.Continue, LibrarySection.Top, LibrarySection.WatchLater, LibrarySection.History)
+            WatchTabs(tabs.map { it.title },tab.title,tv) { label -> selected = tabs.first { it.title == label } }
+        }
+        val bookmarkOnly=tab==LibrarySection.WatchLater
         val columns=if(tv) 4 else 2
         val cards=remember(filtered,bookmarkOnly,columns) {filtered.chunked(if(bookmarkOnly) columns else 1)}
-        if(tab=="Мой топ") {
+        if(tab==LibrarySection.Top) {
             key(libraryState.config.movieRatingScope) {
                 MovieTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
             }
-        } else if(tab=="Загрузки"&&!tv) OfflineScreen(libraryState.config) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             if(library==null) item {LoadingIndicator("Загружаем библиотеку…")}
-            else if(filtered.isEmpty()) item { Empty("Пока пусто",if(tab=="Буду смотреть") "Сохраните фильм или сериал на потом" else if(!libraryState.config.managed) "В direct история и позиции не сохраняются. Избранное доступно отдельно." else "Здесь появится то, что вы смотрели",tv,onClick={model.page("search")}) }
+            else if(filtered.isEmpty()) item { Empty("Пока пусто",if(bookmarkOnly) "Сохраните фильм или сериал на потом" else if(!libraryState.config.managed) "В direct история и позиции не сохраняются. Избранное доступно отдельно." else "Здесь появится то, что вы смотрели",tv,onClick={model.page("search")}) }
             items(cards,key={it.first().key}) {row ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     row.forEach {e ->
                         Box(Modifier.weight(1f)) {
                             LibraryCard(e,library?.latestProgress.orEmpty(),libraryState,model,tv,
-                                showMenu=tab!="Продолжить",bookmarkOnly=bookmarkOnly,
+                                showMenu=tab!=LibrarySection.Continue,bookmarkOnly=bookmarkOnly,
                                 restoreFocus=restoreFocusId==e.key,onOpen={returnFocusId=e.key})
                         }
                     }

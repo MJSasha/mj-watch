@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.DemoReleases
+import dev.mjwatch.core.MovieRating
 import dev.mjwatch.core.MovieRatings
 import dev.mjwatch.core.movieRatingScope
 import java.io.IOException
@@ -28,13 +29,20 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun MovieTop(config: Config, model: WatchModel, tv: Boolean, restoreId: String?, onOpen: (String) -> Unit) {
+internal fun rememberMovieRatings(config: Config): State<Result<List<MovieRating>>?> {
     val context = LocalContext.current
     val ratings = remember(context) { MovieRatings(context) }
-    val result by remember(ratings, config.movieRatingScope) {
-        ratings.observe(config).map { Result.success(it) }
-            .catch { if (it is IOException) emit(Result.failure(it)) else throw it }
-    }.collectAsState(initial = null)
+    return key(config.movieRatingScope) {
+        remember(ratings) {
+            ratings.observe(config).map { Result.success(it) }
+                .catch { if (it is IOException) emit(Result.failure(it)) else throw it }
+        }.collectAsState(initial = null)
+    }
+}
+
+@Composable
+internal fun MovieTop(config: Config, model: WatchModel, tv: Boolean, restoreId: String?, onOpen: (String) -> Unit) {
+    val result by rememberMovieRatings(config)
     val movies = result?.getOrNull().orEmpty()
     val listState = rememberLazyListState()
     val focus = remember { FocusRequester() }
@@ -64,31 +72,43 @@ internal fun MovieTop(config: Config, model: WatchModel, tv: Boolean, restoreId:
             }
         }
         items(movies, key = { it.movie.id }) { rating ->
-            val movie = rating.movie
-            val demo = movie.id == "demo:orbit"
-            val modifier = Modifier.fillMaxWidth().then(
-                if (movie.id == restoreId) Modifier.focusRequester(focus) else Modifier
+            MovieTopCard(
+                rating, config, model, tv,
+                modifier = if (rating.movie.id == restoreId) Modifier.focusRequester(focus) else Modifier,
+                onOpen = onOpen,
             )
-            NativeCard(tv, modifier, outlined = true, onClick = {
-                onOpen(movie.id)
-                if (demo) model.open(DemoReleases.items.first { it.id == movie.id }, metadata = null)
-                else model.metadata(movie, cache = false)
-            }) {
-                Row(
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Artwork(movie, config, Modifier.size(width = if (tv) 64.dp else 48.dp,
-                        height = if (tv) 96.dp else 72.dp).clip(MaterialTheme.shapes.small), demo = demo)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(movie.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        movie.year?.let { Text(it.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                    Text("${rating.score}/10", style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary)
-                }
+        }
+    }
+}
+
+@Composable
+internal fun MovieTopCard(
+    rating: MovieRating, config: Config, model: WatchModel, tv: Boolean,
+    modifier: Modifier = Modifier, compact: Boolean = false, onOpen: (String) -> Unit = {},
+) {
+    val movie = rating.movie
+    val demo = movie.id == "demo:orbit"
+    NativeCard(tv, modifier.fillMaxWidth(), outlined = true, onClick = {
+        onOpen(movie.id)
+        if (demo) model.open(DemoReleases.items.first { it.id == movie.id }, metadata = null)
+        else model.metadata(movie, cache = false)
+    }) {
+        Row(
+            Modifier.fillMaxWidth().then(if (compact) Modifier.padding(end = 12.dp) else Modifier.padding(12.dp)),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(movie, config, Modifier.size(width = if (tv) 64.dp else 48.dp,
+                height = if (tv) 96.dp else 72.dp)
+                .then(if (compact) Modifier else Modifier.clip(MaterialTheme.shapes.small)), demo = demo)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(movie.title,
+                    style = if (compact) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                movie.year?.let { Text(it.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            Text("${rating.score}/10", style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary)
         }
     }
 }

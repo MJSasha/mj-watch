@@ -33,6 +33,47 @@ class AdaptiveLayoutTest {
   Assert.assertTrue(device.takeScreenshot(File(dir,"$name.png")))
  }
  @After fun restoreRotation(){device.setOrientationNatural();device.unfreezeRotation()}
+ @Test fun libraryOverviewOpensFullListsAndReturnsFromRatedFilm() {
+  val model=ui.runOnIdle {ViewModelProvider(ui.activity)[WatchModel::class.java]}
+  ui.waitUntil(15000) {model.state.value.configured}
+  val config=model.state.value.config
+  val ratings=MovieRatings(InstrumentationRegistry.getInstrumentation().targetContext)
+  val movie=Metadata("tmdb:movie:990000001","Фильм для проверки топа",null,null,year=2026)
+  runBlocking {ratings.setRating(config,movie,9)}
+  try {
+   ui.runOnIdle {model.page("library")}
+   val overview=ui.onNodeWithTag("library-overview")
+   fun openList(route:String) {
+    val action="open-$route"
+    overview.performScrollToNode(hasTestTag(action))
+    ui.onNodeWithTag(action).performClick()
+    Assert.assertEquals(route,model.state.value.page)
+   }
+   fun backToOverview() {
+    ui.onNodeWithContentDescription("Назад").performClick()
+    overview.assertIsDisplayed()
+   }
+   openList("library-continue")
+   backToOverview()
+   openList("library-watch-later")
+   backToOverview()
+   openList("library-top")
+   ui.onNodeWithTag("movie-top").assertIsDisplayed()
+   ui.onNodeWithText(movie.title).performClick()
+   ui.onNodeWithTag("detail-title").assertTextEquals(movie.title)
+   device.pressBack()
+   ui.onNodeWithTag("movie-top").assertIsDisplayed()
+   backToOverview()
+   ui.onNodeWithTag("open-library-downloads").performClick()
+   ui.onNodeWithTag("offline-list").assertIsDisplayed()
+   backToOverview()
+   ui.onNodeWithTag("open-library-history").performClick()
+   ui.onNodeWithText("История").assertIsDisplayed()
+   backToOverview()
+  } finally {
+   runBlocking {ratings.setRating(config,movie,null)}
+  }
+ }
  @Test fun horizontalSwipesFollowThePhoneNavigationOrder() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
   val model=ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }

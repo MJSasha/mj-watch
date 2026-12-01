@@ -49,6 +49,33 @@ class MovieRatingsTest {
         assertNull(valid.put("vote_average", 11).tmdbRating())
     }
 
+    @Test fun libraryRefreshesLegacySeriesMetadataAndCachesUnratedTitles() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), WatchDatabase::class.java).build()
+        try {
+            val series = Metadata("tmdb:tv:42", "Series", null, null, kind = "tv", tmdbRating = 8.3)
+            val unrated = series.copy(id = "tmdb:tv:43", tmdbRating = null)
+            val legacy = JSONObject(series.json()).apply { remove("tmdbRating") }.toString()
+            db.dao().put(CachedMetadata("direct:${series.id}", legacy, System.currentTimeMillis()))
+            var requests = 0
+            val adapter = object : MetadataAdapter {
+                override suspend fun search(query: String) = emptyList<Metadata>()
+                override suspend fun details(id: String): Metadata {
+                    requests++
+                    return if (id == series.id) series else unrated
+                }
+            }
+            val repository = MetadataRepository(adapter, db.dao(), "direct")
+            assertNull(repository.details(series.id)?.tmdbRating)
+            assertEquals(series, repository.details(series.id, refreshMissingRating = true))
+            assertEquals(series, repository.details(series.id, refreshMissingRating = true))
+            assertEquals(unrated, repository.details(unrated.id, refreshMissingRating = true))
+            assertEquals(unrated, repository.details(unrated.id, refreshMissingRating = true))
+            assertEquals(2, requests)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun failedProviderKeepsLastRatingWhenAvailable() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), WatchDatabase::class.java).build()
         try {

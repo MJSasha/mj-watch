@@ -305,7 +305,7 @@ private fun DetailHero(
                     else listOfNotNull(r?.source?.takeIf { it.isNotBlank() && !it.contains("fixture",ignoreCase=true) },
                         r?.resolution?.takeUnless { it=="Не указано" })
                     if (facts.isNotEmpty()) Text(facts.joinToString(" · "),color=if(art) Color(0xffe4e6e9) else colors.onSurfaceVariant,fontSize=16.sp,lineHeight=23.sp)
-                    if (movie != null) m?.tmdbRating?.let { rating ->
+                    m?.tmdbRating?.let { rating ->
                         val formatted = formatTmdbRating(rating)
                         Text("TMDB · $formatted/10", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
