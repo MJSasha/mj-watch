@@ -87,7 +87,9 @@ class UiAuditRegressionTest {
         compose.runOnIdle {if(model.scopedLibrary.value.entries.none {it.id=="demo:orbit"&&it.bookmarked}) model.bookmark()}
         compose.waitUntil(5000) {model.scopedLibrary.value.entries.any {it.id=="demo:orbit"&&it.bookmarked}}
         compose.runOnIdle {model.page("library")}
-        compose.onNodeWithText("Буду смотреть").performSemanticsAction(SemanticsActions.OnClick) {it()}
+        compose.onNodeWithTag("library-overview").performScrollToNode(hasTestTag("open-library-watch-later"))
+        compose.onNodeWithTag("open-library-watch-later").performSemanticsAction(SemanticsActions.OnClick) {it()}
+        compose.waitUntil(5000) {model.state.value.page=="library-watch-later"}
         compose.waitUntil(5000) {compose.onAllNodesWithTag("library-demo:orbit").fetchSemanticsNodes().isNotEmpty()}
         repeat(3) {
             compose.onNodeWithTag("library-demo:orbit").performSemanticsAction(SemanticsActions.RequestFocus)

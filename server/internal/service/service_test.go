@@ -375,6 +375,67 @@ func TestJacredRefreshesCatalogWithCollectionDisabled(t *testing.T) {
 	}
 }
 
+func TestTitleRatingsSyncAcrossDevicesAndRespectAccountIsolation(t *testing.T) {
+	s, owner := fixture(t)
+	code, invite := call(t, s, owner, "POST", "admin/users", map[string]string{"name": "viewer"})
+	if code != 200 {
+		t.Fatal(code, invite)
+	}
+	code, phone := call(t, s, "", "POST", "auth/accept-invite", map[string]string{
+		"invite": invite["invite"].(string), "password": "correct-horse-battery", "device": "Phone",
+	})
+	if code != 200 {
+		t.Fatal(code, phone)
+	}
+	code, tv := call(t, s, "", "POST", "auth/login", map[string]string{
+		"name": "viewer", "password": "correct-horse-battery", "device": "TV",
+	})
+	if code != 200 {
+		t.Fatal(code, tv)
+	}
+	phoneToken, tvToken := phone["accessToken"].(string), tv["accessToken"].(string)
+	epoch := value(s.DB, "server_epoch")
+	_, me := call(t, s, tvToken, "GET", "me", nil)
+	if me["titleRatings"] != true {
+		t.Fatal(me)
+	}
+	change := Mutation{MutationID: Token(), Kind: "rating", Key: "tmdb:tv:58", Operation: "put", ServerEpoch: epoch,
+		Value: json.RawMessage(`{"score":9,"ratedAt":123,"movie":{"id":"tmdb:tv:58","kind":"tv","title":"Series"}}`)}
+	if code, result := call(t, s, phoneToken, "POST", "mutations", change); code != 200 {
+		t.Fatal(code, result)
+	}
+	read := func(token string) []any {
+		t.Helper()
+		code, response := call(t, s, token, "GET", "sync?cursor=0&serverEpoch="+epoch, nil)
+		if code != 200 {
+			t.Fatal(code, response)
+		}
+		return response["entities"].([]any)
+	}
+	if rows := read(owner); len(rows) != 0 {
+		t.Fatal("cross-user rating", rows)
+	}
+	rows := read(tvToken)
+	if len(rows) != 1 || rows[0].(map[string]any)["value"].(map[string]any)["score"] != float64(9) {
+		t.Fatal(rows)
+	}
+	if code, result := call(t, s, tvToken, "DELETE", "history", nil); code != 200 {
+		t.Fatal(code, result)
+	}
+	if rows := read(phoneToken); len(rows) != 1 {
+		t.Fatal("rating changed when history was cleared", rows)
+	}
+	change.MutationID, change.Base = Token(), 1
+	change.Value = json.RawMessage(`{"score":null,"ratedAt":124}`)
+	if code, result := call(t, s, tvToken, "POST", "mutations", change); code != 200 {
+		t.Fatal(code, result)
+	}
+	rows = read(phoneToken)
+	if len(rows) != 2 || rows[1].(map[string]any)["value"].(map[string]any)["score"] != nil {
+		t.Fatal(rows)
+	}
+}
+
 func TestAuthorizationSyncIsolationAndPairing(t *testing.T) {
 	s, owner := fixture(t)
 	code, created := call(t, s, owner, "POST", "admin/users", map[string]string{"name": "viewer"})

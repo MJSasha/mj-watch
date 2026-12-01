@@ -255,12 +255,12 @@ private fun DetailHero(
         ?: r?.takeIf { m == null && it.id in setOf("demo:orbit", "demo:series") }
             ?.let { Metadata(it.id, title, null, null, kind = if (series) "tv" else "movie") }
     val rateLabel = if (series) "Оценить сериал" else "Оценить фильм"
-    val ratings = remember(context) { TitleRatings(context) }
+    val ratings = model.titleRatings
     var editRating by rememberSaveable(ratingTitle?.id, state.config.titleRatingScope) { mutableStateOf(false) }
     val score = ratingTitle?.let { rated ->
         key(state.config.titleRatingScope, rated.id) {
             val savedRating by remember(ratings) {
-                ratings.observeRating(state.config, rated.id).catch { if (it is java.io.IOException) emit(null) else throw it }
+                ratings.observeRating(state.config, rated.id).catch { emit(null) }
             }.collectAsState(initial = null)
             savedRating?.score
         }

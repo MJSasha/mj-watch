@@ -4,6 +4,7 @@ import androidx.room.Room
 import java.io.IOException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -67,6 +68,58 @@ class TitleRatingsTest {
         assertNull(valid.put("vote_count", 0).tmdbRating())
         assertNull(valid.put("vote_count", 1).put("vote_average", "unavailable").tmdbRating())
         assertNull(valid.put("vote_average", 11).tmdbRating())
+    }
+
+    @Test fun legacyAccountRatingUploadsAndAppearsOnAnotherDevice() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val config = Config(connectionMode = "managed", managedUrl = "https://ratings.example",
+            serverId = "ratings-server", userId = "viewer")
+        val movie = Metadata("tmdb:movie:58", "Film", null, null)
+        val legacy = TitleRatings(context)
+        legacy.setRating(config, movie, 9)
+        val phoneDb = Room.inMemoryDatabaseBuilder(context, WatchDatabase::class.java).build()
+        val tvDb = Room.inMemoryDatabaseBuilder(context, WatchDatabase::class.java).build()
+        try {
+            val me = JSONObject().put("serverEpoch", "epoch").put("historyEpoch", 1)
+            var entity: JSONObject? = null
+            fun engine(db: WatchDatabase) = SyncEngine(config.scope, db.syncDao()) { path, _, body ->
+                if (path == "mutations") {
+                    val mutation = requireNotNull(body)
+                    assertEquals("rating", mutation.getString("kind"))
+                    entity = JSONObject().put("kind", "rating").put("entityKey", mutation.getString("entityKey"))
+                        .put("value", mutation.getJSONObject("value")).put("revision", 1)
+                    JSONObject().put("entity", entity)
+                } else {
+                    assertTrue(path == "snapshot" || path.startsWith("sync?"))
+                    JSONObject(me.toString()).put("cursor", if (entity == null) 0 else 1)
+                        .put("entities", JSONArray(listOfNotNull(entity)))
+                }
+            }
+            val phone = TitleRatings(context, phoneDb.syncDao())
+            val uploader = engine(phoneDb)
+            uploader.sync(me)
+            assertEquals(9, phone.observeRating(config, movie.id).first()?.score)
+            assertTrue(phone.importLegacy(config, uploader))
+            assertFalse(phone.importLegacy(config, uploader))
+            uploader.sync(me)
+            assertNull(entity)
+            assertEquals(1, phoneDb.syncDao().pending(config.scope).size)
+
+            me.put("titleRatings", true)
+            uploader.sync(me)
+            engine(tvDb).sync(me)
+            val tv = TitleRatings(context, tvDb.syncDao())
+            assertEquals(movie, tv.observe(config).first().single().title)
+            assertEquals(9, tv.observeRating(config, movie.id).first()?.score)
+            assertTrue(tv.observe(config.copy(userId = "other")).first().isEmpty())
+
+            phone.setRating(config, movie, null)
+            assertNull(phone.observeRating(config, movie.id).first())
+            assertTrue(JSONObject(phoneDb.syncDao().pending(config.scope).single().json).isNull("score"))
+        } finally {
+            tvDb.close()
+            phoneDb.close()
+        }
     }
 
     @Test fun libraryRefreshesLegacySeriesMetadataAndCachesUnratedTitles() = runBlocking {

@@ -29,20 +29,18 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun rememberTitleRatings(config: Config): State<Result<List<TitleRating>>?> {
-    val context = LocalContext.current
-    val ratings = remember(context) { TitleRatings(context) }
+internal fun rememberTitleRatings(config: Config, ratings: TitleRatings): State<Result<List<TitleRating>>?> {
     return key(config.titleRatingScope) {
         remember(ratings) {
             ratings.observe(config).map { Result.success(it) }
-                .catch { if (it is IOException) emit(Result.failure(it)) else throw it }
+                .catch { emit(Result.failure(it)) }
         }.collectAsState(initial = null)
     }
 }
 
 @Composable
 internal fun PersonalTop(config: Config, model: WatchModel, tv: Boolean, restoreId: String?, onOpen: (String) -> Unit) {
-    val result by rememberTitleRatings(config)
+    val result by rememberTitleRatings(config, model.titleRatings)
     val titles = result?.getOrNull().orEmpty()
     val listState = rememberLazyListState()
     val focus = remember { FocusRequester() }
@@ -84,11 +82,14 @@ internal fun PersonalTop(config: Config, model: WatchModel, tv: Boolean, restore
 @Composable
 internal fun RatedTitleCard(
     rating: TitleRating, config: Config, model: WatchModel, tv: Boolean,
-    modifier: Modifier = Modifier, compact: Boolean = false, onOpen: (String) -> Unit = {},
+    modifier: Modifier = Modifier, compact: Boolean = false, restoreFocus: Boolean = false, onOpen: (String) -> Unit = {},
 ) {
     val title = rating.title
     val demo = DemoReleases.items.firstOrNull { it.id == title.id }
-    NativeCard(tv, modifier.fillMaxWidth(), outlined = true, onClick = {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (restoreFocus) { withFrameNanos {}; focus.requestFocus() } }
+    NativeCard(tv, modifier.fillMaxWidth().then(if(restoreFocus) Modifier.focusRequester(focus) else Modifier)
+        .testTag("rated-${title.id}"), outlined = true, onClick = {
         onOpen(title.id)
         if (demo != null) model.open(demo, metadata = null)
         else model.metadata(title, cache = false)
@@ -103,7 +104,7 @@ internal fun RatedTitleCard(
                 .then(if (compact) Modifier else Modifier.clip(MaterialTheme.shapes.small)), demo = demo != null)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title.title,
-                    style = if (compact) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+                    style = if (compact && !tv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
                 val subtitle = listOfNotNull(title.year?.toString(), "Сериал".takeIf { title.kind == "tv" })
                 if (subtitle.isNotEmpty()) Text(subtitle.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)

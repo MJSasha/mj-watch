@@ -48,6 +48,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     val secrets=SecretStore(app)
     private val db=Room.databaseBuilder(app,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
     val dao=db.dao()
+    internal val titleRatings=TitleRatings(app,db.syncDao())
     data class LibrarySnapshot(val context:String="",val entries:List<LibraryEntry> = emptyList(),val positions:List<Progress> = emptyList(),val metadata:Map<String,Metadata> = emptyMap()) {
         val titles=libraryTitles(entries,metadata)
         val latestProgress:Map<String,Progress> = buildMap {

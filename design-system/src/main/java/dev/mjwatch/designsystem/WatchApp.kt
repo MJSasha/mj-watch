@@ -247,7 +247,7 @@ private fun Modifier.swipeBetweenDestinations(
                 "detail"->state.selectedMetadata?.id ?: state.selected?.id.orEmpty()
                 "releases"->releaseSelection
                 "files"->state.selected?.id.orEmpty()+state.config.torrServer+":${state.releaseSeason}:${state.releaseEpisode}"
-                else->if(libraryPage&&!tv) state.config.titleRatingScope else ""
+                else->if(libraryPage) state.config.titleRatingScope else ""
             }
             val railFocus=remember(tv) {railItems.associate {it.id to FocusRequester()}}
             val searchFieldFocus=remember {FocusRequester()}
@@ -266,6 +266,7 @@ private fun Modifier.swipeBetweenDestinations(
             var enterRailPage by remember {mutableStateOf<String?>(null)}
             val displayedRailDestination=when {
                 top -> page
+                librarySection!=null || (nestedRail && LibrarySection.fromRoute(state.originPage)!=null) -> "library"
                 page.startsWith("settings-") || page.startsWith("managed-") || page.startsWith("server-") ||
                     page in setOf("connections","connection-choice") -> "settings"
                 else -> state.originPage
@@ -502,13 +503,15 @@ private fun Modifier.swipeBetweenDestinations(
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,"Назад")}
                                 val title=librarySection?.title ?: when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->"Поиск раздач";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->if(selectingEpisodes) "Выберите серию" else "Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
-                                val libraryOverview=page=="library"&&!tv
+                                val libraryOverview=page=="library"
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
-                                    fontSize=when {libraryOverview->34.sp;tv->30.sp;else->24.sp},
+                                    fontSize=when {tv->30.sp;libraryOverview->34.sp;else->24.sp},
                                     fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                                 if(page=="home") HomeServerButton(state,model,tv,reauthRequired)
-                                else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f)
+                                else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f, tv) {
+                                    backFocused=it
+                                }
                                 else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge("ДЕМО",accent=true)
                             }
                         }
@@ -559,10 +562,9 @@ private fun Modifier.swipeBetweenDestinations(
                                     "settings-catalog"->if(state.config.managed) Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(20.dp)){SettingsCard("Каталог и обложки",Icons.Outlined.Movie,tv){SettingsHint("Каталог TMDB работает через сервер MJWatch. Ключ хранится у владельца сервера.");Action("Проверить каталог",tv,Modifier.fillMaxWidth(),loading=state.catalogBusy){model.refreshCatalog(true)};OperationMessage(state.catalogMessage);SettingsActionRow(Icons.Outlined.ManageAccounts,"Аккаунт и сервер","Управление подключением",tv){model.page("managed-account")}}} else SettingsScreen(state,model,tv,showIntro=false,section="catalog",registerBack={editorBack=it})
                                     "settings-updates"->LazyColumn(Modifier.testTag("settings-list"),contentPadding=PaddingValues(vertical=16.dp)) {item {UpdateSection(model.updates,tv)}}
                                     "search"->BoundedPane(!tv,maxWidth=840.dp) {SearchScreen(state,model,tv,searchScroll,searchFieldFocus,!railFocused)}
-                                    "library"->if(tv) LibraryScreen(state,currentLibrary,model,true,!railFocused)
-                                        else BoundedPane(true) {LibraryOverview(state,currentLibrary,model)}
+                                    "library"->BoundedPane(!tv) {LibraryOverview(state,currentLibrary,model,tv,!railFocused)}
                                     "history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused,
-                                        section=LibrarySection.History.takeUnless { tv })
+                                        tab=LibrarySection.History)
                                     "detail"->if(!tv&&width>=840&&state.originPage=="search") Row(Modifier.fillMaxSize()) {
                                         Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {Heading("Поиск");Spacer(Modifier.height(16.dp));SearchScreen(state,model,false,searchScroll)}
                                         VerticalDivider()
@@ -1750,7 +1752,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val surface=colors.surface
     val secondary=colors.onSurfaceVariant
     val track=colors.outline.copy(alpha=.48f)
-    val artHeight=when {tv->tvUnit(176f);compact->72.dp;else->96.dp}
+    val artHeight=when {tv&&compact->tvUnit(112f);tv->tvUnit(176f);compact->72.dp;else->96.dp}
     val demoArt=e.id.startsWith("demo:")&&metadata?.backdrop==null&&metadata?.poster==null
     val playbackProgress:(@Composable ()->Unit)? = if(position!=null&&duration!=null) {{
         val fraction by animateFloatAsState(
@@ -1813,7 +1815,14 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
 }
 
-@Composable private fun LibraryHeaderActions(model: WatchModel, showLabels: Boolean) {
+@Composable private fun LibraryHeaderActions(model: WatchModel, showLabels: Boolean, tv: Boolean, onHistoryFocus: (Boolean) -> Unit) {
+    if (tv) {
+        TvActionButton("История", Modifier.testTag("open-library-history").onFocusChanged { onHistoryFocus(it.isFocused) },
+            secondary = true, icon = Icons.Outlined.History) {
+            model.page(LibrarySection.History.route)
+        }
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(LibrarySection.Downloads to Icons.Outlined.FileDownload, LibrarySection.History to Icons.Outlined.History)
             .forEach { (section, icon) ->
@@ -1840,67 +1849,96 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
 }
 
-@Composable private fun LibraryOverview(state: WatchState, library: WatchModel.LibrarySnapshot?, model: WatchModel) {
-    val ratings by rememberTitleRatings(state.config)
+@Composable private fun LibraryOverview(
+    state: WatchState, library: WatchModel.LibrarySnapshot?, model: WatchModel, tv: Boolean, allowAutoFocus: Boolean,
+) {
+    val ratings by rememberTitleRatings(state.config, model.titleRatings)
     val top = ratings?.getOrNull().orEmpty().take(2)
     val continuing = remember(library) {
         library?.titles.orEmpty().filter { it.canContinue(library?.unfinishedTitleKeys.orEmpty()) }.take(2)
     }
     val watchLater = remember(library) { library?.titles.orEmpty().filter { it.entry.bookmarked }.take(3) }
+    val listState = rememberLazyListState()
+    val gap = if (tv) tvUnit(16f) else 8.dp
+    val sectionGap = if (tv) gap else 12.dp
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    val restore = remember { opened.takeIf { tv && allowAutoFocus } }
+    val preview: @Composable (LibraryTitle, LibrarySection) -> Unit = { item, section ->
+        val key = "${section.route}:${item.key}"
+        LibraryCard(item, library?.latestProgress.orEmpty(), state, model, tv,
+            bookmarkOnly = section == LibrarySection.WatchLater, compact = true,
+            restoreFocus = restore == key, onOpen = { opened = key })
+    }
+    val rated: @Composable (TitleRating) -> Unit = { rating ->
+        val key = "${LibrarySection.Top.route}:${rating.title.id}"
+        RatedTitleCard(rating, state.config, model, tv, compact = true,
+            restoreFocus = restore == key, onOpen = { opened = key })
+    }
+    val heading: @Composable (LibrarySection) -> Unit = { section ->
+        LibraryOverviewHeading(section, model, tv, restore == section.route, onOpen = { opened = section.route })
+    }
     LazyColumn(
-        Modifier.fillMaxSize().testTag("library-overview"),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp + LocalFloatingNavigationClearance.current),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxSize().testTag("library-overview").then(if(tv) Modifier.focusRestorer() else Modifier),
+        state = listState,
+        contentPadding = PaddingValues(top = 8.dp, bottom = (if(tv) tvUnit(32f) else 16.dp) + LocalFloatingNavigationClearance.current),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) {
-        item { LibraryOverviewHeading(LibrarySection.Continue, model) }
+        item { heading(LibrarySection.Continue) }
         if (library == null) item { LoadingIndicator("Загружаем библиотеку…") }
         else if (continuing.isEmpty()) item {
             LibraryOverviewHint(if (state.config.managed) "Здесь появятся фильмы и сериалы, которые вы начали смотреть."
                 else "В прямом режиме позиции просмотра не сохраняются.")
         }
-        items(continuing, key = { "continue:${it.key}" }) { item ->
-            LibraryCard(item, library?.latestProgress.orEmpty(), state, model, false, compact = true)
-        }
+        if (tv && continuing.isNotEmpty()) item {
+            LibraryPreviewRow(continuing, columns = 2, gap = gap) { preview(it, LibrarySection.Continue) }
+        } else items(continuing, key = { "continue:${it.key}" }) { preview(it, LibrarySection.Continue) }
 
-        item { Box(Modifier.padding(top = 12.dp)) { LibraryOverviewHeading(LibrarySection.WatchLater, model) } }
+        item { Box(Modifier.padding(top = sectionGap)) { heading(LibrarySection.WatchLater) } }
         if (watchLater.isEmpty()) {
             if (library != null) item { LibraryOverviewHint("Сохраняйте фильмы и сериалы, чтобы вернуться к ним позже.") }
         } else item {
-            Row(Modifier.widthIn(max=468.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                watchLater.forEach { item ->
-                    key(item.key) {
-                        Box(Modifier.weight(1f)) {
-                            LibraryCard(item, library?.latestProgress.orEmpty(), state, model, false, bookmarkOnly = true, compact = true)
-                        }
-                    }
-                }
-                repeat(3 - watchLater.size) { Spacer(Modifier.weight(1f)) }
+            LibraryPreviewRow(watchLater, columns = 3, gap = gap, modifier = Modifier.widthIn(max = if(tv) tvUnit(650f) else 468.dp)) {
+                key(it.key) { preview(it, LibrarySection.WatchLater) }
             }
         }
 
-        item { Box(Modifier.padding(top = 12.dp)) { LibraryOverviewHeading(LibrarySection.Top, model) } }
+        item { Box(Modifier.padding(top = sectionGap)) { heading(LibrarySection.Top) } }
         when {
             ratings == null -> item { LoadingIndicator("Загружаем оценки…") }
             ratings?.isFailure == true -> item { OperationMessage("Не удалось загрузить оценки", error = true) }
             top.isEmpty() -> item { LibraryOverviewHint("Здесь появятся фильмы и сериалы, которые вы оценили.") }
         }
-        items(top, key = { "top:${it.title.id}" }) { rating ->
-            RatedTitleCard(rating, state.config, model, false, compact = true)
-        }
+        if (tv && top.isNotEmpty()) item {
+            LibraryPreviewRow(top, columns = 2, gap = gap) { rated(it) }
+        } else items(top, key = { "top:${it.title.id}" }) { rated(it) }
     }
 }
 
-@Composable private fun LibraryOverviewHeading(section: LibrarySection, model: WatchModel) {
+@Composable private fun <T> LibraryPreviewRow(
+    cards: List<T>, columns: Int, gap: Dp, modifier: Modifier = Modifier, content: @Composable (T) -> Unit,
+) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        cards.forEach { card -> Box(Modifier.weight(1f)) { content(card) } }
+        repeat(columns - cards.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+@Composable private fun LibraryOverviewHeading(
+    section: LibrarySection, model: WatchModel, tv: Boolean, restoreFocus: Boolean, onOpen: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (restoreFocus) { withFrameNanos {}; focus.requestFocus() } }
+    val label = if (section == LibrarySection.Top) "Весь топ" else "Весь список"
+    val open = { onOpen(); model.page(section.route) }
+    val button = Modifier.testTag("open-${section.route}").focusRequester(focus).semantics {
+        contentDescription = "Открыть раздел «${section.title}»"
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(section.title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        TextButton(
-            onClick = { model.page(section.route) },
-            modifier = Modifier.testTag("open-${section.route}").semantics {
-                contentDescription = "Открыть раздел «${section.title}»"
-            },
-            contentPadding = PaddingValues(start = 8.dp),
-        ) {
-            Text(if (section == LibrarySection.Top) "Весь топ" else "Весь список")
+        Text(section.title, Modifier.weight(1f).semantics { heading() },
+            style = if (tv) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge)
+        if (tv) TvActionButton(label, button, secondary = true, icon = Icons.Outlined.ChevronRight, onClick = open)
+        else TextButton(onClick = open, modifier = button, contentPadding = PaddingValues(start = 8.dp)) {
+            Text(label)
             Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp))
         }
     }
@@ -1910,11 +1948,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-@Composable private fun LibraryScreen(libraryState:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,tv:Boolean,allowAutoFocus:Boolean,section:LibrarySection?=null) {
-    var selected by rememberSaveable {
-        mutableStateOf(if(libraryState.page=="history") LibrarySection.History else LibrarySection.Continue)
-    }
-    val tab = section ?: selected
+@Composable private fun LibraryScreen(libraryState:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,tv:Boolean,allowAutoFocus:Boolean,tab:LibrarySection) {
     var returnFocusId by rememberSaveable {mutableStateOf<String?>(null)}
     val restoreFocusId=remember {returnFocusId.takeIf {allowAutoFocus}}
     val filtered=remember(library,tab) {
@@ -1927,10 +1961,6 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        if(section==null) {
-            val tabs = listOf(LibrarySection.Continue, LibrarySection.Top, LibrarySection.WatchLater, LibrarySection.History)
-            WatchTabs(tabs.map { it.title },tab.title,tv) { label -> selected = tabs.first { it.title == label } }
-        }
         val bookmarkOnly=tab==LibrarySection.WatchLater
         val columns=if(tv) 4 else 2
         val cards=remember(filtered,bookmarkOnly,columns) {filtered.chunked(if(bookmarkOnly) columns else 1)}

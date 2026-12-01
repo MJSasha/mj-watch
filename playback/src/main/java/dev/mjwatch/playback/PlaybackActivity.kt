@@ -159,7 +159,7 @@ class PlaybackActivity : ComponentActivity() {
     private lateinit var diagnostics: Diagnostics
     private var decoderRecoveryPending: DecoderFallback.Recovery? = null
     private var playbackConfig:Config?=null
-    private val ratings by lazy { TitleRatings(applicationContext) }
+    private val ratings by lazy { TitleRatings(applicationContext, db.syncDao()) }
     private var ratingOffered = false
     private var seekToEnd = false
     private var ratingPrompt by androidx.compose.runtime.mutableStateOf<MovieMetadata?>(null)

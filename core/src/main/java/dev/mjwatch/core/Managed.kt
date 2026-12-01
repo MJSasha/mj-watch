@@ -35,6 +35,8 @@ data class OutboxEntry(@PrimaryKey val id:String,val scope:String,val kind:Strin
 data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val historyEpoch:Long,val cursor:Long=0)
 @Dao interface SyncDao {
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND deleted=0") fun entities(scope:String):Flow<List<SyncEntity>>
+ @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='rating'") fun ratings(scope:String):Flow<List<SyncEntity>>
+ @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='rating' AND entityKey=:id") fun rating(scope:String,id:String):Flow<SyncEntity?>
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='progress' AND deleted=0") suspend fun activeProgress(scope:String):List<SyncEntity>
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind=:kind AND entityKey=:key") suspend fun entity(scope:String,kind:String,key:String):SyncEntity?
  @Query("SELECT * FROM outbox WHERE scope=:scope ORDER BY rowid") suspend fun pending(scope:String):List<OutboxEntry>
@@ -75,12 +77,12 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
     newest.serverEpoch.isEmpty() -> {
      events.forEach {acknowledge(it.id)}
      if(newest.operation=="delete"&&(remote==null||remote.deleted)) continue
-     if(remote?.let {remoteHistoryIsNewer(it,newest)}==true) continue
+     if(remote?.let {remoteMutationIsNewer(it,newest)}==true) continue
      put(newest.copy(baseRevision=remote?.revision ?: 0,serverEpoch=cursor.serverEpoch,historyEpoch=cursor.historyEpoch,
       conflict=if(remote?.deleted==true&&newest.operation!="restore") resyncConflict(remote) else ""))
     }
     newest.serverEpoch!=cursor.serverEpoch||newest.historyEpoch!=cursor.historyEpoch -> {
-     if(newest.serverEpoch==cursor.serverEpoch&&historyTimestampField(newest.kind).isEmpty()) {
+     if(newest.serverEpoch==cursor.serverEpoch&&newest.kind !in setOf("opening","progress")) {
       events.forEach {put(it.copy(historyEpoch=cursor.historyEpoch))}
      } else {
       events.dropLast(1).forEach {acknowledge(it.id)}
@@ -116,14 +118,14 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
 
  @Transaction suspend fun resolveConflict(events:List<OutboxEntry>,body:String):OutboxEntry? {
   val latest=events.last()
-  val server=latest.historyConflictServer(body)
+  val server=latest.timestampedConflictServer(body)
   events.dropLast(1).forEach {acknowledge(it.id)}
   if(server==null) {
    put(latest.copy(conflict=body))
    return null
   }
   acknowledge(latest.id)
-  if(remoteHistoryIsNewer(server,latest)) {
+  if(remoteMutationIsNewer(server,latest)) {
    put(server)
    return null
   }
@@ -156,21 +158,22 @@ private fun resyncConflict(server:SyncEntity?)=JSONObject().put("code","resync_r
  if(server!=null) put("entity",JSONObject().put("value",JSONObject(server.json)))
 }.toString()
 
-private fun remoteHistoryIsNewer(server:SyncEntity,local:OutboxEntry):Boolean {
- val field=historyTimestampField(local.kind)
+private fun remoteMutationIsNewer(server:SyncEntity,local:OutboxEntry):Boolean {
+ val field=mutationTimestampField(local.kind)
  if(field.isEmpty()||server.deleted||local.operation!="put") return false
  val localTime=JSONObject(local.json).optLong(field)
  return localTime>0&&JSONObject(server.json).optLong(field)>localTime
 }
 
-private fun historyTimestampField(kind:String)=when(kind) {
+private fun mutationTimestampField(kind:String)=when(kind) {
  "opening" -> "openedAt"
  "progress" -> "updatedAt"
+ "rating" -> "ratedAt"
  else -> ""
 }
 
-private fun OutboxEntry.historyConflictServer(body:String):SyncEntity? = runCatching {
- val timestamp=historyTimestampField(kind)
+private fun OutboxEntry.timestampedConflictServer(body:String):SyncEntity? = runCatching {
+ val timestamp=mutationTimestampField(kind)
  if(timestamp.isEmpty()||operation!="put"||JSONObject(json).optLong(timestamp)<=0) return null
  val conflict=JSONObject(body)
  if(conflict.optString("code")!="conflict") return null
@@ -440,6 +443,15 @@ class SyncEngine internal constructor(
   stage(rows,"put",playSession,sequence)
  }
 
+ internal suspend fun importRatings(ratings:List<TitleRating>):Boolean=mutex.withLock {
+  val rows=ratings.mapNotNull {rating->
+   val id=rating.title.id
+   if(dao.entity(scope,"rating",id)!=null) null else SyncEntity(scope,"rating",id,rating.json().toString(),0)
+  }
+  if(rows.isNotEmpty()) stage(rows,"put")
+  rows.isNotEmpty()
+ }
+
  suspend fun removeHistory(releaseIds:Set<String>):List<SyncEntity> = mutex.withLock {
   val openings=releaseIds.mapNotNull {dao.entity(scope,"opening",it)?.takeUnless {row->row.deleted}}
   val removed=openings+progressFor(releaseIds)
@@ -478,17 +490,19 @@ class SyncEngine internal constructor(
  suspend fun sync(knownMe:JSONObject?=null)=networkMutex.withLock {
   require(scope.isNotBlank())
   val cursor=dao.cursor(scope)
+  val me=knownMe ?: if(cursor!=null) authorized("me") else null
   if(cursor==null) snapshot()
   else {
-   val me=knownMe ?: authorized("me")
+   checkNotNull(me)
    if(cursor.serverEpoch!=me.getString("serverEpoch")||cursor.historyEpoch!=me.getLong("historyEpoch")) snapshot(fresh=true)
   }
   val canPush=android.os.SystemClock.elapsedRealtime()-(lastPush[scope] ?: -15000)>=15000
   val conflicted=mutableSetOf<Pair<String,String>>()
   for(p in if(canPush)dao.pending(scope) else emptyList()) {
+   if(p.kind=="rating"&&me?.optBoolean("titleRatings")!=true) continue
    val key=p.kind to p.entityKey
    if(key in conflicted) continue
-   if(p.conflict.isNotBlank()&&p.historyConflictServer(p.conflict)==null) continue
+   if(p.conflict.isNotBlank()&&p.timestampedConflictServer(p.conflict)==null) continue
    val rejection=pushRejection(p) ?: continue
    if(rejection.requiresSnapshot()) {
     snapshot(fresh=true)

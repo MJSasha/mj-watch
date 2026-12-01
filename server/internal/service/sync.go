@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -35,7 +35,7 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request, i identity) {
 	if !decode(w, r, &m) {
 		return
 	}
-	if len(m.MutationID) < 16 || len(m.MutationID) > 128 || (len(m.Key) == 0 || len(m.Key) > 1024) || (m.Kind != "opening" && m.Kind != "progress" && m.Kind != "favorite" && m.Kind != "preferences") || (m.Operation != "put" && m.Operation != "delete" && m.Operation != "restore") || len(m.Value) > 65536 || !validEntity(m.Kind, m.Value, m.Operation) {
+	if len(m.MutationID) < 16 || len(m.MutationID) > 128 || (len(m.Key) == 0 || len(m.Key) > 1024) || (m.Kind != "opening" && m.Kind != "progress" && m.Kind != "favorite" && m.Kind != "preferences" && m.Kind != "rating") || (m.Operation != "put" && m.Operation != "delete" && m.Operation != "restore") || len(m.Value) > 65536 || !validEntity(m.Kind, m.Key, m.Value, m.Operation) {
 		fail(w, 400, "invalid_mutation")
 		return
 	}
@@ -152,7 +152,10 @@ func (s *Server) mutate(w http.ResponseWriter, r *http.Request, i identity) {
 	}
 	respond(w, 200, out)
 }
-func validEntity(kind string, b json.RawMessage, op string) bool {
+func validEntity(kind, key string, b json.RawMessage, op string) bool {
+	if kind == "rating" {
+		return validRating(key, b, op)
+	}
 	if op == "delete" {
 		return true
 	}
@@ -193,6 +196,33 @@ func validEntity(kind string, b json.RawMessage, op string) bool {
 		}
 	}
 	return true
+}
+
+var ratingID = regexp.MustCompile(`^tmdb:(movie|tv):[0-9]+$`)
+
+func validRating(key string, raw json.RawMessage, operation string) bool {
+	id := ratingID.FindStringSubmatch(key)
+	if id == nil || operation == "delete" {
+		return false
+	}
+	var value struct {
+		Score   json.RawMessage `json:"score"`
+		RatedAt int64           `json:"ratedAt"`
+		Movie   *struct {
+			ID    string `json:"id"`
+			Kind  string `json:"kind"`
+			Title string `json:"title"`
+		} `json:"movie"`
+	}
+	if json.Unmarshal(raw, &value) != nil || value.RatedAt <= 0 {
+		return false
+	}
+	if string(value.Score) == "null" {
+		return value.Movie == nil
+	}
+	var score int
+	return json.Unmarshal(value.Score, &score) == nil && score >= 1 && score <= 10 &&
+		value.Movie != nil && value.Movie.ID == key && value.Movie.Kind == id[1] && value.Movie.Title != ""
 }
 func (s *Server) pull(w http.ResponseWriter, r *http.Request, i identity, snapshot bool) {
 	if snapshot {
