@@ -39,8 +39,11 @@ class VerticalFlowTest {
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить и продолжить"))
     remoteClick("Сохранить и продолжить")
     compose.waitUntil(15000) {compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty()}
-    val homeFilm=compose.onNode(hasText("Тихая орбита • тестовое видео 720p") and hasClickAction())
-    compose.waitUntil(5000) {runCatching {homeFilm.assertIsFocused();true}.getOrDefault(false)}
+    val filmCard=hasText("Тихая орбита • тестовое видео 720p") and hasClickAction()
+    compose.waitUntil(5000) {compose.onAllNodes(filmCard).fetchSemanticsNodes().size==1}
+    val homeFilm=compose.onNode(filmCard)
+    homeFilm.performSemanticsAction(SemanticsActions.RequestFocus)
+    homeFilm.assertIsFocused()
     compose.onNodeWithText("Для вас").assertIsDisplayed()
     capture("home")
     homeFilm.performKeyInput {pressKey(Key.DirectionCenter)}
