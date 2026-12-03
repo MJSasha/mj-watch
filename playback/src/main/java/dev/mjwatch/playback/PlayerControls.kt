@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class,androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
 import dev.mjwatch.core.SkipSegment
 import androidx.compose.animation.core.updateTransition
 
@@ -105,21 +106,21 @@ internal val PlayerMint=Color(0xFF31F5C8)
     fun touch(block:()->Unit) {interaction++;block()}
     MaterialTheme(colorScheme=darkColorScheme(primary=PlayerMint,onPrimary=Color(0xFF161622),surface=Color(0xFF222232),onSurface=Color(0xFFF4F4FA))) {
         CompositionLocalProvider(LocalContentColor provides Color(0xFFF4F4FA)) {Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().testTag("player-gestures").then(if(!visible&&!splashBlocking)Modifier.semantics {onClick(label="Показать элементы управления"){onVisibility(true);true}} else Modifier).pointerInput(visible,externalPanel,keepVisible,splashBlocking) {
+            Box(Modifier.fillMaxSize().testTag("player-gestures").then(if(!visible&&!splashBlocking)Modifier.semantics {onClick(label=appText(R.string.player_show_controls)){onVisibility(true);true}} else Modifier).pointerInput(visible,externalPanel,keepVisible,splashBlocking) {
                 if(splashBlocking)return@pointerInput
                 detectTapGestures(onTap={touch {onVisibility(keepVisible||!visible)}},onDoubleTap={offset->
                     val p=player()
                     if(p!=null&&p.isCurrentMediaItemSeekable&&p.duration>0&&!externalPanel) touch {
                         val forward=offset.x>=size.width/2
                         p.seekTo((p.currentPosition+if(forward)10_000 else -10_000).coerceIn(0,p.duration))
-                        seekForward=forward;seekFeedback=if(forward) "+10 секунд" else "−10 секунд";seekInteraction++
+                        seekForward=forward;seekFeedback=if(forward) appText(R.string.player_seek_feedback_forward_ten) else appText(R.string.player_seek_feedback_back_ten);seekInteraction++
                     }
                 })
             })
             if(!splashBlocking) PlayerChrome(visible,Modifier.align(Alignment.TopCenter)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).statusBarsPadding().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,"Назад")}
+                    IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
                     PlayerHeader(title,episodeLabel,Modifier.weight(1f))
                 }
             }
@@ -145,17 +146,17 @@ internal val PlayerMint=Color(0xFF31F5C8)
                         }
                         FlowRow(Modifier.fillMaxWidth().testTag("player-controls-actions"),horizontalArrangement=Arrangement.SpaceBetween,verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
-                            if(episodeCount>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.size(48.dp).testTag("player-previous-episode").playerFocus(),onClick={touch {onEpisode(episodeIndex-1)}}) {Icon(Icons.Rounded.SkipPrevious,"Предыдущая серия")}
-                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch {player()?.seekBack()}}) {Icon(Icons.Rounded.Replay10,"Назад на 10 секунд")}
-                            IconButton(onClick={touch {player()?.let {if(it.playWhenReady) it.pause() else it.play()}}},modifier=Modifier.size(56.dp).testTag("player-play").playerFocus()) {Icon(if(playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,if(playing) "Пауза" else "Воспроизвести",Modifier.size(24.dp))}
-                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch {player()?.seekForward()}}) {Icon(Icons.Rounded.Forward10,"Вперёд на 10 секунд")}
-                            if(episodeCount>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodeCount-1,modifier=Modifier.size(48.dp).testTag("player-next-episode").playerFocus(),onClick={touch {onEpisode(episodeIndex+1)}}) {Icon(Icons.Rounded.SkipNext,"Следующая серия")}
+                            if(episodeCount>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.size(48.dp).testTag("player-previous-episode").playerFocus(),onClick={touch {onEpisode(episodeIndex-1)}}) {Icon(Icons.Rounded.SkipPrevious,appText(R.string.player_previous_episode))}
+                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch {player()?.seekBack()}}) {Icon(Icons.Rounded.Replay10,appText(R.string.player_seek_back_ten))}
+                            IconButton(onClick={touch {player()?.let {if(it.playWhenReady) it.pause() else it.play()}}},modifier=Modifier.size(56.dp).testTag("player-play").playerFocus()) {Icon(if(playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,if(playing) appText(R.string.player_pause) else appText(R.string.player_play),Modifier.size(24.dp))}
+                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch {player()?.seekForward()}}) {Icon(Icons.Rounded.Forward10,appText(R.string.player_seek_forward_ten))}
+                            if(episodeCount>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodeCount-1,modifier=Modifier.size(48.dp).testTag("player-next-episode").playerFocus(),onClick={touch {onEpisode(episodeIndex+1)}}) {Icon(Icons.Rounded.SkipNext,appText(R.string.player_next_episode))}
                             }
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
-                            if(episodeCount>1) IconButton(modifier=Modifier.size(48.dp).testTag("player-episodes").playerFocus(),onClick={touch(onEpisodes)}) {Icon(Icons.Outlined.List,"Выбор серии")}
-                            IconButton(modifier=Modifier.size(48.dp).testTag("player-tracks").playerFocus(),onClick={touch(onTracks)}) {Icon(Icons.Outlined.Subtitles,"Аудио и субтитры")}
-                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch(onVideo)}) {Icon(Icons.Outlined.Settings,"Параметры видео")}
-                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch(onPip)}) {Icon(Icons.Outlined.PictureInPictureAlt,"Картинка в картинке")}
+                            if(episodeCount>1) IconButton(modifier=Modifier.size(48.dp).testTag("player-episodes").playerFocus(),onClick={touch(onEpisodes)}) {Icon(Icons.Outlined.List,appText(R.string.player_choose_episode))}
+                            IconButton(modifier=Modifier.size(48.dp).testTag("player-tracks").playerFocus(),onClick={touch(onTracks)}) {Icon(Icons.Outlined.Subtitles,appText(R.string.player_audio_and_subtitles))}
+                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch(onVideo)}) {Icon(Icons.Outlined.Settings,appText(R.string.player_video_settings))}
+                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch(onPip)}) {Icon(Icons.Outlined.PictureInPictureAlt,appText(R.string.player_picture_in_picture))}
                             }
                         }
                     }

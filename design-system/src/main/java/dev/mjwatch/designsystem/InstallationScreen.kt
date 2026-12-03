@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
@@ -28,14 +29,14 @@ import dev.mjwatch.core.InstallationProgress
  val colors=MaterialTheme.colorScheme
  val heading=remember {BringIntoViewRequester()}
  LaunchedEffect(busy){heading.bringIntoView()}
- val labels=listOf("Проверяем сервер","Устанавливаем TorrServer","Устанавливаем сервис MJWatch","Настраиваем защиту и автозапуск","Проверяем и подключаем приложение")
- Text(if(progress.state=="unreachable") "Связь с сервером прервана" else if(progress.terminal) "Установка приостановлена" else if(!busy) "Проверим состояние сервера" else "Всё настраиваем за вас",modifier=Modifier.bringIntoViewRequester(heading),fontSize=26.sp,fontWeight=FontWeight.Bold)
+ val labels=listOf(appText(R.string.management_checking_the_server),appText(R.string.management_installing_torrserver),appText(R.string.management_installing_the_mjwatch_service),appText(R.string.management_setting_up_security_and_automatic_startup),appText(R.string.management_verifying_and_connecting_the_app))
+ Text(if(progress.state=="unreachable") appText(R.string.management_connection_to_the_server_was_lost) else if(progress.terminal) appText(R.string.management_installation_paused) else if(!busy) appText(R.string.management_we_ll_check_the_server_status) else appText(R.string.management_we_re_setting_everything_up_for),modifier=Modifier.bringIntoViewRequester(heading),fontSize=26.sp,fontWeight=FontWeight.Bold)
  SettingsGroup(tv) {
   labels.forEachIndexed {index,label->
    val active=index==progress.index
    val done=progress.index>index
    Row(Modifier.fillMaxWidth().background(if(active) colors.onSurface.copy(alpha=.04f) else androidx.compose.ui.graphics.Color.Transparent).padding(16.dp).semantics(mergeDescendants=true){
-    stateDescription=when {done->"Завершено";active&&progress.state=="unreachable"->"Связь прервана";active&&progress.terminal->"Остановлено";active&&busy->"Выполняется";else->"Ожидает проверки"}
+    stateDescription=when {done->appText(R.string.management_done);active&&progress.state=="unreachable"->appText(R.string.management_connection_lost);active&&progress.terminal->appText(R.string.management_stopped);active&&busy->appText(R.string.management_in_progress);else->appText(R.string.management_waiting_for_verification)}
    },verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
     when {
      done->Icon(Icons.Outlined.Check,null,Modifier.size(28.dp).background(colors.primary,CircleShape).padding(4.dp),tint=colors.onPrimary)
@@ -48,44 +49,44 @@ import dev.mjwatch.core.InstallationProgress
    if(index<labels.lastIndex)SettingsDivider()
   }
  }
- Text(message.ifBlank{"Ожидаем подтверждение текущего этапа."},color=if(progress.attention)colors.error else colors.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
- Text("Можно закрыть приложение. Если серверная задача уже запущена, установка продолжится. После возврата проверьте состояние.",color=colors.onSurfaceVariant)
- Action(if(details)"Скрыть подробности" else "Подробности",tv,secondary=true,icon=Icons.Outlined.ReceiptLong){details=!details}
+ Text(message.ifBlank{appText(R.string.management_waiting_for_confirmation_of_the_current)},color=if(progress.attention)colors.error else colors.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
+ Text(appText(R.string.management_you_can_close_the_app_if),color=colors.onSurfaceVariant)
+ Action(if(details)appText(R.string.management_hide_details) else appText(R.string.management_details),tv,secondary=true,icon=Icons.Outlined.ReceiptLong){details=!details}
  if(details) {
   Column(Modifier.fillMaxWidth().background(colors.surface,RoundedCornerShape(16.dp)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-   Text("Диагностика установки",fontWeight=FontWeight.Bold)
+   Text(appText(R.string.management_installation_diagnostics),fontWeight=FontWeight.Bold)
    Text(progress.diagnostic)
-   Text("Отчёт содержит только этап, состояние, код и время ответа сервера.",color=colors.onSurfaceVariant)
-   Action("Скопировать диагностику",tv,secondary=true){clipboard.setText(AnnotatedString(progress.diagnostic))}
+   Text(appText(R.string.management_the_report_contains_only_the_step),color=colors.onSurfaceVariant)
+   Action(appText(R.string.management_copy_diagnostics),tv,secondary=true){clipboard.setText(AnnotatedString(progress.diagnostic))}
   }
  }
- if(busy)Action("Остановить на безопасной границе",tv,secondary=true,onClick=onCancel)
+ if(busy)Action(appText(R.string.management_stop_at_a_safe_point),tv,secondary=true,onClick=onCancel)
  else {
-  Action("Проверить состояние и подключиться",tv,Modifier.fillMaxWidth(),onClick=onRetry)
-  Action("Повторить установку",tv,secondary=true,onClick=onRestart)
-  Action("Вернуться к SSH-параметрам",tv,secondary=true,onClick=onEdit)
+  Action(appText(R.string.management_check_status_and_connect),tv,Modifier.fillMaxWidth(),onClick=onRetry)
+  Action(appText(R.string.management_retry_installation),tv,secondary=true,onClick=onRestart)
+  Action(appText(R.string.management_back_to_ssh_settings),tv,secondary=true,onClick=onEdit)
  }
 }
 
 @Composable internal fun InstallationReady(tv:Boolean,onOpen:()->Unit,onTmdb:()->Unit,onUsers:()->Unit) {
  val colors=MaterialTheme.colorScheme
  Icon(Icons.Outlined.Check,null,Modifier.size(64.dp).background(colors.primary,CircleShape).padding(12.dp),tint=colors.onPrimary)
- Text("Сервер готов",fontSize=28.sp,fontWeight=FontWeight.Bold)
- Text("Сервер готов. Приложение уже подключено.",color=colors.onSurfaceVariant)
+ Text(appText(R.string.management_server_ready),fontSize=28.sp,fontWeight=FontWeight.Bold)
+ Text(appText(R.string.management_the_server_is_ready_the_app),color=colors.onSurfaceVariant)
  SettingsGroup(tv) {
-  listOf("TorrServer установлен","История синхронизируется","Вы — администратор").forEachIndexed {index,label->
+  listOf(appText(R.string.management_torrserver_installed),appText(R.string.management_history_is_syncing),appText(R.string.management_you_re_the_administrator)).forEachIndexed {index,label->
    Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(14.dp),verticalAlignment=Alignment.CenterVertically){
     Icon(Icons.Outlined.CheckBox,null,tint=colors.primary);Text(label)
    }
    if(index<2)SettingsDivider()
   }
  }
- Text("Можно настроить позже",fontWeight=FontWeight.Bold)
+ Text(appText(R.string.management_you_can_set_this_up_later),fontWeight=FontWeight.Bold)
  SettingsGroup(tv) {
-  SettingsActionRow(Icons.Outlined.Layers,"TMDB и каталог","Добавить API-ключ",tv,onTmdb)
+  SettingsActionRow(Icons.Outlined.Layers,appText(R.string.management_tmdb_and_catalog),appText(R.string.management_add_api_key),tv,onTmdb)
   SettingsDivider()
-  SettingsActionRow(Icons.Outlined.People,"Пользователи","Пригласить семью",tv,onUsers)
+  SettingsActionRow(Icons.Outlined.People,appText(R.string.management_users),appText(R.string.management_invite_family),tv,onUsers)
  }
- Action("Открыть приложение",tv,Modifier.fillMaxWidth(),icon=Icons.Outlined.PlayArrow,onClick=onOpen)
- Text("Источник раздач настраивается отдельно",color=colors.onSurfaceVariant)
+ Action(appText(R.string.management_open_app),tv,Modifier.fillMaxWidth(),icon=Icons.Outlined.PlayArrow,onClick=onOpen)
+ Text(appText(R.string.management_set_up_the_release_source_separately),color=colors.onSurfaceVariant)
 }

@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,19 +25,19 @@ import dev.mjwatch.core.*
     fun leave(){controller.dismiss();model.back()}
     BackHandler {if(!state.busy)leave()}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Text("Вас пригласили в MJWatch",fontSize=28.sp,fontWeight=FontWeight.Bold,modifier=Modifier.semantics{heading()})
+        Text(appText(R.string.management_you_ve_been_invited_to_mjwatch),fontSize=28.sp,fontWeight=FontWeight.Bold,modifier=Modifier.semantics{heading()})
         if(link!=null) {
             Text(endpoint(link.url).let {it.host+if(it.port!=443)":${it.port}" else ""},color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Придумайте пароль для своего аккаунта. История и избранное будут храниться отдельно.")
-            if(model.state.value.config.historyEnabled)Text("После регистрации приложение переключится на новый аккаунт. Данные прежнего аккаунта сохранятся на устройстве.")
-            key(link){ServerSecret(password,{password=it},"Придумайте пароль · от 10 символов")
-            ServerSecret(confirmation,{confirmation=it},"Повторите пароль")}
+            Text(appText(R.string.management_choose_a_password_for_your_account))
+            if(model.state.value.config.historyEnabled)Text(appText(R.string.management_after_registration_the_app_will_switch))
+            key(link){ServerSecret(password,{password=it},appText(R.string.management_choose_a_password_at_least_10))
+            ServerSecret(confirmation,{confirmation=it},appText(R.string.management_repeat_password))}
             OperationMessage(state.message,error=true)
-            Action(if(state.busy)"Регистрируем…" else "Создать аккаунт и войти",tv,Modifier.fillMaxWidth(),enabled=!state.busy&&password.length>=10&&password==confirmation){controller.register(password,confirmation){password="";confirmation="";model.page("home")}}
-            Text("Продолжая, вы принимаете приглашение на указанный сервер. Пароль передаётся только ему по защищённому соединению.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick={certificate=!certificate},enabled=!state.busy){Text("Проверить сервер")}
-            if(certificate){Text(link.url);Text(if(link.pin.isBlank())"Сертификат проверяет Android." else "Отпечаток сертификата из приглашения:\n"+link.pin.chunked(2).joinToString(":").uppercase())}
+            Action(if(state.busy)appText(R.string.management_creating_account) else appText(R.string.management_create_account_and_sign_in),tv,Modifier.fillMaxWidth(),enabled=!state.busy&&password.length>=10&&password==confirmation){controller.register(password,confirmation){password="";confirmation="";model.page("home")}}
+            Text(appText(R.string.management_by_continuing_you_accept_the_invitation),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick={certificate=!certificate},enabled=!state.busy){Text(appText(R.string.management_verify_server))}
+            if(certificate){Text(link.url);Text(if(link.pin.isBlank())appText(R.string.management_android_verifies_the_certificate) else appText(R.string.management_certificate_fingerprint_from_the_invitation_n)+link.pin.chunked(2).joinToString(":").uppercase())}
         } else OperationMessage(state.message,error=true)
-        TextButton(onClick={leave()},enabled=!state.busy){Text("Отмена")}
+        TextButton(onClick={leave()},enabled=!state.busy){Text(appText(R.string.management_cancel))}
     }
 }

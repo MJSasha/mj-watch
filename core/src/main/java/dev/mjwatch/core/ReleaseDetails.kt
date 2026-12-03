@@ -60,6 +60,21 @@ fun releaseVoices(title:String):Set<String> = voicePatterns.mapNotNullTo(linkedS
     label.takeIf {pattern.containsMatchIn(title)}
 }
 
+/** Display filter values without changing keys used for matching or saved preferences. */
+fun releaseFacetLabel(value: String): String {
+    val label = when (value) {
+        "Все" -> R.string.core_release_filter_all
+        "Не указано" -> R.string.core_release_resolution_unknown
+        "Дубляж" -> R.string.core_release_voice_dub
+        "Многоголосая" -> R.string.core_release_voice_multiple
+        "Двухголосая" -> R.string.core_release_voice_two
+        "Одноголосая" -> R.string.core_release_voice_one
+        "Оригинал" -> R.string.core_release_voice_original
+        else -> return value
+    }
+    return appTextOr(label, value)
+}
+
 data class ReleaseFilter(val quality:String="Все",val season:Int?=null,val voice:String?=null) {
     fun matches(release:Release):Boolean = (quality=="Все"||release.resolution==quality)&&
         (season==null||season in seasonNumbers(release.title))&&(voice==null||voice in releaseVoices(release.title))

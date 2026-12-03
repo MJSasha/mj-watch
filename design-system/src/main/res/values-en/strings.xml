@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_time_remaining">About %1$s remaining</string>
+    <string name="app_language_title">App language</string>
+    <string name="app_language_system">System default</string>
+    <string name="app_language_close">Close</string>
+</resources>

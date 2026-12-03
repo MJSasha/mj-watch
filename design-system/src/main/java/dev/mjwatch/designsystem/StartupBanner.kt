@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.os.Build
@@ -107,7 +109,7 @@ fun StartupBanner(
             }
             .clearAndSetSemantics {
                 if (waiting) {
-                    contentDescription = "MJWatch. Запускаем приложение"
+                    contentDescription = appText(R.string.watch_starting_mjwatch)
                     progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
                 } else hideFromAccessibility()
             },

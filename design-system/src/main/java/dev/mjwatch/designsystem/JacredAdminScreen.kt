@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import android.net.Uri
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -76,7 +77,7 @@ internal fun SearchAdminScreen(
     if (error.isBlank()) LaunchedEffect(Unit) {
         try {
             connect { address = it }
-            error = "Сеанс админки завершён. Откройте её заново."
+            error = appText(R.string.management_the_admin_session_has_ended_open)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -92,8 +93,8 @@ internal fun SearchAdminScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Админка $service", style = MaterialTheme.typography.titleLarge)
-                Action("Закрыть", tv, Modifier.tvDialogStartFocus(tv), secondary = true, onClick = onClose)
+                Text(appText(R.string.management_admin_console, service.toString()), style = MaterialTheme.typography.titleLarge)
+                Action(appText(R.string.management_close), tv, Modifier.tvDialogStartFocus(tv), secondary = true, onClick = onClose)
             }
             val connection = address
             if (connection != null && error.isBlank()) {
@@ -102,7 +103,7 @@ internal fun SearchAdminScreen(
                 Text(error, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
             } else {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Подключаемся к админке…", Modifier.padding(16.dp))
+                Text(appText(R.string.management_connecting_to_the_admin_console), Modifier.padding(16.dp))
             }
         }
     }
@@ -135,13 +136,13 @@ private fun SearchAdminWebView(address: SearchAdminAddress, service: String, mod
                         )
 
                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                        if (request.isForMainFrame) onError("Не удалось открыть веб-админку $service.")
+                        if (request.isForMainFrame) onError(appText(R.string.management_could_not_open_the_web_admin, service.toString()))
                     }
 
                     override fun onReceivedHttpError(
                         view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse,
                     ) {
-                        if (request.isForMainFrame) onError("Веб-админка $service ответила HTTP ${errorResponse.statusCode}.")
+                        if (request.isForMainFrame) onError(appText(R.string.management_the_web_admin_console_returned_http, service.toString(), (errorResponse.statusCode).toString()))
                     }
                 }
                 val browser = this
@@ -152,7 +153,7 @@ private fun SearchAdminWebView(address: SearchAdminAddress, service: String, mod
                 ) { stored ->
                     if (browser.tag == true) {
                         if (stored) browser.loadUrl(if (service == "JacRed") "${address.origin}/settings" else address.origin)
-                        else onError("Устройство не сохранило сеанс админки $service.")
+                        else onError(appText(R.string.management_the_device_could_not_save_the, service.toString()))
                     }
                 }
             }

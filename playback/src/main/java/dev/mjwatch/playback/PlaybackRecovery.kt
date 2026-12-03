@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appTextOr
 import dev.mjwatch.core.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
@@ -12,7 +13,7 @@ internal fun recoverablePlaybackError(code:Int,httpStatus:Int?,managed:Boolean):
 internal suspend fun recoverTorrent(gateway:StreamGateway,release:Release,handleId:String,expectedHash:String,path:String):TorrentHandle=withTimeout(60_000) {
     var handle=try {gateway.status(handleId)} catch(e:HttpFailure) {if(e.status!=404)throw e;gateway.add(release)}
     while(handle.files.isEmpty()) {delay(1000);handle=gateway.status(handle.hash)}
-    check(expectedHash.isBlank()||(handle.contentHash ?: handle.hash).equals(expectedHash,true)) {"Раздача изменилась. Выберите её заново."}
-    check(handle.files.count {it.path==path}==1) {"Исходный файл недоступен. Выберите его заново."}
+    check(expectedHash.isBlank()||(handle.contentHash ?: handle.hash).equals(expectedHash,true)) {appTextOr(R.string.player_release_changed, "Раздача изменилась. Выберите её заново.")}
+    check(handle.files.count {it.path==path}==1) {appTextOr(R.string.player_original_file_unavailable, "Исходный файл недоступен. Выберите его заново.")}
     handle
 }

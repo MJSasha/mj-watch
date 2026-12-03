@@ -1,4 +1,6 @@
 package dev.mjwatch.tv
+import android.content.Context
+import dev.mjwatch.core.AppLanguage
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,6 +10,8 @@ import dev.mjwatch.designsystem.WatchApp
 import dev.mjwatch.designsystem.WatchModel
 import dev.mjwatch.designsystem.coldStartupWindow
 class MainActivity: ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         val startupWindow=coldStartupWindow(restored = savedInstanceState != null)

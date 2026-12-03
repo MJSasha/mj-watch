@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import dev.mjwatch.core.appText
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
@@ -82,7 +83,7 @@ class PlaybackTracksTest {
                 await { player.selectedSubtitleLabel() == "Subtitle Alpha" }
                 choose("Subtitle Beta")
                 await { player.selectedSubtitleLabel() == "Subtitle Beta" }
-                choose("Субтитры выключены")
+                choose(appText(R.string.player_subtitles_off))
                 await { !player.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT) }
                 scenario.onActivity {
                     assertFalse(player.trackSelectionParameters.overrides.values.any { it.type == C.TRACK_TYPE_TEXT })

@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 internal fun prowlarrReleases(data: JSONObject): List<Release> {
     val rows = data.getJSONArray("Results")
-    require(rows.length() <= 500) { "Ответ Prowlarr превышает лимит 500 раздач" }
+    require(rows.length() <= 500) { appTextOr(R.string.core_the_prowlarr_response_exceeds_the_limit_of, "Ответ Prowlarr превышает лимит 500 раздач") }
     return (0 until rows.length()).mapNotNull { index ->
         val row = rows.getJSONObject(index)
         val magnet = row.optString("magnet").takeIf { runCatching { validateMagnet(it) }.isSuccess }

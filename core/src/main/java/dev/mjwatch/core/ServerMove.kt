@@ -9,10 +9,10 @@ class ServerMove internal constructor(
     private val serverId:String,
     private val serverEpoch:String,
     private val migrationId:String,
-):IOException("Сервер переехал. Проверяем подключение к новому адресу.") {
+):IOException(appTextOr(R.string.core_the_server_has_moved_checking_the_connection, "Сервер переехал. Проверяем подключение к новому адресу.")) {
     internal fun verify(identity:JSONObject) {
-        check(identity.optString("serverId")==serverId) {"На новом адресе найден другой сервер"}
-        check(identity.optString("serverEpoch")==serverEpoch&&identity.optString("migrationId")==migrationId) {"На новом сервере другая версия данных"}
+        check(identity.optString("serverId")==serverId) {appTextOr(R.string.core_a_different_server_was_found_at_the, "На новом адресе найден другой сервер")}
+        check(identity.optString("serverEpoch")==serverEpoch&&identity.optString("migrationId")==migrationId) {appTextOr(R.string.core_the_new_server_has_a_different_data, "На новом сервере другая версия данных")}
     }
 }
 
@@ -26,7 +26,7 @@ internal fun serverMove(config:Config,error:HttpFailure):ServerMove? {
     val ca=payload.optString("ca")
     if(target==null||target.scheme!="https"||target.origin()==endpoint(config.managedUrl).origin()||
         payload.optString("serverId")!=config.serverId||serverEpoch.isBlank()||migrationId.isBlank()||ca.isBlank()) {
-        throw IOException("Сервер сообщил некорректные настройки переноса")
+        throw IOException(appTextOr(R.string.core_the_server_reported_invalid_migration_settings, "Сервер сообщил некорректные настройки переноса"))
     }
     return ServerMove(target.toString(),ca,config.serverId,serverEpoch,migrationId)
 }

@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -60,10 +62,10 @@ internal fun PersonalTop(config: Config, model: WatchModel, tv: Boolean, restore
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when {
-            result == null -> item { LoadingIndicator("Загружаем оценки…") }
-            result?.isFailure == true -> item { OperationMessage("Не удалось загрузить оценки", error = true) }
+            result == null -> item { LoadingIndicator(appText(R.string.watch_loading_ratings)) }
+            result?.isFailure == true -> item { OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true) }
             titles.isEmpty() -> item {
-                Empty("Мой топ пока пуст", "Здесь появятся фильмы и сериалы, которые вы оценили", tv, "Открыть поиск") {
+                Empty(appText(R.string.watch_no_ratings_yet), appText(R.string.watch_movies_and_series_you_rate_will_appear_2), tv, appText(R.string.watch_open_search)) {
                     model.page("search")
                 }
             }
@@ -105,7 +107,7 @@ internal fun RatedTitleCard(
                 Text(title.title,
                     style = if (compact && !tv) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold)
-                val subtitle = listOfNotNull(title.year?.toString(), "Сериал".takeIf { title.kind == "tv" })
+                val subtitle = listOfNotNull(title.year?.toString(), appText(R.string.watch_series).takeIf { title.kind == "tv" })
                 if (subtitle.isNotEmpty()) Text(subtitle.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text("${rating.score}/10", style = MaterialTheme.typography.titleMedium,
@@ -122,7 +124,7 @@ internal fun MovieRatingToggle(tv: Boolean, ratings: TitleRatings) {
     }.collectAsState(initial = true)
     var error by remember { mutableStateOf(false) }
     SettingsToggle(
-        label = "Оценка фильма",
+        label = appText(R.string.watch_movie_rating),
         checked = enabled,
         onCheckedChange = { value ->
             scope.launch {
@@ -134,9 +136,9 @@ internal fun MovieRatingToggle(tv: Boolean, ratings: TitleRatings) {
                 }
             }
         },
-        description = "Предлагать после просмотра",
+        description = appText(R.string.watch_ask_after_playback),
         icon = Icons.Outlined.StarBorder,
         contentPadding = if (tv) PaddingValues(16.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp),
     )
-    if (error) OperationMessage("Не удалось сохранить настройку", error = true)
+    if (error) OperationMessage(appText(R.string.watch_could_not_save_setting), error = true)
 }

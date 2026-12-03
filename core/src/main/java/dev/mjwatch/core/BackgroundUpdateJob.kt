@@ -95,15 +95,15 @@ class BackgroundUpdateJob : JobService() {
         if (!manager.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Обновления MJ Watch", NotificationManager.IMPORTANCE_DEFAULT))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.core_mj_watch_updates), NotificationManager.IMPORTANCE_DEFAULT))
         if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return false
         launch.setAction(OPEN_UPDATES).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val destination = PendingIntent.getActivity(this, ID, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         manager.notify(ID, Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Обновление MJ Watch готово")
-            .setContentText("Версия ${update.versionName} загружена. Нажмите, чтобы установить.")
+            .setContentTitle(appText(R.string.core_mj_watch_update_ready))
+            .setContentText(appText(R.string.core_version_has_been_downloaded_tap_to_install, update.versionName))
             .setContentIntent(destination)
             .setAutoCancel(true)
             .build())

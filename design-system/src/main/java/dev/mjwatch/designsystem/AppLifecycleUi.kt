@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,12 +21,12 @@ import dev.mjwatch.core.UpdateState
 
 @Composable fun ExitAppDialog(tv:Boolean,onDismiss:()->Unit,onExit:()->Unit) {
     val focus=remember {FocusRequester()}
-    AlertDialog(onDismissRequest=onDismiss,title={Text("Выйти из MJWatch?")},text={Text("Воспроизведение и загрузка обновления остановятся. Настройки и история сохранятся.")},
-        confirmButton={Action("Выйти",tv,onClick=onExit)},
+    AlertDialog(onDismissRequest=onDismiss,title={Text(appText(R.string.watch_exit_mjwatch))},text={Text(appText(R.string.watch_playback_and_update_downloads_will_stop_settings))},
+        confirmButton={Action(appText(R.string.watch_exit),tv,onClick=onExit)},
         dismissButton={
             val windowFocused=LocalWindowInfo.current.isWindowFocused
             LaunchedEffect(windowFocused) {if(tv&&windowFocused)focus.requestFocus()}
-            Action("Остаться",tv,Modifier.focusRequester(focus),secondary=true,onClick=onDismiss)
+            Action(appText(R.string.watch_stay),tv,Modifier.focusRequester(focus),secondary=true,onClick=onDismiss)
         })
 }
 
@@ -33,20 +35,20 @@ import dev.mjwatch.core.UpdateState
     val update=state.available ?: return
     val focus=remember {FocusRequester()}
     val fraction=(state.downloaded.toFloat()/update.size.coerceAtLeast(1)).coerceIn(0f,1f)
-    AlertDialog(onDismissRequest={if(state.ready!=null)onDismiss()},title={Text(if(state.ready!=null) "Обновление готово" else "Загрузка MJWatch ${update.versionName}")},text={
+    AlertDialog(onDismissRequest={if(state.ready!=null)onDismiss()},title={Text(if(state.ready!=null) appText(R.string.watch_update_ready) else appText(R.string.watch_downloading_mjwatch_1, update.versionName))},text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             if(state.ready==null) {
             Text("${(fraction*100).toInt()}%",fontSize=28.sp,fontWeight=FontWeight.Bold)
             LinearProgressIndicator(progress={fraction},modifier=Modifier.fillMaxWidth().height(8.dp).testTag("update-download-progress"))
-            Text("Загружено ${state.downloaded/1024/1024} из ${update.size/1024/1024} МБ")
+            Text(appText(R.string.watch_downloaded_1_of_2_mb, state.downloaded/1024/1024, update.size/1024/1024))
             if (state.downloading) DownloadEstimate(update.versionCode, update.size, state.downloaded)
-            Text(if(state.downloaded>=update.size) "Проверяем APK и подпись…" else "После загрузки проверим APK. Установку подтверждает Android.")
-            } else Text("MJWatch ${update.versionName} загружен. APK и подпись проверены. Можно установить обновление.")
+            Text(if(state.downloaded>=update.size) appText(R.string.watch_verifying_apk_and_signature) else appText(R.string.watch_the_apk_will_be_verified_after_download))
+            } else Text(appText(R.string.watch_mjwatch_1_is_ready_to_install_the, update.versionName))
         }
     },confirmButton={
         val windowFocused=LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(windowFocused,state.ready) {if(tv&&windowFocused)focus.requestFocus()}
         if(state.ready!=null) installButton(Modifier.focusRequester(focus))
-        else Action("Отменить загрузку",tv,Modifier.focusRequester(focus),secondary=true,onClick=onCancel)
-    },dismissButton={if(state.ready!=null)Action("Позже",tv,secondary=true,onClick=onDismiss)})
+        else Action(appText(R.string.watch_cancel_download),tv,Modifier.focusRequester(focus),secondary=true,onClick=onCancel)
+    },dismissButton={if(state.ready!=null)Action(appText(R.string.watch_later),tv,secondary=true,onClick=onDismiss)})
 }

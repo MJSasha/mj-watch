@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import android.app.NotificationManager
 import android.os.Build
 import android.content.Intent
@@ -47,38 +49,38 @@ import kotlinx.coroutines.*
     val entryFocus=remember {FocusRequester()}
     LaunchedEffect(tv,compact) {if(tv&&!compact) {withFrameNanos {};entryFocus.requestFocus()}}
     @Composable fun UpdateButton(text:String,enabled:Boolean=true,loading:Boolean=false,action:()->Unit) {
-        Action(text,tv,Modifier.fillMaxWidth(),enabled=enabled,secondary=text in setOf("GitHub Releases","Загрузить заново","Отменить загрузку"),loading=loading,onClick=action)
+        Action(text,tv,Modifier.fillMaxWidth(),enabled=enabled,secondary=text in setOf("GitHub Releases",appText(R.string.watch_download_again),appText(R.string.watch_cancel_download)),loading=loading,onClick=action)
     }
     if(!compact||state.available!=null) Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         SettingsGroup(tv,featured=compact) {Row(Modifier.fillMaxWidth().padding(20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer,RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center) {Icon(Icons.Outlined.SystemUpdate,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(28.dp))}
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(if(compact) "Доступно обновление" else "MJWatch",fontSize=21.sp,fontWeight=FontWeight.Bold)
-                Text(if(compact) state.available?.let {"${it.versionName} · сборка ${it.versionCode}"}.orEmpty() else "Установлена ${manager.versionName} · сборка ${manager.versionCode}",fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if(compact) appText(R.string.watch_update_available) else "MJWatch",fontSize=21.sp,fontWeight=FontWeight.Bold)
+                Text(if(compact) state.available?.let {appText(R.string.watch_1_build_2, it.versionName, it.versionCode)}.orEmpty() else appText(R.string.watch_installed_1_build_2, manager.versionName, manager.versionCode),fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }}
         if(!compact) {
-            SettingsCard("Проверка обновлений",Icons.Outlined.Update,tv) {
-            SettingsToggle("Автопроверка",state.automatic,{manager.automatic(it)},modifier=Modifier.focusRequester(entryFocus),
-                description=if(tv) "При открытии приложения" else "Проверка и фоновая загрузка")
-            if(tv) SettingsHint("Проверяем GitHub не чаще раза в 15 минут. Загрузка начинается по нажатию, установку подтверждает Android.")
+            SettingsCard(appText(R.string.watch_check_for_updates),Icons.Outlined.Update,tv) {
+            SettingsToggle(appText(R.string.watch_automatic_checks),state.automatic,{manager.automatic(it)},modifier=Modifier.focusRequester(entryFocus),
+                description=if(tv) appText(R.string.watch_when_opening_the_app) else appText(R.string.watch_check_and_download_in_background))
+            if(tv) SettingsHint(appText(R.string.watch_mjwatch_checks_github_at_most_once_every))
             else {
-                SettingsHint("APK загружается в фоне через безлимитную сеть. Когда он готов, MJ Watch присылает уведомление. Установку подтверждает Android.")
+                SettingsHint(appText(R.string.watch_mjwatch_downloads_the_apk_in_the_background))
                 if(state.automatic) UpdateNotificationPermission()
             }
-            UpdateButton(if(state.checking) "Проверка…" else "Проверить сейчас",!state.checking&&!state.downloading,loading=state.checking) {manager.check()}
+            UpdateButton(if(state.checking) appText(R.string.watch_checking) else appText(R.string.watch_check_now),!state.checking&&!state.downloading,loading=state.checking) {manager.check()}
             }
-            SettingsGroup(tv) {SettingsActionRow(Icons.Outlined.OpenInNew,"GitHub Releases","Все версии и APK",tv) {try {context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/MJSasha/mj-watch/releases")))} catch(_:Exception) {error="На устройстве нет браузера"}}}
+            SettingsGroup(tv) {SettingsActionRow(Icons.Outlined.OpenInNew,"GitHub Releases",appText(R.string.watch_all_versions_and_apks),tv) {try {context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/MJSasha/mj-watch/releases")))} catch(_:Exception) {error=appText(R.string.watch_no_browser_available_on_this_device)}}}
         }
         state.available?.let {update->
-            if(!compact) Text("Доступна ${update.versionName} · сборка ${update.versionCode} · ${update.size/1024/1024} МБ",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+            if(!compact) Text(appText(R.string.watch_1_available_build_2_3_mb, update.versionName, update.versionCode, update.size/1024/1024),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
             if(state.downloading) {
-                Text("Обновление загружается…")
+                Text(appText(R.string.watch_downloading_update))
                 DownloadEstimate(update.versionCode, update.size, state.downloaded)
             } else if(state.ready!=null) {
                 UpdateInstallAction(manager,tv,Modifier.fillMaxWidth())
-                UpdateButton("Загрузить заново") {manager.download()}
-            } else UpdateButton("Скачать обновление",!state.checking) {manager.download()}
+                UpdateButton(appText(R.string.watch_download_again)) {manager.download()}
+            } else UpdateButton(appText(R.string.watch_download_update),!state.checking) {manager.download()}
         }
         if(state.message.isNotBlank()) Text(state.message,Modifier.semantics {liveRegion=LiveRegionMode.Polite},color=MaterialTheme.colorScheme.onSurfaceVariant)
         if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
@@ -123,10 +125,10 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
         val dismiss: () -> Unit = { offeredVersion = null }
         AlertDialog(
             onDismissRequest = dismiss,
-            title = { Text("Обновить MJ Watch?") },
-            text = { Text("Доступна версия ${update.versionName}. Установку подтверждает Android.") },
+            title = { Text(appText(R.string.watch_update_mjwatch)) },
+            text = { Text(appText(R.string.watch_version_1_is_available_android_will_ask, update.versionName)) },
             confirmButton = {
-                if (state.ready == null) Action("Обновить", tv) {
+                if (state.ready == null) Action(appText(R.string.watch_update), tv) {
                     manager.download()
                     dismiss()
                 } else UpdateInstallAction(manager, tv, onOfferFinished = dismiss)
@@ -134,7 +136,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
             dismissButton = {
                 val dialogFocused = LocalWindowInfo.current.isWindowFocused
                 LaunchedEffect(dialogFocused) { if (tv && dialogFocused) laterFocus.requestFocus() }
-                Action("Позже", tv, Modifier.focusRequester(laterFocus), secondary = true, onClick = dismiss)
+                Action(appText(R.string.watch_later), tv, Modifier.focusRequester(laterFocus), secondary = true, onClick = dismiss)
             },
         )
     }
@@ -177,7 +179,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
                     manager.download()
                     onOfferFinished()
                 } else {
-                    checkNotNull(apk) { "APK не прошёл проверку" }
+                    checkNotNull(apk) { appText(R.string.watch_apk_verification_failed) }
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
                     PlaybackActivity.stopActivePlayback()
                     context.startActivity(Intent(Intent.ACTION_VIEW)
@@ -188,7 +190,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "Не удалось открыть установщик. Загрузите APK снова или откройте GitHub Releases"
+                error = appText(R.string.watch_could_not_open_the_installer_download_the)
             } finally {
                 installing = false
             }
@@ -201,7 +203,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
     } else null
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         val allowed=remember(lifecycleState) {context.packageManager.canRequestPackageInstalls()}
-        val label = if (onOfferFinished != null) "Обновить" else if (allowed) "Установить обновление" else "Разрешить установку"
+        val label = if (onOfferFinished != null) appText(R.string.watch_update) else if (allowed) appText(R.string.watch_install_update) else appText(R.string.watch_allow_installation)
         Action(label,tv,modifier,enabled=!installing) {
             if (installing) return@Action
             if (allowed) {
@@ -215,7 +217,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
                     }
                 } catch (_: Exception) {
                     installing = false
-                    error = "Откройте настройки Android и разрешите установку из MJWatch"
+                    error = appText(R.string.watch_open_android_settings_and_allow_installation_from)
                 }
             }
         }
@@ -236,7 +238,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    if (!allowed) Action("Разрешить уведомления", false, Modifier.fillMaxWidth(), secondary=true) {
+    if (!allowed) Action(appText(R.string.watch_allow_notifications), false, Modifier.fillMaxWidth(), secondary=true) {
         val prefs = context.getSharedPreferences("update-notifications", 0)
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&

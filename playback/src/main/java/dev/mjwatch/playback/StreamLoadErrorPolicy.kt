@@ -1,6 +1,7 @@
 @file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
 import androidx.media3.common.C
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -35,6 +36,10 @@ internal class StreamLoadErrorPolicy:DefaultLoadErrorHandlingPolicy(3) {
 }
 
 internal fun streamLimitStatus(scope:String)=PlaybackStatus(
-    "Достигнут лимит просмотров",
-    (if(scope=="account")"На вашем аккаунте уже занят лимит одновременных просмотров. " else "На сервере уже занят лимит одновременных просмотров. ")+
-        "Остановите видео на другом устройстве и нажмите «Повторить». Владелец может посмотреть активные просмотры и остановить их в настройках TorrServer.",retry=true)
+    appText(R.string.player_limit_reached),
+    appText(
+        if(scope=="account") R.string.player_account_playback_limit else R.string.player_server_playback_limit,
+        appText(R.string.player_stop_another_stream_to_retry),
+    ),
+    retry=true,
+)

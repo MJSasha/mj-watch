@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.People
@@ -24,7 +26,7 @@ import java.util.Date
 
 private data class PlaybackViewer(val id:String,val account:String,val device:String,val file:String,val startedAt:String,val download:Boolean) {
     val label get() = listOf(account,device).filter {it.isNotBlank()}.joinToString(" · ")
-    val action get() = if(download) "Остановить загрузку" else "Остановить просмотр"
+    val action get() = if(download) appText(R.string.watch_stop_download) else appText(R.string.watch_stop_playback)
 }
 
 @Composable
@@ -56,7 +58,7 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
                 } catch(e:CancellationException) {
                     throw e
                 } catch(e:Exception) {
-                    loadError=if(e is HttpFailure&&e.status==404)"Обновите сервер, чтобы видеть активные просмотры." else safeError(e)
+                    loadError=if(e is HttpFailure&&e.status==404)appText(R.string.watch_update_the_server_to_see_active_streams) else safeError(e)
                     if(e is HttpFailure&&e.status==404) break
                 }
                 delay(5_000)
@@ -87,20 +89,20 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
                             stopping=false
                         }
                     }
-                }){Text("Остановить")}
+                }){Text(appText(R.string.watch_stop))}
             },
-            dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirmation=null}){Text("Отмена")}}
+            dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirmation=null}){Text(appText(R.string.watch_cancel_2))}}
         )
     }
 
-    SettingsCard("Активные просмотры и загрузки",Icons.Outlined.People,tv) {
+    SettingsCard(appText(R.string.watch_active_streams_and_downloads),Icons.Outlined.People,tv) {
         if((viewers==null&&loadError.isBlank())||stopping) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if(viewers?.isEmpty()==true&&loadError.isBlank()) Text("Активных просмотров и загрузок нет")
+        if(viewers?.isEmpty()==true&&loadError.isBlank()) Text(appText(R.string.watch_no_active_streams_or_downloads))
         viewers.orEmpty().forEach {viewer->
             key(viewer.id) {
                 Text(viewer.label,style=MaterialTheme.typography.titleSmall)
                 if(viewer.file.isNotBlank()) Text(viewer.file,style=MaterialTheme.typography.bodySmall)
-                if(viewer.startedAt.isNotBlank()) Text("Начало в ${viewer.startedAt}",style=MaterialTheme.typography.bodySmall)
+                if(viewer.startedAt.isNotBlank()) Text(appText(R.string.watch_started_at_1, viewer.startedAt),style=MaterialTheme.typography.bodySmall)
                 TextButton(enabled=!stopping,modifier=Modifier.tvFocusRing(tv),onClick={confirmation=viewer}){Text(viewer.action)}
                 HorizontalDivider()
             }
@@ -108,6 +110,6 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
         listOf(loadError,stopError).filter {it.isNotBlank()}.forEach {
             Text(it,style=MaterialTheme.typography.bodySmall,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
         }
-        TextButton(enabled=!stopping,modifier=Modifier.tvFocusRing(tv),onClick={refresh++}){Text("Обновить список")}
+        TextButton(enabled=!stopping,modifier=Modifier.tvFocusRing(tv),onClick={refresh++}){Text(appText(R.string.watch_refresh_list))}
     }
 }

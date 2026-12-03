@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +44,7 @@ class TvQrController(
                         else->JSONObject().put("stage","confirm")
                     }
                 },expired={
-                    scope.launch {if(generation==tvGeneration){managed.cancelPairing();tvMutable.value=TvQrState(message="QR истёк. Нажмите «Обновить QR» и отсканируйте новый код.")}}
+                    scope.launch {if(generation==tvGeneration){managed.cancelPairing();tvMutable.value=TvQrState(message=appText(R.string.watch_the_qr_code_expired_refresh_and_scan))}}
                 },cancelled={scope.launch {if(generation==tvGeneration)startTv()}})
                 try {
                     withContext(Dispatchers.Main.immediate) {
@@ -50,7 +52,7 @@ class TvQrController(
                     }
                 }finally{if(server!==fresh)fresh.close()}
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){withContext(Dispatchers.Main.immediate){if(generation==tvGeneration)tvMutable.value=TvQrState(message="Не удалось открыть подключение по QR. Подключите устройство к домашней сети и повторите.")}}
+            catch(e:Exception){withContext(Dispatchers.Main.immediate){if(generation==tvGeneration)tvMutable.value=TvQrState(message=appText(R.string.watch_could_not_start_qr_pairing_connect_the))}}
         }
     }
     fun stopTv() {
@@ -66,12 +68,12 @@ class TvQrController(
     }
     fun cameraDenied() {
         cancelPhone()
-        phoneMutable.value=PhoneQrState(stage="error",message="Для сканирования QR разрешите MJWatch доступ к камере в настройках Android и повторите.")
+        phoneMutable.value=PhoneQrState(stage="error",message=appText(R.string.watch_allow_mjwatch_to_use_the_camera_in))
     }
     fun scan(raw:String) {
         cancelPhone();val generation=phoneGeneration;val c=config()
-        val link=try{TvQrLink.decode(raw)}catch(e:Exception){phoneMutable.value=PhoneQrState(stage="error",message="Это не QR подключения MJWatch. Отсканируйте QR с экрана нового устройства.");return}
-        if(!c.historyEnabled){phoneMutable.value=PhoneQrState(stage="error",message="Сначала войдите на сервер MJWatch на телефоне.");return}
+        val link=try{TvQrLink.decode(raw)}catch(e:Exception){phoneMutable.value=PhoneQrState(stage="error",message=appText(R.string.watch_this_is_not_an_mjwatch_pairing_code));return}
+        if(!c.historyEnabled){phoneMutable.value=PhoneQrState(stage="error",message=appText(R.string.watch_sign_in_to_your_mjwatch_server_on));return}
         phoneMutable.value=PhoneQrState(stage="sending",scope=c.scope)
         phoneJob=scope.launch(Dispatchers.IO) {
             try {
@@ -93,14 +95,14 @@ class TvQrController(
                             return@launch
                         }
                         "confirm","connecting"->publishPhone(c,generation,PhoneQrState(stage="waiting",account=me.getString("name"),scope=c.scope))
-                        "error"->throw TvQrFailure("Устройство не смогло проверить подключение к серверу. Проверьте адрес и сертификат и обновите QR на новом устройстве.")
-                        else->throw TvQrFailure("Подключение отменено. Обновите QR на новом устройстве.")
+                        "error"->throw TvQrFailure(appText(R.string.watch_the_device_could_not_verify_the_server))
+                        else->throw TvQrFailure(appText(R.string.watch_connection_canceled_refresh_the_qr_code_on))
                     }
                     delay(1000);result=client.status()
                 }
-                throw TvQrFailure("QR истёк. Обновите его на новом устройстве и отсканируйте снова.")
+                throw TvQrFailure(appText(R.string.watch_the_qr_code_expired_refresh_it_on))
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){publishPhone(c,generation,PhoneQrState(stage="error",scope=c.scope,message=when(e){is TvQrFailure->e.message.orEmpty();is HttpFailure->if(e.status in setOf(403,409,410))"QR истёк или уже используется. Обновите QR на новом устройстве." else safeError(e);else->"Не удалось связаться с устройством. Подключите оба устройства к одной сети Wi-Fi, отключите VPN и отсканируйте новый QR."}))}
+            catch(e:Exception){publishPhone(c,generation,PhoneQrState(stage="error",scope=c.scope,message=when(e){is TvQrFailure->e.message.orEmpty();is HttpFailure->if(e.status in setOf(403,409,410))appText(R.string.watch_the_qr_code_expired_or_is_already) else safeError(e);else->appText(R.string.watch_could_not_contact_the_device_connect_both)}))}
         }
     }
     private fun ensureCurrent(c:Config,generation:Int){if(generation!=phoneGeneration||config().scope!=c.scope||config().managedUrl!=c.managedUrl||!config().historyEnabled)throw CancellationException("Account or QR changed")}
@@ -124,9 +126,9 @@ class TvQrController(
                 ensureCurrent(c,generation)
                 api.authorized("pairing/${preview.code}/approve","POST",JSONObject().put("code",preview.code))
                 ensureCurrent(c,generation)
-                publishPhone(c,generation,preview.copy(stage="approved",code="",message="Устройство подтверждено. На нём автоматически откроется главный экран."))
+                publishPhone(c,generation,preview.copy(stage="approved",code="",message=appText(R.string.watch_device_confirmed_it_will_open_the_home)))
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){publishPhone(c,generation,preview.copy(stage="error",code="",message=if(e is HttpFailure)safeError(e) else "Устройство недоступно или подключение отменено. Обновите QR на новом устройстве и отсканируйте снова."))}
+            catch(e:Exception){publishPhone(c,generation,preview.copy(stage="error",code="",message=if(e is HttpFailure)safeError(e) else appText(R.string.watch_the_device_is_unavailable_or_the_connection)))}
         }
     }
     fun cancelPhone(){

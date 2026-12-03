@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -46,7 +47,7 @@ import java.util.UUID
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: HttpFailure) {
-            message = if (failure.status == 404) "Для первого перехода на управление по HTTPS обновите старый сервер с его хоста." else safeError(failure)
+            message = if (failure.status == 404) appText(R.string.management_before_you_can_manage_the_server) else safeError(failure)
         } catch (failure: Exception) {
             message = safeError(failure)
         }
@@ -56,18 +57,18 @@ import java.util.UUID
         if (busy) return
         busy = true
         keyboard?.hide()
-        message = "Сервер проверяет пакет, создаёт резервную копию и устанавливает обновление…"
+        message = appText(R.string.management_the_server_is_verifying_the_package)
         scope.launch {
             try {
                 val result = host.operation("maintenance", id, request)
-                check(result.optBoolean("verified")) { "Сервер не подтвердил результат обновления." }
+                check(result.optBoolean("verified")) { appText(R.string.management_the_server_did_not_confirm_the) }
                 completed = version
                 message = ""
                 pending = null
                 model.secrets.put(pendingKey, "")
                 model.managed.load("admin/status")
             } catch (_: TimeoutCancellationException) {
-                message = "Проверка ещё не завершилась. Повторите проверку этой операции."
+                message = appText(R.string.management_verification_is_still_in_progress_check)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: MaintenanceFailure) {
@@ -88,17 +89,17 @@ import java.util.UUID
         }
     }
 
-    Text("Обновление сервера", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+    Text(appText(R.string.management_server_update), fontSize = 28.sp, fontWeight = FontWeight.Bold)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (message.isNotBlank()) OperationMessage(message, error = !busy)
     if (completed.isNotBlank()) {
-        Text("Сервер обновлён до $completed. HTTPS, база и TorrServer проверены.")
-        Action("Готово", tv) { model.page("server-maintenance") }
+        Text(appText(R.string.management_server_updated_to_https_the_database, completed.toString()))
+        Action(appText(R.string.management_done_2), tv) { model.page("server-maintenance") }
         return
     }
     val previous = pending
     if (previous != null) {
-        Action("Проверить результат обновления", tv, enabled = !busy) {
+        Action(appText(R.string.management_check_update_result), tv, enabled = !busy) {
             update(previous.getString("version"), previous.getString("operationId"), null)
         }
         return
@@ -127,22 +128,22 @@ import java.util.UUID
     var passphrase by remember { mutableStateOf("") }
     var repeated by remember { mutableStateOf("") }
     var confirmed by remember { mutableStateOf(false) }
-    SettingsCard("Подписанная поставка", Icons.Outlined.SystemUpdate, tv) {
-        Text("Установлена версия ${installed.ifBlank { "не проверена" }}")
-        Text("Доступная версия: ${candidate ?: "не найдена"}")
+    SettingsCard(appText(R.string.management_signed_server_package), Icons.Outlined.SystemUpdate, tv) {
+        Text(appText(R.string.management_installed_version, (installed.ifBlank { appText(R.string.management_version_unverified) }).toString()))
+        Text(appText(R.string.management_available_version, (candidate ?: appText(R.string.management_version_not_found)).toString()))
         if (candidate != null && newerServerVersion(candidate, installed)) {
-            ServerSecret(ownerPassword, { ownerPassword = it }, "Пароль владельца")
-            ServerSecret(passphrase, { passphrase = it }, "Парольная фраза резервной копии")
-            ServerSecret(repeated, { repeated = it }, "Повторите парольную фразу")
-            SettingsHint("Сохраните фразу для восстановления копии. Во время установки просмотр может прерваться.")
-            Action("Начать обновление", tv, Modifier.fillMaxWidth(), enabled = !busy && ownerPassword.isNotBlank() &&
+            ServerSecret(ownerPassword, { ownerPassword = it }, appText(R.string.management_owner_password))
+            ServerSecret(passphrase, { passphrase = it }, appText(R.string.management_backup_passphrase))
+            ServerSecret(repeated, { repeated = it }, appText(R.string.management_repeat_passphrase))
+            SettingsHint(appText(R.string.management_keep_the_passphrase_to_restore_the))
+            Action(appText(R.string.management_start_update), tv, Modifier.fillMaxWidth(), enabled = !busy && ownerPassword.isNotBlank() &&
                 passphrase.length in 16..1024 && passphrase == repeated) { confirmed = true }
         }
     }
     if (confirmed && candidate != null) AlertDialog(
         onDismissRequest = { confirmed = false },
-        title = { Text("Установить версию $candidate?") },
-        text = { Text("Сервер создаст зашифрованную резервную копию перед установкой.") },
+        title = { Text(appText(R.string.management_install_version, candidate.toString())) },
+        text = { Text(appText(R.string.management_the_server_will_create_an_encrypted)) },
         confirmButton = {
             TextButton(onClick = {
                 confirmed = false
@@ -150,9 +151,9 @@ import java.util.UUID
                 passphrase = ""
                 repeated = ""
                 ownerPassword = ""
-            }, modifier = Modifier.tvFocusRing(tv)) { Text("Установить") }
+            }, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.management_install)) }
         },
-        dismissButton = { TextButton(onClick = { confirmed = false }, modifier = Modifier.tvFocusRing(tv)) { Text("Отмена") } },
+        dismissButton = { TextButton(onClick = { confirmed = false }, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.management_cancel)) } },
     )
 }
 

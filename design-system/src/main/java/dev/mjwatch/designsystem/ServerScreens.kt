@@ -41,8 +41,12 @@ import java.util.UUID
 private const val JACRED_OVERVIEW = "admin/jacred?view=overview"
 private const val JACRED_JOBS = "admin/jacred/jobs"
 
-private enum class JacredSection(val title: String) {
- Overview("Обзор"), Jobs("Задачи"), Settings("Настройки")
+private enum class JacredSection(private val titleRes: Int) {
+ Overview(R.string.management_overview),
+ Jobs(R.string.management_tasks),
+ Settings(R.string.management_settings);
+
+ val title: String get() = appText(titleRes)
 }
 
 @Composable internal fun ServerScreen(s:WatchState,model:WatchModel,tv:Boolean,onBack:()->Unit=model::back,registerBack:((()->Unit)?)->Unit) {
@@ -74,11 +78,11 @@ private enum class JacredSection(val title: String) {
  val latestBack by rememberUpdatedState(back)
  DisposableEffect(page){registerBack {latestBack()};onDispose{registerBack(null)}}
  BackHandler(enabled=adminTarget==null&&(!tv||!imeVisible)) {back()}
- leave?.let {discard->AlertDialog(onDismissRequest={leave=null},title={Text("Несохранённые изменения")},
-  text={Text("Примените изменения на странице или отбросьте их.")},
-  confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=null;dirty=false;discard()}){Text("Отбросить")}},
-  dismissButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=null}){Text("Продолжить редактирование")}})}
- confirm?.let {(text,action)->AlertDialog(onDismissRequest={confirm=null},title={Text("Подтвердите действие")},text={Text(text)},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null;action()}){Text("Подтвердить")}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null}){Text("Отмена")}})}
+ leave?.let {discard->AlertDialog(onDismissRequest={leave=null},title={Text(appText(R.string.management_unsaved_changes))},
+  text={Text(appText(R.string.management_apply_the_changes_on_this_page))},
+  confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=null;dirty=false;discard()}){Text(appText(R.string.management_discard))}},
+  dismissButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=null}){Text(appText(R.string.management_keep_editing))}})}
+ confirm?.let {(text,action)->AlertDialog(onDismissRequest={confirm=null},title={Text(appText(R.string.management_confirm_the_action))},text={Text(text)},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null;action()}){Text(appText(R.string.management_confirm))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null}){Text(appText(R.string.management_cancel))}})}
  LaunchedEffect(page,s.config.scope,managed.me,managed.reauthRequired){if(page=="managed-login"&&!managed.reauthRequired&&s.config.historyEnabled&&managed.me?.optString("userId")==s.config.userId){controller.cancelPairing();model.page("home")}}
  val load=when(page){"server-overview"->"admin/status";"server-users"->"admin/users";"server-tmdb"->"admin/tmdb";"server-jacred"->JACRED_OVERVIEW;"server-history"->"admin/backups";"server-retention"->"admin/settings";"server-maintenance","server-update"->"admin/status";"managed-account"->"devices";else->null}
  LaunchedEffect(page,s.config.scope,s.config.managedUrl,managed.reauthRequired){if(load!=null&&s.config.historyEnabled&&!managed.reauthRequired) {
@@ -87,26 +91,28 @@ private enum class JacredSection(val title: String) {
  val content:@Composable ()->Unit={Column(Modifier.fillMaxSize().verticalScroll(screenScroll).imePadding().padding(vertical=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
   if(managed.busy&&page!="server-overview"&&page!="server-jacred"&&page!="server-resources") LinearProgressIndicator(Modifier.fillMaxWidth())
   if(page in setOf("server-torr","server-maintenance","server-update","server-migration")&&managed.me?.optString("role")!="admin") {
-   SettingsHint(if(managed.me==null)"Проверяем права доступа к серверу." else "Управление доступно администратору сервера.")
+   SettingsHint(if(managed.me==null)appText(R.string.management_checking_server_access_permissions) else appText(R.string.management_management_is_available_to_server_administrators))
   } else
   when(page) {
    "connection-choice"->{
-    Text("Как подключиться",fontSize=28.sp,fontWeight=FontWeight.Bold)
-    Text("Выберите способ просмотра. Источник раздач настраивается отдельно.")
+    Text(appText(R.string.management_how_to_connect),fontSize=28.sp,fontWeight=FontWeight.Bold)
+    Text(appText(R.string.management_choose_how_to_watch_set_up))
     SettingsGroup(tv) {
-     SettingsActionRow(Icons.Outlined.Dns,"Готовый TorrServer","По IP или URL. Без истории.",tv) {confirm="Сохранить прежнюю локальную историю отдельно? В direct она скрыта и не обновляется." to {controller.direct(false);model.page("settings-server")}}
-     SettingsDivider();SettingsActionRow(Icons.Outlined.Cloud,"Войти на сервер MJWatch","История и каталог на ваших устройствах",tv) {model.page("managed-login")}
-     SettingsDivider();SettingsActionRow(Icons.Outlined.Terminal,"Установить сервер","Нужны IP, root и SSH-пароль",tv) {model.page("server-install")}
+     SettingsActionRow(Icons.Outlined.Dns,appText(R.string.management_existing_torrserver),appText(R.string.management_connect_by_ip_or_url_history),tv) {confirm=appText(R.string.management_keep_your_previous_local_history_separately) to {controller.direct(false);model.page("settings-server")}}
+     SettingsDivider();SettingsActionRow(Icons.Outlined.Cloud,appText(R.string.management_sign_in_to_an_mjwatch_server),appText(R.string.management_history_and_catalog_across_your_devices),tv) {model.page("managed-login")}
+     SettingsDivider();SettingsActionRow(Icons.Outlined.Terminal,appText(R.string.management_install_server),appText(R.string.management_requires_an_ip_address_root_and),tv) {model.page("server-install")}
+     SettingsDivider()
+     AppLanguageSetting(tv)
     }
-    Action("Демонстрация, импорт и экспорт",tv,secondary=true){model.page("connections")}
-    Action("Удалить прежнюю локальную историю",tv,secondary=true){confirm="Будут удалены прежние открытия и позиции. Избранное сохранится." to {controller.direct(true);model.page("settings-server")}}
+    Action(appText(R.string.management_demo_import_and_export),tv,secondary=true){model.page("connections")}
+    Action(appText(R.string.management_delete_previous_local_history),tv,secondary=true){confirm=appText(R.string.management_previous_viewing_activity_and_playback_positions) to {controller.direct(true);model.page("settings-server")}}
    }
    "managed-login"->{
     var url by rememberSaveable(s.config.managedUrl,managed.reauthRequired) {mutableStateOf(s.config.managedUrl)}
     var name by rememberSaveable(managed.reauthRequired) {mutableStateOf(if(managed.reauthRequired) managed.me?.optString("name").orEmpty() else "")}
     var password by remember {mutableStateOf("")};var invite by remember {mutableStateOf("")};var ca by remember {mutableStateOf("")};var advanced by remember {mutableStateOf(false)}
-    if(managed.reauthRequired) Text("Сессия закончилась. Войдите в тот же аккаунт.",style=MaterialTheme.typography.bodyMedium)
-    if(tv&&(tvLegacy||manualLogin))Action("Подключиться по QR",true,secondary=true){
+    if(managed.reauthRequired) Text(appText(R.string.management_the_session_expired_sign_in_to),style=MaterialTheme.typography.bodyMedium)
+    if(tv&&(tvLegacy||manualLogin))Action(appText(R.string.management_connect_by_qr_code_2),true,secondary=true){
      leaveOr {tvLegacy=false;manualLogin=false}
     }
     if(!tv&&mobileQr) TvQrScreen(model,tv=false){mobileQr=false}
@@ -120,161 +126,161 @@ private enum class JacredSection(val title: String) {
       val parsed=decodeManagedInvitation(raw)
       url=parsed.url;invite=parsed.invite;ca=parsed.ca;password="";name="";advanced=true;dirty=true;packet="";importOpen=false
       val origin=endpoint(parsed.url).origin();val fingerprint=managedCaFingerprint(parsed.ca)
-      confirm="Подключиться к $origin? Сверьте отпечаток сертификата с владельцем: $fingerprint" to {model.secrets.put("ca:$origin",parsed.ca);ca="";advanced=false}
+      confirm=appText(R.string.management_connect_to_verify_the_certificate_fingerprint, origin.toString(), fingerprint.toString()) to {model.secrets.put("ca:$origin",parsed.ca);ca="";advanced=false}
       true
-     } catch(e:Exception){importError="Приглашение не распознано. Скопируйте его целиком у владельца сервера.";false}
+     } catch(e:Exception){importError=appText(R.string.management_invitation_not_recognized_get_the_complete);false}
     }
-    Text("Войти на сервер MJWatch",fontSize=26.sp,fontWeight=FontWeight.Bold)
-    if(!tv)Action("Войти по QR с другого устройства",false,secondary=true){keyboard?.hide();mobileQr=true}
+    Text(appText(R.string.management_sign_in_to_an_mjwatch_server),fontSize=26.sp,fontWeight=FontWeight.Bold)
+    if(!tv)Action(appText(R.string.management_sign_in_by_qr_code_from),false,secondary=true){keyboard?.hide();mobileQr=true}
     OperationMessage(managed.message,error=true)
-    Text("Получили приглашение? Скопируйте его у владельца и нажмите кнопку ниже.",color=MaterialTheme.colorScheme.onSurfaceVariant)
-    Action("Вставить приглашение",tv,secondary=true,enabled=!managed.busy){
+    Text(appText(R.string.management_received_an_invitation_copy_it_from),color=MaterialTheme.colorScheme.onSurfaceVariant)
+    Action(appText(R.string.management_paste_invitation),tv,secondary=true,enabled=!managed.busy){
      val clipboard=loginContext.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
      val copied=clipboard.primaryClip?.let {if(it.itemCount>0)it.getItemAt(0).coerceToText(loginContext)?.toString() else null}.orEmpty()
      if(copied.isBlank()){packet="";importError="";importOpen=true}
      else if(!fillInvitation(copied)){packet="";importOpen=true}
     }
-    if(importOpen)AlertDialog(onDismissRequest={importOpen=false;packet=""},title={Text("Вставьте приглашение")},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-     Text("Скопируйте приглашение в приложении владельца и вставьте сюда целиком. Адрес и настройки подключения заполнятся сами.")
-     ServerSecret(packet,{packet=it;importError=""},"Приглашение")
+    if(importOpen)AlertDialog(onDismissRequest={importOpen=false;packet=""},title={Text(appText(R.string.management_paste_the_invitation))},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+     Text(appText(R.string.management_copy_the_invitation_from_the_owner))
+     ServerSecret(packet,{packet=it;importError=""},appText(R.string.management_invitation))
      if(importError.isNotBlank())Text(importError,color=MaterialTheme.colorScheme.error)
-    }},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),enabled=packet.isNotBlank(),onClick={fillInvitation(packet)}){Text("Продолжить")}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={importOpen=false;packet=""}){Text("Отмена")}})
+    }},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),enabled=packet.isNotBlank(),onClick={fillInvitation(packet)}){Text(appText(R.string.management_continue))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={importOpen=false;packet=""}){Text(appText(R.string.management_cancel))}})
 
-    if(invite.isBlank())ServerField(url,{url=it;dirty=true},"HTTPS-адрес MJWatch")
-    if(invite.isBlank())ServerField(name,{name=it;dirty=true},"Имя пользователя")
+    if(invite.isBlank())ServerField(url,{url=it;dirty=true},appText(R.string.management_mjwatch_https_address))
+    if(invite.isBlank())ServerField(name,{name=it;dirty=true},appText(R.string.management_username))
     if(invite.isNotBlank()){
      val origin=runCatching{endpoint(url).origin()}.getOrDefault("")
-     SettingsGroup(tv){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("Приглашение добавлено",fontWeight=FontWeight.Bold);Text(origin);Text(if(ca.isBlank())"Сертификат сохранён. Придумайте пароль от 10 символов." else "Подтвердите сервер по отпечатку сертификата.")}}
+     SettingsGroup(tv){Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(appText(R.string.management_invitation_added),fontWeight=FontWeight.Bold);Text(origin);Text(if(ca.isBlank())appText(R.string.management_certificate_saved_choose_a_password_of) else appText(R.string.management_verify_the_server_using_its_certificate))}}
     }
-    ServerSecret(password,{password=it;dirty=true},if(invite.isBlank())"Пароль" else "Придумайте пароль · от 10 символов")
-    if(invite.isBlank())Action("Войти",tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&url.isNotBlank()&&name.isNotBlank()&&password.isNotBlank()&&ca.isBlank()&&invite.isBlank()){dirty=false;controller.login(url,name,password);password=""}
-    if(invite.isBlank())Action("Войти по коду TV",tv,secondary=true,enabled=!managed.busy&&url.isNotBlank()&&ca.isBlank()){controller.startPairing(url)}
-    managed.pairing?.let {pair->Text(pair.getString("code"),fontSize=48.sp,fontWeight=FontWeight.Bold);Text("Код действует 5 минут. На вошедшем устройстве откройте «Аккаунт и синхронизация → QR-сканер → Ввести код вручную».");Action("Отменить вход по коду",tv,secondary=true){controller.cancelPairing()}}
-    if(invite.isNotBlank())Action("Создать аккаунт и войти",tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&password.length>=10&&ca.isBlank()){dirty=false;controller.login(url,name,password,invite);password=""}
-    TextButton(modifier=Modifier.tvFocusRing(tv),onClick={advanced=!advanced}){Text("Параметры подключения вручную")}
-    if(advanced){ServerSecret(invite,{invite=it;dirty=true},"Одноразовое приглашение");Action("Принять приглашение",tv,enabled=!managed.busy&&invite.isNotBlank()&&password.length>=10&&ca.isBlank()){dirty=false;controller.login(url,name,password,invite);password="";invite=""};ServerField(ca,{ca=it},"Публичный CA из доверенного приглашения",singleLine=false)
+    ServerSecret(password,{password=it;dirty=true},if(invite.isBlank())appText(R.string.management_password) else appText(R.string.management_choose_a_password_at_least_10))
+    if(invite.isBlank())Action(appText(R.string.management_sign_in),tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&url.isNotBlank()&&name.isNotBlank()&&password.isNotBlank()&&ca.isBlank()&&invite.isBlank()){dirty=false;controller.login(url,name,password);password=""}
+    if(invite.isBlank())Action(appText(R.string.management_sign_in_with_a_tv_code),tv,secondary=true,enabled=!managed.busy&&url.isNotBlank()&&ca.isBlank()){controller.startPairing(url)}
+    managed.pairing?.let {pair->Text(pair.getString("code"),fontSize=48.sp,fontWeight=FontWeight.Bold);Text(appText(R.string.management_the_code_is_valid_for_5));Action(appText(R.string.management_cancel_code_sign_in),tv,secondary=true){controller.cancelPairing()}}
+    if(invite.isNotBlank())Action(appText(R.string.management_create_account_and_sign_in),tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&password.length>=10&&ca.isBlank()){dirty=false;controller.login(url,name,password,invite);password=""}
+    TextButton(modifier=Modifier.tvFocusRing(tv),onClick={advanced=!advanced}){Text(appText(R.string.management_manual_connection_settings))}
+    if(advanced){ServerSecret(invite,{invite=it;dirty=true},appText(R.string.management_one_time_invitation));Action(appText(R.string.management_accept_invitation),tv,enabled=!managed.busy&&invite.isNotBlank()&&password.length>=10&&ca.isBlank()){dirty=false;controller.login(url,name,password,invite);password="";invite=""};ServerField(ca,{ca=it},appText(R.string.management_public_ca_from_a_trusted_invitation),singleLine=false)
      if(ca.isNotBlank()){
       val normalizedCa=normalizeManagedCa(ca)
       val fingerprint=runCatching {managedCaFingerprint(normalizedCa)}.getOrNull()
       val origin=runCatching {endpoint(url).takeIf {it.scheme=="https"}?.origin()}.getOrNull()
-      Text(fingerprint ?: "Некорректный CA: импортируйте приглашение целиком")
-      if(origin==null)Text("Укажите корректный HTTPS-адрес сервера",color=MaterialTheme.colorScheme.error)
-      Action("Доверять этому CA для сервера",tv,secondary=true,enabled=fingerprint!=null&&origin!=null){confirm="Сервер: $origin. Сверьте отпечаток CA с владельцем через доверенный канал: $fingerprint" to {model.secrets.put("ca:$origin",normalizedCa);ca=""}}
+      Text(fingerprint ?: appText(R.string.management_invalid_ca_import_the_complete_invitation))
+      if(origin==null)Text(appText(R.string.management_enter_a_valid_https_server_address),color=MaterialTheme.colorScheme.error)
+      Action(appText(R.string.management_trust_this_ca_for_the_server),tv,secondary=true,enabled=fingerprint!=null&&origin!=null){confirm=appText(R.string.management_server_verify_the_ca_fingerprint_with, origin.toString(), fingerprint.toString()) to {model.secrets.put("ca:$origin",normalizedCa);ca=""}}
      }
      val origin=runCatching {endpoint(url).origin()}.getOrNull()
-     if(origin!=null&&model.secrets.get("ca:$origin").isNotBlank())Text("CA сохранён для $origin. Адрес и порт должны совпадать с приглашением.",color=MaterialTheme.colorScheme.primary)
+     if(origin!=null&&model.secrets.get("ca:$origin").isNotBlank())Text(appText(R.string.management_ca_saved_for_the_address_and, origin.toString()),color=MaterialTheme.colorScheme.primary)
 
     }
     }
    }
    "server-overview"->{
-    Text("Мой сервер",fontSize=28.sp,fontWeight=FontWeight.Bold)
+    Text(appText(R.string.management_my_server),fontSize=28.sp,fontWeight=FontWeight.Bold)
     if(!managed.reauthRequired) {
     ServerStatusOverview(s.config.managedUrl,managed.me?.optString("role"),managed.data?.takeIf {it.has("databaseHealthy")&&it.has("torrserverHealthy")},managed.busy,managed.message.isNotBlank(),managed.statusCheckedAt,tv){controller.load("admin/status")}
-    if(managed.me?.optString("role")=="admin") SettingsGroup(tv){listOf(Triple("Ресурсы сервера","server-resources",Icons.Outlined.Speed),Triple("Пользователи","server-users",Icons.Outlined.People),Triple("TorrServer","server-torr",Icons.Outlined.Dns),Triple("Поиск раздач","server-jacred",Icons.Outlined.Search),Triple("TMDB и каталог","server-tmdb",Icons.Outlined.Movie),Triple("История и копии","server-history",Icons.Outlined.History),Triple("Обслуживание","server-maintenance",Icons.Outlined.Build)).forEach {(title,destination,icon)->SettingsActionRow(icon,title,when(destination){"server-resources"->"Процессор, память и диск";"server-users"->managed.data?.takeIf {it.has("users")}?.let {"Пользователей: ${it.getInt("users")}"} ?: "Не загружено";"server-tmdb"->managed.data?.optJSONObject("tmdb")?.let {if(it.optBoolean("credentialConfigured"))"Ключ настроен" else "Ключ не настроен"} ?: "Не загружено";else->"Настройки и состояние"},tv){model.page(destination)};SettingsDivider()}}
+    if(managed.me?.optString("role")=="admin") SettingsGroup(tv){listOf(Triple(appText(R.string.management_server_resources),"server-resources",Icons.Outlined.Speed),Triple(appText(R.string.management_users),"server-users",Icons.Outlined.People),Triple("TorrServer","server-torr",Icons.Outlined.Dns),Triple(appText(R.string.management_release_search),"server-jacred",Icons.Outlined.Search),Triple(appText(R.string.management_tmdb_and_catalog),"server-tmdb",Icons.Outlined.Movie),Triple(appText(R.string.management_history_and_backups),"server-history",Icons.Outlined.History),Triple(appText(R.string.management_maintenance),"server-maintenance",Icons.Outlined.Build)).forEach {(title,destination,icon)->SettingsActionRow(icon,title,when(destination){"server-resources"->appText(R.string.management_cpu_memory_and_disk);"server-users"->managed.data?.takeIf {it.has("users")}?.let {appText(R.string.management_users_2, (it.getInt("users")).toString())} ?: appText(R.string.management_not_loaded);"server-tmdb"->managed.data?.optJSONObject("tmdb")?.let {if(it.optBoolean("credentialConfigured"))appText(R.string.management_key_configured) else appText(R.string.management_key_not_configured)} ?: appText(R.string.management_not_loaded);else->appText(R.string.management_settings_and_status)},tv){model.page(destination)};SettingsDivider()}}
     }
    }
    "server-tmdb"->{
     var enabled by remember {mutableStateOf(false)};var language by rememberSaveable {mutableStateOf("ru-RU")};var cache by rememberSaveable {mutableStateOf("256")};var credential by remember {mutableStateOf("")};var revision by remember {mutableStateOf("")}
     LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.let {data->enabled=data.optBoolean("enabled");language=data.optString("language","ru-RU");cache=data.optLong("cacheMiB",256).toString();revision=managed.data!!.optString("revision");dirty=false}}
-    Text("TMDB и каталог",fontSize=26.sp,fontWeight=FontWeight.Bold)
-    SettingsCard("Метаданные и обложки",Icons.Outlined.Movie,tv){
-     ServerToggle("Использовать TMDB",enabled){enabled=it;dirty=true}
-     Text(if(managed.data?.optJSONObject("settings")?.optBoolean("credentialConfigured")==true)"Ключ настроен" else "Ключ не настроен",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-     managed.data?.optString("lastCheckedAt")?.toLongOrNull()?.takeIf{it>0}?.let{Text("Последняя успешная проверка: ${java.time.Instant.ofEpochSecond(it)}",style=MaterialTheme.typography.bodySmall)}
-     ServerField(language,{language=it;dirty=true},"Язык каталога, например ru-RU")
-     ServerSecret(credential,{credential=it;dirty=true},"Новый Read Access Token или API key v3")
-     SettingsHint("Ключ хранится только на сервере и не возвращается приложению. Оставьте поле пустым, чтобы сохранить действующий ключ.")
+    Text(appText(R.string.management_tmdb_and_catalog),fontSize=26.sp,fontWeight=FontWeight.Bold)
+    SettingsCard(appText(R.string.management_metadata_and_artwork),Icons.Outlined.Movie,tv){
+     ServerToggle(appText(R.string.management_use_tmdb),enabled){enabled=it;dirty=true}
+     Text(if(managed.data?.optJSONObject("settings")?.optBoolean("credentialConfigured")==true)appText(R.string.management_key_configured) else appText(R.string.management_key_not_configured),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+     managed.data?.optString("lastCheckedAt")?.toLongOrNull()?.takeIf{it>0}?.let{Text(appText(R.string.management_last_successful_check, (java.time.Instant.ofEpochSecond(it)).toString()),style=MaterialTheme.typography.bodySmall)}
+     ServerField(language,{language=it;dirty=true},appText(R.string.management_catalog_language_for_example_en_us))
+     ServerSecret(credential,{credential=it;dirty=true},appText(R.string.management_new_read_access_token_or_v3))
+     SettingsHint(appText(R.string.management_the_key_is_stored_on_the))
     }
-    SettingsCard("Кэш каталога",Icons.Outlined.Storage,tv){
-     SettingsNumber(cache,{cache=it;dirty=true},"Лимит кэша","МиБ",1,1024,tv,recommended=256,hint="Метаданные и изображения. Предел настройки не является оценкой свободного места сервера.")
+    SettingsCard(appText(R.string.management_catalog_cache),Icons.Outlined.Storage,tv){
+     SettingsNumber(cache,{cache=it;dirty=true},appText(R.string.management_cache_limit),appText(R.string.management_mib),1,1024,tv,recommended=256,hint=appText(R.string.management_metadata_and_images_this_limit_applies))
     }
     fun body()=JSONObject().put("enabled",enabled).put("language",language).put("cacheMiB",cache.toLongOrNull() ?: 0).put("credential",credential)
-    Action("Проверить и применить",tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&dirty&&revision.isNotBlank()&&(cache.toLongOrNull() ?: 0) in 1L..1024L){val input=body();credential="";controller.action("admin/tmdb","PATCH",input,revision,"admin/tmdb")}
-    Action("Проверить подключение",tv,secondary=true,enabled=!managed.busy){val input=body();credential="";controller.action("admin/tmdb/check","POST",input,reload="admin/tmdb")}
-    SettingsDisclosure("Управление данными","Очистка кэша и удаление ключа",Icons.Outlined.ManageAccounts,tv){
-     Action("Очистить кэш",tv,secondary=true){confirm="Очистить кэш метаданных и изображений?" to {controller.action("admin/tmdb/cache","DELETE",reload="admin/tmdb")}}
-     TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={confirm="Удалить серверный ключ TMDB и отключить каталог?" to {credential="";controller.action("admin/tmdb/credential","DELETE",reload="admin/tmdb")}}){Text("Удалить ключ и отключить",color=MaterialTheme.colorScheme.error)}
+    Action(appText(R.string.management_verify_and_apply),tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&dirty&&revision.isNotBlank()&&(cache.toLongOrNull() ?: 0) in 1L..1024L){val input=body();credential="";controller.action("admin/tmdb","PATCH",input,revision,"admin/tmdb")}
+    Action(appText(R.string.management_check_connection),tv,secondary=true,enabled=!managed.busy){val input=body();credential="";controller.action("admin/tmdb/check","POST",input,reload="admin/tmdb")}
+    SettingsDisclosure(appText(R.string.management_data_management),appText(R.string.management_clear_cache_and_remove_key),Icons.Outlined.ManageAccounts,tv){
+     Action(appText(R.string.management_clear_cache),tv,secondary=true){confirm=appText(R.string.management_clear_the_metadata_and_image_cache) to {controller.action("admin/tmdb/cache","DELETE",reload="admin/tmdb")}}
+     TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={confirm=appText(R.string.management_remove_the_server_s_tmdb_key) to {credential="";controller.action("admin/tmdb/credential","DELETE",reload="admin/tmdb")}}){Text(appText(R.string.management_remove_key_and_disable),color=MaterialTheme.colorScheme.error)}
     }
    }
    "server-retention"->{
     val fixedBackupKeep=managed.data?.optBoolean("backupKeepFixed")==true
     var days by remember{mutableStateOf("0")};var limit by remember{mutableStateOf("1024")};var keep by remember{mutableStateOf("7")};var hour by remember{mutableStateOf("3")};var enabled by remember{mutableStateOf(false)};var phrase by remember{mutableStateOf("")};var revision by remember{mutableStateOf("")}
     LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.let {v->days=v.optInt("historyDays").toString();limit=v.optLong("databaseLimitMiB",1024).toString();keep=v.optInt("backupKeep",7).toString();hour=v.optInt("backupHourUTC",3).toString();enabled=v.optBoolean("backupEnabled");revision=managed.data!!.getString("revision");dirty=false}}
-    Text("Хранение и расписание копий",fontSize=26.sp,fontWeight=FontWeight.Bold)
-    SettingsCard("История просмотра",Icons.Outlined.History,tv){
-     SettingsNumber(days,{days=it;dirty=true},"Хранить историю","дней",0,36500,tv,hint="0 — без ограничения срока. Изменение действует на сервере для всех аккаунтов.")
-     SettingsNumber(limit,{limit=it;dirty=true},"Лимит базы","МиБ",32,1048576,tv,recommended=1024,hint="Это предел настройки, а не оценка свободного диска. Учитывайте место для резервных копий и других сервисов.")
+    Text(appText(R.string.management_retention_and_backup_schedule),fontSize=26.sp,fontWeight=FontWeight.Bold)
+    SettingsCard(appText(R.string.management_watch_history),Icons.Outlined.History,tv){
+     SettingsNumber(days,{days=it;dirty=true},appText(R.string.management_keep_history_for),appText(R.string.management_days),0,36500,tv,hint=appText(R.string.management_0_means_unlimited_retention_this_change))
+     SettingsNumber(limit,{limit=it;dirty=true},appText(R.string.management_database_limit),appText(R.string.management_mib),32,1048576,tv,recommended=1024,hint=appText(R.string.management_this_limit_applies_to_the_setting))
     }
-    SettingsCard("Ежедневные резервные копии",Icons.Outlined.Backup,tv){
-     ServerToggle("Ежедневная резервная копия",enabled){enabled=it;dirty=true}
-     SettingsNumber(hour,{hour=it;dirty=true},"Час запуска, UTC","ч",0,23,tv,recommended=3,hint="Время сервера указано в UTC, без перехода на летнее время.")
-     if(fixedBackupKeep) SettingsHint("Сервер хранит три последние резервные копии любого типа.")
-     else SettingsNumber(keep,{keep=it;dirty=true},"Хранить последних плановых копий","копий",1,365,tv,recommended=7)
-     ServerSecret(phrase,{phrase=it;dirty=true},"Новая парольная фраза плановых копий")
-     SettingsHint("Парольная фраза не включается в архив. Сохраните её отдельно. Пустое поле сохраняет уже установленную фразу.")
+    SettingsCard(appText(R.string.management_daily_backups),Icons.Outlined.Backup,tv){
+     ServerToggle(appText(R.string.management_daily_backup),enabled){enabled=it;dirty=true}
+     SettingsNumber(hour,{hour=it;dirty=true},appText(R.string.management_start_hour_utc),appText(R.string.management_hr),0,23,tv,recommended=3,hint=appText(R.string.management_server_time_is_in_utc_with))
+     if(fixedBackupKeep) SettingsHint(appText(R.string.management_the_server_keeps_the_three_most))
+     else SettingsNumber(keep,{keep=it;dirty=true},appText(R.string.management_scheduled_backups_to_keep),appText(R.string.management_backups),1,365,tv,recommended=7)
+     ServerSecret(phrase,{phrase=it;dirty=true},appText(R.string.management_new_scheduled_backup_passphrase))
+     SettingsHint(appText(R.string.management_the_archive_does_not_include_the))
     }
     val valid=(days.toIntOrNull() ?: -1) in 0..36500&&(limit.toLongOrNull() ?: -1) in 32L..1048576L&&(keep.toIntOrNull() ?: -1) in 1..365&&(hour.toIntOrNull() ?: -1) in 0..23
-    Action("Сохранить",tv,Modifier.fillMaxWidth(),enabled=dirty&&!managed.busy&&revision.isNotBlank()&&valid){val body=JSONObject().put("historyDays",days.toIntOrNull() ?: -1).put("databaseLimitMiB",limit.toLongOrNull() ?: -1).put("backupKeep",keep.toIntOrNull() ?: -1).put("backupHourUTC",hour.toIntOrNull() ?: -1).put("backupEnabled",enabled).put("backupPassphrase",phrase);phrase="";controller.action("admin/settings","PATCH",body,revision,"admin/settings")}
+    Action(appText(R.string.management_save),tv,Modifier.fillMaxWidth(),enabled=dirty&&!managed.busy&&revision.isNotBlank()&&valid){val body=JSONObject().put("historyDays",days.toIntOrNull() ?: -1).put("databaseLimitMiB",limit.toLongOrNull() ?: -1).put("backupKeep",keep.toIntOrNull() ?: -1).put("backupHourUTC",hour.toIntOrNull() ?: -1).put("backupEnabled",enabled).put("backupPassphrase",phrase);phrase="";controller.action("admin/settings","PATCH",body,revision,"admin/settings")}
    }
    "server-history"->{
-    Text("История и резервные копии",fontSize=26.sp,fontWeight=FontWeight.Bold)
-    SettingsGroup(tv){SettingsActionRow(Icons.Outlined.Schedule,"Хранение и расписание копий","Срок истории, размер базы и ежедневные копии",tv){model.page("server-retention")}}
+    Text(appText(R.string.management_history_and_backups_2),fontSize=26.sp,fontWeight=FontWeight.Bold)
+    SettingsGroup(tv){SettingsActionRow(Icons.Outlined.Schedule,appText(R.string.management_retention_and_backup_schedule),appText(R.string.management_history_retention_database_size_and_daily),tv){model.page("server-retention")}}
     var downloadId by rememberSaveable{mutableStateOf("")};var downloadSize by rememberSaveable{mutableLongStateOf(0L)};var password by remember{mutableStateOf("")}
     val downloader=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->if(uri!=null)controller.downloadBackup(downloadId,password,downloadSize,uri);password=""}
     var passphrase by remember{mutableStateOf("")}
-    SettingsCard("Создать резервную копию",Icons.Outlined.Backup,tv){
-     ServerSecret(passphrase,{passphrase=it},"Парольная фраза архива · от 16 символов")
-     SettingsHint("Архив шифруется этой фразой. Сохраните её отдельно и скачайте копию: архив на сервере не защищает от потери его диска.")
-     Action("Создать копию",tv,Modifier.fillMaxWidth(),enabled=passphrase.length>=16&&!managed.busy){val pass=passphrase;passphrase="";controller.action("admin/backups","POST",JSONObject().put("passphrase",pass),reload="admin/backups")}
+    SettingsCard(appText(R.string.management_create_backup),Icons.Outlined.Backup,tv){
+     ServerSecret(passphrase,{passphrase=it},appText(R.string.management_archive_passphrase_at_least_16_characters))
+     SettingsHint(appText(R.string.management_the_archive_is_encrypted_with_this))
+     Action(appText(R.string.management_create_backup_2),tv,Modifier.fillMaxWidth(),enabled=passphrase.length>=16&&!managed.busy){val pass=passphrase;passphrase="";controller.action("admin/backups","POST",JSONObject().put("passphrase",pass),reload="admin/backups")}
     }
-    SettingsCard("Скачать копию",Icons.Outlined.FileDownload,tv){
-     ServerSecret(password,{password=it},"Пароль владельца для скачивания · повторная проверка")
-     Text("Если пароль владельца ещё не задан, установите его по SSH в обслуживании.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsCard(appText(R.string.management_download_backup),Icons.Outlined.FileDownload,tv){
+     ServerSecret(password,{password=it},appText(R.string.management_owner_password_for_download_re_authentication))
+     Text(appText(R.string.management_if_the_owner_password_is_not),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
      managed.data?.optJSONArray("backups")?.let{rows->
-      if(rows.length()==0)Text("Резервных копий пока нет",style=MaterialTheme.typography.bodyMedium)
+      if(rows.length()==0)Text(appText(R.string.management_no_backups_yet),style=MaterialTheme.typography.bodyMedium)
       for(index in 0 until rows.length()){val backup=rows.getJSONObject(index)
        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
        Text(backup.getString("id"),style=MaterialTheme.typography.labelLarge)
        Text(sizeLabel(backup.getLong("size")),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-       Action("Скачать зашифрованную копию",tv,secondary=true,enabled=password.isNotBlank()&&!managed.busy){downloadId=backup.getString("id");downloadSize=backup.getLong("size");downloader.launch(downloadId)}
+       Action(appText(R.string.management_download_encrypted_backup),tv,secondary=true,enabled=password.isNotBlank()&&!managed.busy){downloadId=backup.getString("id");downloadSize=backup.getLong("size");downloader.launch(downloadId)}
       }
      }
     }
-    SettingsDisclosure("Очистка истории","Только открытия и позиции текущего аккаунта",Icons.Outlined.DeleteOutline,tv){
-     Text("Избранное сохраняется. Другие аккаунты не затрагиваются.",style=MaterialTheme.typography.bodySmall)
-     TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={confirm="Очистить открытия и позиции только текущего аккаунта? Избранное сохранится, старая очередь будет отклонена." to {controller.action("history","DELETE");controller.syncNow()}}){Text("Очистить мою историю",color=MaterialTheme.colorScheme.error)}
+    SettingsDisclosure(appText(R.string.management_clear_history),appText(R.string.management_viewing_activity_and_positions_for_the),Icons.Outlined.DeleteOutline,tv){
+     Text(appText(R.string.management_favorites_are_kept_other_accounts_are),style=MaterialTheme.typography.bodySmall)
+     TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={confirm=appText(R.string.management_clear_viewing_activity_and_positions_for) to {controller.action("history","DELETE");controller.syncNow()}}){Text(appText(R.string.management_clear_my_history),color=MaterialTheme.colorScheme.error)}
     }
    }
    "server-maintenance"->{
-    Text("Обслуживание",fontSize=26.sp,fontWeight=FontWeight.Bold)
-    SettingsCard("Обновление сервера",Icons.Outlined.SystemUpdate,tv){
-     Text("Версия сервера: ${managed.data?.optString("version") ?: "не проверена"}",style=MaterialTheme.typography.labelLarge)
-     Text("Проверим доступ, сохраним резервную копию и установим выбранную версию.",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-     Action("Обновить сервер",tv,Modifier.fillMaxWidth()){model.page("server-update")}
+    Text(appText(R.string.management_maintenance),fontSize=26.sp,fontWeight=FontWeight.Bold)
+    SettingsCard(appText(R.string.management_server_update),Icons.Outlined.SystemUpdate,tv){
+     Text(appText(R.string.management_server_version, (managed.data?.optString("version") ?: appText(R.string.management_version_unverified)).toString()),style=MaterialTheme.typography.labelLarge)
+     Text(appText(R.string.management_we_ll_verify_access_save_a),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+     Action(appText(R.string.management_update_server),tv,Modifier.fillMaxWidth()){model.page("server-update")}
     }
-    if(managed.me?.optString("role")=="admin")SettingsCard("Перенос сервера",Icons.Outlined.CloudSync,tv){
-     Text("Аккаунты, история и вход на устройствах сохранятся.",style=MaterialTheme.typography.bodyMedium)
-     Action("Подготовить перенос",tv,Modifier.fillMaxWidth(),secondary=true){model.page("server-migration")}
+    if(managed.me?.optString("role")=="admin")SettingsCard(appText(R.string.management_move_server),Icons.Outlined.CloudSync,tv){
+     Text(appText(R.string.management_accounts_history_and_device_sign_ins),style=MaterialTheme.typography.bodyMedium)
+     Action(appText(R.string.management_prepare_move),tv,Modifier.fillMaxWidth(),secondary=true){model.page("server-migration")}
     }
-    SettingsDisclosure("Другие операции","Перезапуск, очистка кэша, пароль и восстановление",Icons.Outlined.Build,tv){HostPanel(s,model,tv,HostPanelKind.Maintenance)}
+    SettingsDisclosure(appText(R.string.management_other_operations),appText(R.string.management_restart_clear_cache_change_password_and),Icons.Outlined.Build,tv){HostPanel(s,model,tv,HostPanelKind.Maintenance)}
    }
    "server-update"->key(s.config.managedUrl){ServerUpdateScreen(s,model,tv)}
    "server-migration"->ServerMigrationScreen(s.config.managedUrl,managed,controller,tv)
 
    "server-resources"->{
-    Text("Ресурсы сервера",fontSize=28.sp,fontWeight=FontWeight.Bold)
+    Text(appText(R.string.management_server_resources),fontSize=28.sp,fontWeight=FontWeight.Bold)
     if(managed.me?.optString("role")=="admin") ServerResourcesScreen(s.config,model.secrets,tv)
-    else SettingsHint("Ресурсы сервера доступны администратору.")
+    else SettingsHint(appText(R.string.management_server_resources_are_available_to_administrators))
    }
    "server-jacred"->{
-    Text("Поиск раздач",fontSize=28.sp,fontWeight=FontWeight.Bold)
+    Text(appText(R.string.management_release_search),fontSize=28.sp,fontWeight=FontWeight.Bold)
     val admin=managed.me?.optString("role")=="admin"
     if(admin) {
      var prowlarr by rememberSaveable(s.config.scope){mutableStateOf(false)}
      SettingsChoiceTabs("JacRed",Icons.Outlined.Dns,"Prowlarr",Icons.Outlined.Search,prowlarr,tv) {next->
       if(next!=prowlarr) {
-       if(dirty)confirm="Отбросить несохранённые изменения JacRed?" to {dirty=false;prowlarr=next}
+       if(dirty)confirm=appText(R.string.management_discard_unsaved_jacred_changes) to {dirty=false;prowlarr=next}
        else prowlarr=next
       }
      }
@@ -285,7 +291,7 @@ private enum class JacredSection(val title: String) {
      LaunchedEffect(section) {screenScroll.scrollTo(0)}
      JacredSectionTabs(section,tv) {next->
       if(next!=section) {
-       if(dirty)confirm="Отбросить несохранённые изменения JacRed?" to {dirty=false;section=next}
+       if(dirty)confirm=appText(R.string.management_discard_unsaved_jacred_changes) to {dirty=false;section=next}
        else section=next
       }
      }
@@ -313,10 +319,10 @@ private enum class JacredSection(val title: String) {
          onCollect={controller.action("admin/jacred/collect","POST",reload=JACRED_OVERVIEW)},
          onSettings={section=JacredSection.Settings},
         )
-       } else SettingsCard("Фоновые задачи JacRed",Icons.Outlined.Schedule,tv) {
-        Text(if(diagnostics==null) "Нет данных о сервисе" else "JacRed ещё не установлен")
-        if(diagnostics==null) Action("Обновить статус",tv,secondary=true,enabled=!managed.busy) {controller.load(JACRED_OVERVIEW)}
-        else Action("Установить JacRed",tv) {section=JacredSection.Settings}
+       } else SettingsCard(appText(R.string.management_jacred_background_tasks),Icons.Outlined.Schedule,tv) {
+        Text(if(diagnostics==null) appText(R.string.management_service_information_unavailable) else appText(R.string.management_jacred_is_not_installed_yet))
+        if(diagnostics==null) Action(appText(R.string.management_refresh_status_2),tv,secondary=true,enabled=!managed.busy) {controller.load(JACRED_OVERVIEW)}
+        else Action(appText(R.string.management_install_jacred),tv) {section=JacredSection.Settings}
        }
       }
       JacredSection.Overview -> {
@@ -336,7 +342,7 @@ private enum class JacredSection(val title: String) {
            val fresh=withContext(Dispatchers.IO){api.authorized("admin/jacred/stats")}
            if(fresh.has("catalogCount")||catalog==null)catalog=fresh
            val refreshState=fresh.optString("refreshState")
-           if(refreshState=="failed")catalogError="JacRed не смог пересчитать статистику. Повторите попытку."
+           if(refreshState=="failed")catalogError=appText(R.string.management_jacred_could_not_recalculate_statistics_try)
            if(refreshState=="running")delay(2_000)
           } while(refreshState=="running")
          } catch(e:CancellationException) {
@@ -374,25 +380,25 @@ private enum class JacredSection(val title: String) {
       }
      }
      }
-    } else if(managed.me!=null) SettingsHint("Настройки поиска доступны администратору сервера.")
+    } else if(managed.me!=null) SettingsHint(appText(R.string.management_search_settings_are_available_to_server))
    }
-   "server-install"->{Text("Установка сервера",fontSize=28.sp,fontWeight=FontWeight.Bold);InstallSshPanel(s,model,tv)}
+   "server-install"->{Text(appText(R.string.management_server_installation),fontSize=28.sp,fontWeight=FontWeight.Bold);InstallSshPanel(s,model,tv)}
    "server-torr"->{
     var limitsDirty by remember{mutableStateOf(false)};var torrDirty by remember{mutableStateOf(false)};var limitsRevision by remember{mutableIntStateOf(0)}
-    Text("Настройки TorrServer",fontSize=26.sp,fontWeight=FontWeight.Bold)
+    Text(appText(R.string.management_torrserver_settings),fontSize=26.sp,fontWeight=FontWeight.Bold)
     if(managed.me?.optString("role")=="admin") PlaybackStreamsPanel(s.config,model.secrets,tv)
     PlaybackLimitsPanel(s,model,tv,onDirty={limitsDirty=it;dirty=it||torrDirty},onSaved={limitsRevision++})
     key(s.config.managedUrl){HostPanel(s,model,tv,HostPanelKind.TorrServer,limitsRevision=limitsRevision,onDirty={torrDirty=it;dirty=it||limitsDirty})}
    }
   }
-  if(page!="managed-login"&&managed.message.isNotBlank()&&!(page=="server-torr"&&managed.message=="Синхронизировано")) Text(managed.message,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
+  if(page!="managed-login"&&managed.message.isNotBlank()) Text(managed.message,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
  }
  }
  Box(Modifier.fillMaxSize()) {
  BoxWithConstraints(if(adminTarget==null||tv) Modifier.fillMaxSize() else Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
   if((tv||maxWidth>=840.dp)&&page.startsWith("server-")&&page!="server-install") Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
    Column(Modifier.width(if(tv)240.dp else 260.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-    listOf("Обзор" to "server-overview","Ресурсы" to "server-resources","Пользователи" to "server-users","TorrServer" to "server-torr","Поиск раздач" to "server-jacred","TMDB и каталог" to "server-tmdb","История и копии" to "server-history","Обслуживание" to "server-maintenance").filter {it.second=="server-overview"||managed.me?.optString("role")=="admin"}.forEach {(label,destination)->Action(label,tv,Modifier.fillMaxWidth(),secondary=page!=destination){if(dirty)confirm="Отбросить несохранённые изменения?" to {dirty=false;model.page(destination)} else model.page(destination)}}
+    listOf(appText(R.string.management_overview) to "server-overview",appText(R.string.management_resources) to "server-resources",appText(R.string.management_users) to "server-users","TorrServer" to "server-torr",appText(R.string.management_release_search) to "server-jacred",appText(R.string.management_tmdb_and_catalog) to "server-tmdb",appText(R.string.management_history_and_backups) to "server-history",appText(R.string.management_maintenance) to "server-maintenance").filter {it.second=="server-overview"||managed.me?.optString("role")=="admin"}.forEach {(label,destination)->Action(label,tv,Modifier.fillMaxWidth(),secondary=page!=destination){if(dirty)confirm=appText(R.string.management_discard_unsaved_changes) to {dirty=false;model.page(destination)} else model.page(destination)}}
    }
    Box(Modifier.weight(1f)){BoundedPane(!tv){content()}}
   }else BoundedPane(!tv){content()}
@@ -444,7 +450,7 @@ private enum class JacredSection(val title: String) {
   modifier=modifier.fillMaxWidth().focusRequester(field).tvFieldNavigation(toggle),shape=MaterialTheme.shapes.small,
   trailingIcon={IconButton(modifier=Modifier.focusRequester(toggle)
    .then(if(tv) Modifier.focusProperties {left=field} else Modifier).tvFocusRing(tv),
-   onClick={visible=!visible}){Icon(if(visible)Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,if(visible)"Скрыть пароль" else "Показать пароль")}})
+   onClick={visible=!visible}){Icon(if(visible)Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,if(visible)appText(R.string.management_hide_password) else appText(R.string.management_show_password))}})
  }
 }
 @Composable private fun ServerToggle(label:String,value:Boolean,onChange:(Boolean)->Unit){SettingsToggle(label,value,onChange)}
@@ -471,7 +477,7 @@ private enum class JacredSection(val title: String) {
  fun target()=SshTarget(host.trim(),port.toIntOrNull() ?: 0,"root",password)
  fun perform(block:suspend (SshTarget)->Unit){
   if(busy)return
-  keyboard?.hide();busy=true;message="Проверяем SSH…"
+  keyboard?.hide();busy=true;message=appText(R.string.management_checking_ssh)
   scope.launch {
    try{block(target())}
    catch(e:CancellationException){throw e}
@@ -492,71 +498,71 @@ private enum class JacredSection(val title: String) {
    if(result.state=="running")delay(3000)
   }while(result.state=="running")
   if(result.state!="installed")return
-  showProgress(result.copy(stage="verifying",state="running"));message="Проверяем HTTPS, базу данных и TorrServer…"
+  showProgress(result.copy(stage="verifying",state="running"));message=appText(R.string.management_checking_https_the_database_and_torrserver)
   connectInstalled(target,ssh,model){message=it}
   model.secrets.put(pendingKey,"");ready=true;password=""
  }
  fun checkInstallation(){showProgress((progress ?: InstallationProgress()).copy(state="running",code=""));perform{target->finishInstallation(target)}}
  fun startInstallation(){
   showProgress(InstallationProgress());perform{target->
-   message="Проверяем SSH и передаём подписанную поставку…"
+   message=appText(R.string.management_checking_ssh_and_transferring_the_signed)
    ssh.install(target)
    if(save)model.secrets.put(pendingKey,JSONObject().put("host",target.host).put("port",target.port).put("password",target.password).toString())
-   message="Серверная задача запущена. Ожидаем первый ответ…";delay(3000);finishInstallation(target)
+   message=appText(R.string.management_the_server_task_started_waiting_for);delay(3000);finishInstallation(target)
   }
  }
  val unlock=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){
   if(it.resultCode==Activity.RESULT_OK){
    password=runCatching{JSONObject(model.secrets.get(pendingKey)).getString("password")}.getOrDefault("")
-   message="SSH-доступ разблокирован на этой странице"
+   message=appText(R.string.management_ssh_access_is_unlocked_on_this)
   }
  }
  if(ready){InstallationReady(tv,onOpen={model.page("home")},onTmdb={model.page("server-tmdb")},onUsers={model.page("server-users")});return}
  if(progress!=null)InstallationScreen(progress,busy,message,tv,onRetry={checkInstallation()},onRestart={startInstallation()},
-  onCancel={scope.launch{try{ssh.cancel(target());message="Остановка запрошена. Ожидаем подтверждение сервера."}catch(e:CancellationException){throw e}catch(e:Exception){message=installationError(e)}}},
+  onCancel={scope.launch{try{ssh.cancel(target());message=appText(R.string.management_stop_requested_waiting_for_server_confirmation)}catch(e:CancellationException){throw e}catch(e:Exception){message=installationError(e)}}},
   onEdit={installationJson=null})
  else {
-  Text("Дайте SSH-доступ",fontSize=26.sp,fontWeight=FontWeight.Bold)
-  Text("SSH нужен для установки MJWatch.")
-  if(model.secrets.get(pendingKey).isNotBlank())Action("Продолжить последнюю установку",tv,secondary=true,enabled=!busy){
+  Text(appText(R.string.management_grant_ssh_access),fontSize=26.sp,fontWeight=FontWeight.Bold)
+  Text(appText(R.string.management_ssh_is_required_to_install_mjwatch))
+  if(model.secrets.get(pendingKey).isNotBlank())Action(appText(R.string.management_resume_the_last_installation),tv,secondary=true,enabled=!busy){
    val pending=JSONObject(model.secrets.get(pendingKey))
    host=pending.getString("host");port=pending.getInt("port").toString()
    val manager=context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-   val intent=manager.createConfirmDeviceCredentialIntent("MJWatch","Разблокируйте сохранённый SSH-доступ")
-   if(intent!=null)unlock.launch(intent) else message="Введите SSH-пароль для продолжения"
+   val intent=manager.createConfirmDeviceCredentialIntent("MJWatch",appText(R.string.management_unlock_saved_ssh_access))
+   if(intent!=null)unlock.launch(intent) else message=appText(R.string.management_enter_the_ssh_password_to_continue)
   }
-  ServerField(host,{host=it},"IP или домен сервера")
-  ServerField("root",{},"Пользователь SSH")
-  ServerSecret(password,{password=it},"Пароль SSH")
-  TextButton(modifier=Modifier.tvFocusRing(tv),onClick={advanced=!advanced}){Text("Дополнительно · SSH-порт $port")}
-  if(advanced)ServerField(port,{port=it},"SSH-порт")
-  ServerToggle("Сохранить SSH-доступ до завершения установки",save){save=it}
-  Action("Установить автоматически",tv,Modifier.fillMaxWidth(),enabled=!busy&&host.isNotBlank()&&password.isNotBlank()){startInstallation()}
-  Action("Проверить состояние и подключиться",tv,secondary=true,enabled=!busy&&host.isNotBlank()&&password.isNotBlank()){
+  ServerField(host,{host=it},appText(R.string.management_server_ip_or_domain))
+  ServerField("root",{},appText(R.string.management_ssh_user))
+  ServerSecret(password,{password=it},appText(R.string.management_ssh_password))
+  TextButton(modifier=Modifier.tvFocusRing(tv),onClick={advanced=!advanced}){Text(appText(R.string.management_advanced_ssh_port, port.toString()))}
+  if(advanced)ServerField(port,{port=it},appText(R.string.management_ssh_port))
+  ServerToggle(appText(R.string.management_save_ssh_access_until_installation_is),save){save=it}
+  Action(appText(R.string.management_install_automatically),tv,Modifier.fillMaxWidth(),enabled=!busy&&host.isNotBlank()&&password.isNotBlank()){startInstallation()}
+  Action(appText(R.string.management_check_status_and_connect),tv,secondary=true,enabled=!busy&&host.isNotBlank()&&password.isNotBlank()){
    showProgress(InstallationProgress());checkInstallation()
   }
   if(message.isNotBlank())Text(message,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
  }
- if(trust!=null)AlertDialog(onDismissRequest={trust=null},title={Text(if(trust!!.changed)"SSH host key изменился" else "Проверьте SSH host key")},text={Column{Text(trust!!.fingerprint);Text("Сверьте отпечаток с консолью провайдера. Изменение ключа может означать подмену сервера.");if(trust!!.changed)ServerField(verifiedFingerprint,{verifiedFingerprint=it},"Отпечаток из доверенной консоли")}},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),enabled=!trust!!.changed||verifiedFingerprint==trust!!.fingerprint,onClick={ssh.trust(target(),trust!!.fingerprint);trust=null;message="Доверие сохранено. Повторите операцию."}){Text("Доверять проверенному ключу")}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={trust=null}){Text("Отмена")}})
+ if(trust!=null)AlertDialog(onDismissRequest={trust=null},title={Text(if(trust!!.changed)appText(R.string.management_ssh_host_key_changed) else appText(R.string.management_check_the_ssh_host_key))},text={Column{Text(trust!!.fingerprint);Text(appText(R.string.management_compare_the_fingerprint_with_your_provider));if(trust!!.changed)ServerField(verifiedFingerprint,{verifiedFingerprint=it},appText(R.string.management_fingerprint_from_the_trusted_console))}},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),enabled=!trust!!.changed||verifiedFingerprint==trust!!.fingerprint,onClick={ssh.trust(target(),trust!!.fingerprint);trust=null;message=appText(R.string.management_trust_saved_retry_the_operation)}){Text(appText(R.string.management_trust_the_verified_key))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={trust=null}){Text(appText(R.string.management_cancel))}})
 }
 
 private suspend fun connectInstalled(target:SshTarget,ssh:OwnerSsh,model:WatchModel,message:(String)->Unit){
  val key="installOperation:${target.host}:${target.port}";var operation=model.secrets.get(key);if(operation.isBlank()){operation=UUID.randomUUID().toString();model.secrets.put(key,operation)}
  val bootstrap=ssh.bootstrap(target,operation);val host=if(target.host.contains(':'))"[${target.host}]" else target.host;val url="https://$host${bootstrap.getString("listen")}";val c=model.state.value.config.copy(connectionMode="managed",managedUrl=url,serverId="",userId="",demo=false)
- model.secrets.put("ca:${endpoint(url).origin()}",bootstrap.getString("ca"));val api=ManagedApi(c,model.secrets);api.saveTokens(bootstrap);val me=api.authorized("me");check(me.getString("role")=="admin"){"Сервер не подтвердил права администратора"};val status=api.authorized("admin/status");check(status.getBoolean("databaseHealthy")&&status.getBoolean("torrserverHealthy")){"HTTPS доступен, но база данных или TorrServer не прошли проверку"};api.authorized("admin/probe","POST")
+ model.secrets.put("ca:${endpoint(url).origin()}",bootstrap.getString("ca"));val api=ManagedApi(c,model.secrets);api.saveTokens(bootstrap);val me=api.authorized("me");check(me.getString("role")=="admin"){appText(R.string.management_the_server_did_not_confirm_administrator)};val status=api.authorized("admin/status");check(status.getBoolean("databaseHealthy")&&status.getBoolean("torrserverHealthy")){appText(R.string.management_https_is_available_but_the_database)};api.authorized("admin/probe","POST")
  model.managed.connected(c,api.sessionTokens())
- message("Сервер готов. Приложение уже подключено.")
+ message(appText(R.string.management_the_server_is_ready_the_app))
 }
 
-private fun installationLabel(result:JSONObject):String {val stage=when(result.optString("stage")){"checking"->"Проверяем сервер";"installing_torrserver"->"Устанавливаем TorrServer";"installing_mjwatch"->"Устанавливаем MJWatch";"securing"->"Настраиваем защиту и автозапуск";"verifying","awaiting_app_verification"->"Проверяем и подключаем приложение";"failed"->"Установка прервана";else->"Проверяем состояние"};return stage+result.optString("code").takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty()}
+private fun installationLabel(result:JSONObject):String {val stage=when(result.optString("stage")){"checking"->appText(R.string.management_checking_the_server);"installing_torrserver"->appText(R.string.management_installing_torrserver);"installing_mjwatch"->appText(R.string.management_installing_mjwatch);"securing"->appText(R.string.management_setting_up_security_and_automatic_startup);"verifying","awaiting_app_verification"->appText(R.string.management_verifying_and_connecting_the_app);"failed"->appText(R.string.management_installation_interrupted);else->appText(R.string.management_checking_status)};return stage+result.optString("code").takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty()}
 
 internal fun prowlarrInstallError(code:String):String=when(code){
- "unsupported_architecture"->"Установка Prowlarr поддерживается на Linux x64 и arm64."
- "existing_service_conflict"->"На сервере уже есть служба или файлы Prowlarr с именем MJ Watch."
- "port_in_use"->"Порт 19696 на сервере уже занят."
- "download_failed"->"Сервер не смог скачать Prowlarr с GitHub. Проверьте подключение."
- "dependency_install_failed"->"Не удалось установить SQLite. Проверьте репозитории пакетов сервера."
- "checksum_mismatch"->"Контрольная сумма архива Prowlarr не совпала."
- "service_unavailable"->"Prowlarr не ответил после запуска. Проверьте состояние службы."
- else->"Установка Prowlarr прервана. Обновите состояние и повторите попытку."
+ "unsupported_architecture"->appText(R.string.management_prowlarr_installation_is_supported_on_linux)
+ "existing_service_conflict"->appText(R.string.management_the_server_already_has_a_prowlarr)
+ "port_in_use"->appText(R.string.management_port_19696_is_already_in_use)
+ "download_failed"->appText(R.string.management_the_server_could_not_download_prowlarr)
+ "dependency_install_failed"->appText(R.string.management_could_not_install_sqlite_check_the)
+ "checksum_mismatch"->appText(R.string.management_the_prowlarr_archive_checksum_did_not)
+ "service_unavailable"->appText(R.string.management_prowlarr_did_not_respond_after_starting)
+ else->appText(R.string.management_prowlarr_installation_was_interrupted_refresh_the)
 }

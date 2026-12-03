@@ -64,9 +64,9 @@ internal class InvitationTrust(private val pin:String):X509TrustManager {
     }
 }
 suspend fun invitationCa(link:InvitationLink,storedCa:String):String {
-    if(link.pin.isEmpty()) {check(storedCa.isBlank()){ "Ссылка не совпадает с сохранённым сертификатом сервера." };return ""}
+    if(link.pin.isEmpty()) {check(storedCa.isBlank()){ appTextOr(R.string.core_the_link_does_not_match_the_saved, "Ссылка не совпадает с сохранённым сертификатом сервера.") };return ""}
     if(storedCa.isNotBlank()) {
-        check(managedCaFingerprint(storedCa).replace(":","").lowercase()==link.pin){"Ссылка не совпадает с сохранённым сертификатом сервера. Попросите владельца проверить приглашение."}
+        check(managedCaFingerprint(storedCa).replace(":","").lowercase()==link.pin){appTextOr(R.string.core_the_link_does_not_match_the_saved_36, "Ссылка не совпадает с сохранённым сертификатом сервера. Попросите владельца проверить приглашение.")}
         return storedCa
     }
     val trust=InvitationTrust(link.pin)
@@ -75,8 +75,8 @@ suspend fun invitationCa(link:InvitationLink,storedCa:String):String {
     val client=guardedClient(c.copy(jackett="")).newBuilder().sslSocketFactory(ssl.socketFactory,trust).build()
     // No invitation, account token or password is sent by this bootstrap request.
     client.newCall(Request.Builder().url(endpoint(link.url).child("api/v1/capabilities")).get().build()).execute().use {response->
-        check(!response.isRedirect){"Сервер перенаправляет запрос. Попросите владельца проверить адрес."}
+        check(!response.isRedirect){appTextOr(R.string.core_the_server_returned_a_redirect_ask_the, "Сервер перенаправляет запрос. Попросите владельца проверить адрес.")}
     }
-    val cert=trust.verifiedCa ?: error("Не удалось проверить сертификат приглашения")
+    val cert=trust.verifiedCa ?: error(appTextOr(R.string.core_the_invitation_certificate_could_not_be_verified, "Не удалось проверить сертификат приглашения"))
     return "-----BEGIN CERTIFICATE-----\n"+Base64.encodeToString(cert.encoded,Base64.NO_WRAP).chunked(64).joinToString("\n")+"\n-----END CERTIFICATE-----"
 }

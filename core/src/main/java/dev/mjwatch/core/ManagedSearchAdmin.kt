@@ -28,7 +28,7 @@ class ManagedSearchAdmin(private val api: ManagedApi) {
     suspend fun open(prowlarr: Boolean, onReady: (SearchAdminAddress) -> Unit) {
         val service = if (prowlarr) "prowlarr" else "jacred"
         val session = if (prowlarr) {
-            check(api.authorized("admin/host/prowlarr/status").optBoolean("ready")) { "Запустите Prowlarr на сервере." }
+            check(api.authorized("admin/host/prowlarr/status").optBoolean("ready")) { appTextOr(R.string.core_start_prowlarr_on_the_server, "Запустите Prowlarr на сервере.") }
             null
         } else api.authorized("admin/host/jacred/web", "POST")
         val id = session?.getString("id")
@@ -94,7 +94,7 @@ class ManagedSearchAdmin(private val api: ManagedApi) {
                 socket.close()
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (!opened.completeExceptionally(IOException("Не удалось открыть HTTPS-сеанс админки.", t))) socket.close()
+                if (!opened.completeExceptionally(IOException(appTextOr(R.string.core_could_not_open_an_https_session_for, "Не удалось открыть HTTPS-сеанс админки."), t))) socket.close()
                 response?.close()
             }
         })
@@ -131,6 +131,6 @@ class ManagedSearchAdmin(private val api: ManagedApi) {
             ending = (ending shl 8) or byte
             if (ending == 0x0d0a0d0a) return buffer.toByteArray()
         }
-        throw IOException("Не удалось прочитать запрос админки.")
+        throw IOException(appTextOr(R.string.core_could_not_read_the_admin_interface_request, "Не удалось прочитать запрос админки."))
     }
 }

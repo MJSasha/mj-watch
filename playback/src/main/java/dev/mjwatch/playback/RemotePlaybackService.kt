@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
 import android.app.*
 import android.content.*
 import android.media.MediaMetadata
@@ -43,7 +44,7 @@ class RemotePlaybackService:Service() {
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate() {
         super.onCreate();current=this
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("remote-video","Просмотр на ТВ",NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("remote-video",appText(R.string.player_watch_on_tv),NotificationManager.IMPORTANCE_LOW))
         session=MediaSession(this,"MJWatch TV").apply {
             setCallback(object:MediaSession.Callback() {
                 override fun onPlay() {command("play")}
@@ -54,23 +55,23 @@ class RemotePlaybackService:Service() {
                 override fun onSkipToNext() {command("next")}
             },Handler(Looper.getMainLooper()))
         }
-        startForeground(2601,notification("Подключаемся к ТВ"))
+        startForeground(2601,notification(appText(R.string.player_connecting_to_tv)))
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         intent?.action?.takeIf {it in setOf("play","pause","stop","previous","next")}?.let {command(it);return START_NOT_STICKY}
         val id=intent?.getStringExtra("target") ?: return START_NOT_STICKY
-        startForeground(2601,notification("Подключаемся к ТВ"))
+        startForeground(2601,notification(appText(R.string.player_connecting_to_tv)))
         epoch++;val generation=epoch;queued.clear();requestedVolume=null;polling?.cancel();sending?.cancel();watchdog?.cancel();session.isActive=false
         mutable.value=RemotePlaybackState(target=state.value.target?.takeIf {it.id==id} ?: RemoteTarget(id,intent.getStringExtra("targetName") ?: id.take(6),"",RemoteVideo()),busy=true)
         watchdog=scope.launch {
             while(isActive&&epoch==generation) {
                 delay(1000)
-                if(state.value.connected&&System.nanoTime()-state.value.observedAt>=6_000_000_000L){lost("Нет связи с ТВ. Видео могло продолжиться.");return@launch}
+                if(state.value.connected&&System.nanoTime()-state.value.observedAt>=6_000_000_000L){lost(appText(R.string.player_tv_connection_lost));return@launch}
             }
         }
         polling=scope.launch {
             try {
-                val config=Settings(applicationContext).config.first();check(config.historyEnabled){"Для просмотра на ТВ подключите аккаунт MJWatch"}
+                val config=Settings(applicationContext).config.first();check(config.historyEnabled){appText(R.string.player_tv_account_required)}
                 val client=ManagedApi(config,SecretStore(applicationContext));api=client
                 val connected=withContext(Dispatchers.IO){client.authorized("remote/$id/connect","POST")}
                 if(epoch!=generation)return@launch
@@ -84,7 +85,7 @@ class RemotePlaybackService:Service() {
                     if(epoch==generation)mutable.update {it.copy(target=RemoteTarget.parse(fresh),observedAt=System.nanoTime())}
                 }
             } catch(e:CancellationException){throw e}
-            catch(e:Exception){if(epoch==generation)lost("Нет связи с ТВ. Видео могло продолжиться.")}
+            catch(e:Exception){if(epoch==generation)lost(appText(R.string.player_tv_connection_lost))}
         }
         return START_NOT_STICKY
     }
@@ -121,7 +122,7 @@ class RemotePlaybackService:Service() {
             return
         }
         val payload=body.put("id",UUID.randomUUID().toString()).put("instance",target.instance).put("session",expectedSession ?: target.video.session).put("action",action)
-        mutable.update {it.copy(busy=true,message=if(action=="load")"Отправляем видео на ТВ…" else "",conflict=null)}
+        mutable.update {it.copy(busy=true,message=if(action=="load")appText(R.string.player_sending_to_tv) else "",conflict=null)}
         sending=scope.launch {
             try {
                 withTimeout(8000) {
@@ -150,19 +151,19 @@ class RemotePlaybackService:Service() {
                     }
                 }
                 if(epoch==generation)mutable.update {it.copy(busy=false,message="")}
-            } catch(e:CancellationException){if(e is TimeoutCancellationException&&epoch==generation)mutable.update {it.copy(busy=false,message="ТВ не подтвердил команду. Повторите попытку.")}else throw e}
+            } catch(e:CancellationException){if(e is TimeoutCancellationException&&epoch==generation)mutable.update {it.copy(busy=false,message=appText(R.string.player_tv_command_timeout))}else throw e}
             catch(e:HttpFailure) {
                 if(epoch!=generation)return@launch
                 val response=runCatching{JSONObject(e.responseBody ?: "{}")} .getOrNull()
                 if(response?.optString("code")=="session_changed"&&media!=null) {
                     val video=response.optJSONObject("state")?.let {RemoteVideo.parse(it)}
                     if(video!=null)mutable.update {it.copy(busy=false,target=target.copy(video=video),conflict=RemoteReplacement(target.id,target.instance,video.session,target.name,video.title,media),message="")}
-                    else mutable.update {it.copy(busy=false,message="Просмотр на ТВ изменился. Повторите запуск.")}
+                    else mutable.update {it.copy(busy=false,message=appText(R.string.player_tv_playback_changed))}
                 } else if(response?.optString("code")=="session_changed") {
                     response.optJSONObject("state")?.let {video->mutable.update {it.copy(busy=false,target=target.copy(video=RemoteVideo.parse(video)),observedAt=System.nanoTime(),message="")}}
-                } else if(response?.optString("code")=="command_pending")mutable.update {it.copy(busy=false,message="ТВ выполняет предыдущую команду. Повторите попытку.")}
-                else lost("Нет связи с ТВ. Проверьте доступ и повторите подключение.")
-            } catch(e:Exception){if(epoch==generation)lost("Нет связи с ТВ. Видео могло продолжиться.")}
+                } else if(response?.optString("code")=="command_pending")mutable.update {it.copy(busy=false,message=appText(R.string.player_tv_command_pending))}
+                else lost(appText(R.string.player_tv_retry_connection))
+            } catch(e:Exception){if(epoch==generation)lost(appText(R.string.player_tv_connection_lost))}
             finally {
                 if(epoch==generation) {
                     sending=null
@@ -209,7 +210,7 @@ class RemotePlaybackService:Service() {
             session.setPlaybackToRemote(volumeProvider!!)
         } else volumeProvider?.setCurrentVolume(video.volume)
         session.isActive=video.active
-        getSystemService(NotificationManager::class.java).notify(2601,notification(if(video.active)video.title else "Подключено · ${target.name}"))
+        getSystemService(NotificationManager::class.java).notify(2601,notification(if(video.active)video.title else appText(R.string.player_tv_connected, target.name)))
     }
     private fun notification(title:String):Notification {
         val launch=(packageManager.getLaunchIntentForPackage(packageName) ?: Intent()).putExtra("remoteReleaseId",state.value.target?.video?.releaseId).putExtra("remoteTitle",state.value.target?.video?.title).putExtra("remoteMetadataId",state.value.target?.video?.metadataId)
@@ -225,10 +226,10 @@ class RemotePlaybackService:Service() {
                 builder.addAction(Notification.Action.Builder(icon, title, transport).build())
                 buttonCount++
             }
-            if (video.previousEpisode) addButton("previous", "Предыдущая серия", android.R.drawable.ic_media_previous)
-            if (video.status == "playing") addButton("pause", "Пауза", android.R.drawable.ic_media_pause)
-            else addButton("play", "Воспроизвести", android.R.drawable.ic_media_play)
-            if (video.nextEpisode) addButton("next", "Следующая серия", android.R.drawable.ic_media_next)
+            if (video.previousEpisode) addButton("previous", appText(R.string.player_previous_episode), android.R.drawable.ic_media_previous)
+            if (video.status == "playing") addButton("pause", appText(R.string.player_pause), android.R.drawable.ic_media_pause)
+            else addButton("play", appText(R.string.player_play), android.R.drawable.ic_media_play)
+            if (video.nextEpisode) addButton("next", appText(R.string.player_next_episode), android.R.drawable.ic_media_next)
             builder.setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
                 .setShowActionsInCompactView(*IntArray(buttonCount) { it }))
         }

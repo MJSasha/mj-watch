@@ -2,6 +2,8 @@
 
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.AppLanguage
+import dev.mjwatch.core.appText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,24 +45,24 @@ import java.text.NumberFormat
 import java.util.Locale
 
 internal fun jacredStage(stage: String) = when (stage) {
-    "proxy" -> "Проверяем порт прокси на сервере…"
-    "download" -> "Скачиваем JacRed и сверяем контрольную сумму…"
-    "configure" -> "Готовим сервис и каталог…"
-    "start" -> "Запускаем JacRed и проверяем поиск…"
-    "ready" -> "JacRed отвечает на запросы."
-    else -> "Ждём ответа от задачи на сервере…"
+    "proxy" -> appText(R.string.management_checking_the_proxy_port_on_the)
+    "download" -> appText(R.string.management_downloading_jacred_and_verifying_its_checksum)
+    "configure" -> appText(R.string.management_preparing_the_service_and_directory)
+    "start" -> appText(R.string.management_starting_jacred_and_checking_search)
+    "ready" -> appText(R.string.management_jacred_is_responding_to_requests)
+    else -> appText(R.string.management_waiting_for_a_response_from_the)
 }
 
 internal fun jacredError(code: String) = when (code) {
-    "tracker_proxy_unreachable" -> "Порт прокси на сервере не отвечает. Проверьте адрес и запуск службы."
-    "archive_digest", "archive_size", "archive_layout" -> "Архив JacRed не прошёл проверку."
-    "unsupported_arch" -> "Для установки нужен Linux на x86-64 или ARM64."
-    "existing_unit" -> "На сервере уже есть служба с таким именем."
-    "libicu_unavailable" -> "Пакет ICU для JacRed недоступен в репозиториях сервера."
-    "startup_failed" -> "JacRed не ответил после запуска. Проверьте свободную память и журнал сервиса."
-    "URLError", "HTTPError", "TimeoutExpired" -> "Серверу не удалось скачать или запустить JacRed. Проверьте доступ к GitHub и повторите."
-    "interrupted" -> "Сервер прервал установку. Проверьте его состояние и повторите."
-    else -> "Сервер не подтвердил установку JacRed. Проверьте состояние и повторите."
+    "tracker_proxy_unreachable" -> appText(R.string.management_the_server_s_proxy_port_is)
+    "archive_digest", "archive_size", "archive_layout" -> appText(R.string.management_the_jacred_archive_failed_verification)
+    "unsupported_arch" -> appText(R.string.management_installation_requires_linux_on_x86_64)
+    "existing_unit" -> appText(R.string.management_the_server_already_has_a_service)
+    "libicu_unavailable" -> appText(R.string.management_the_icu_package_required_by_jacred)
+    "startup_failed" -> appText(R.string.management_jacred_did_not_respond_after_starting)
+    "URLError", "HTTPError", "TimeoutExpired" -> appText(R.string.management_the_server_couldn_t_download_or)
+    "interrupted" -> appText(R.string.management_the_server_interrupted_installation_check_its)
+    else -> appText(R.string.management_the_server_did_not_confirm_that)
 }
 
 private fun JSONObject.strings(key: String): List<String> = optJSONArray(key)?.let { array ->
@@ -108,13 +110,13 @@ internal fun JacredEditor(snapshot: JSONObject, tv: Boolean, busy: Boolean, onDi
     val valid = syncValid && proxyValid && refreshMinutes in 30..1440 && (!configured || selected.isNotEmpty())
     LaunchedEffect(changed) { onDirty(changed) }
 
-    SettingsCard("Состояние сервиса", Icons.Outlined.Dns, tv) {
+    SettingsCard(appText(R.string.management_service_status), Icons.Outlined.Dns, tv) {
         Text(
             when {
                 installing -> jacredStage(operation?.optString("stage").orEmpty())
-                running -> "Запущен · ${snapshot.optString("version")}"
-                installed -> "Установлен · служба остановлена"
-                else -> "Готов к установке"
+                running -> appText(R.string.management_running, (snapshot.optString("version")).toString())
+                installed -> appText(R.string.management_installed_service_stopped)
+                else -> appText(R.string.management_ready_to_install)
             },
             style = MaterialTheme.typography.titleMedium,
             color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -123,57 +125,57 @@ internal fun JacredEditor(snapshot: JSONObject, tv: Boolean, busy: Boolean, onDi
             Text(jacredError(operation.optString("code")), color = MaterialTheme.colorScheme.error)
         }
         snapshot.optLong("catalogCount", -1).takeIf { it >= 0 }?.let { count ->
-            Text("Раздач в каталоге: ${NumberFormat.getIntegerInstance().format(count)}",
+            Text(appText(R.string.management_releases_in_the_catalog, (NumberFormat.getIntegerInstance(AppLanguage.locale).format(count)).toString()),
                 style = MaterialTheme.typography.bodyMedium)
         }
         val indexing = snapshot.optJSONObject("indexing")
         indexing?.optLong("updated")?.takeIf { it > 0 }?.let { seconds ->
             val updated = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
-            Text("Сбор проверен ${DateTimeFormatter.ofPattern("dd.MM HH:mm").format(updated)}",
+            Text(appText(R.string.management_collection_checked_on, (DateTimeFormatter.ofPattern("dd.MM HH:mm").format(updated)).toString()),
                 style = MaterialTheme.typography.bodyMedium)
             val failures = indexing.strings("failed")
-            if (failures.isNotEmpty()) Text("Ошибки запросов: ${failures.joinToString()}", color = MaterialTheme.colorScheme.error)
+            if (failures.isNotEmpty()) Text(appText(R.string.management_request_errors, (failures.joinToString()).toString()), color = MaterialTheme.colorScheme.error)
         }
         if (running && indexing == null && initialCollect) {
-            SettingsHint("Первый сбор запланирован. Раздачи появятся по мере наполнения каталога.")
+            SettingsHint(appText(R.string.management_the_first_collection_is_scheduled_releases))
         }
-        Action("Обновить состояние", tv, secondary = true, enabled = !busy, icon = Icons.Outlined.Refresh, onClick = onRefresh)
+        Action(appText(R.string.management_refresh_status), tv, secondary = true, enabled = !busy, icon = Icons.Outlined.Refresh, onClick = onRefresh)
     }
 
-    SettingsCard("Наполнение каталога", Icons.Outlined.CloudDownload, tv) {
-        SettingsToggle("Собирать с трекеров", collect, { collect = it }, description = "JacRed обновляет каталог на сервере по расписанию.")
-        ServerField(syncUrl, { syncUrl = it }, "HTTPS-адрес сервера синхронизации")
-        SettingsHint("Оставьте адрес пустым, если наполняете каталог только с трекеров.")
-        if (!syncValid) Text("Введите HTTPS-адрес без ключа или параметров запроса.", color = MaterialTheme.colorScheme.error)
+    SettingsCard(appText(R.string.management_build_the_catalog), Icons.Outlined.CloudDownload, tv) {
+        SettingsToggle(appText(R.string.management_collect_from_trackers), collect, { collect = it }, description = appText(R.string.management_jacred_updates_the_server_catalog_on))
+        ServerField(syncUrl, { syncUrl = it }, appText(R.string.management_https_address_of_the_sync_server))
+        SettingsHint(appText(R.string.management_leave_this_blank_if_you_build))
+        if (!syncValid) Text(appText(R.string.management_enter_an_https_address_without_a), color = MaterialTheme.colorScheme.error)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(30 to "30 мин", 60 to "1 ч", 120 to "2 ч", 360 to "6 ч", 1440 to "Раз в день").forEach { (minutes, title) ->
+            listOf(30 to appText(R.string.management_30_min), 60 to appText(R.string.management_1_hr), 120 to appText(R.string.management_2_hr), 360 to appText(R.string.management_6_hr), 1440 to appText(R.string.management_once_a_day)).forEach { (minutes, title) ->
                 Pill(title, refreshMinutes == minutes, tv) { interval = minutes.toString() }
             }
         }
-        if (!configured) SettingsHint("Включите сбор или укажите источник синхронизации, чтобы каталог начал заполняться.")
+        if (!configured) SettingsHint(appText(R.string.management_enable_collection_or_specify_a_sync))
     }
 
-    SettingsDisclosure("Трекеры", "Выбрано ${selected.size}", Icons.Outlined.Search, tv, initiallyOpen = !installed) {
+    SettingsDisclosure(appText(R.string.management_trackers), appText(R.string.management_selected, (selected.size).toString()), Icons.Outlined.Search, tv, initiallyOpen = !installed) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             snapshot.strings("trackers").forEach { tracker ->
                 Pill(tracker, tracker in selected, tv) { selected = if (tracker in selected) selected - tracker else selected + tracker }
             }
         }
-        if (selected.isEmpty() && configured) SettingsHint("Выберите хотя бы один трекер.")
+        if (selected.isEmpty() && configured) SettingsHint(appText(R.string.management_select_at_least_one_tracker))
     }
     if (initialProxy != null) SettingsDisclosure(
-        "Прокси для трекеров", if (initialProxyUrl.isEmpty()) "Выключен" else "Доменов в маршруте: ${initialProxyHosts.size}",
+        appText(R.string.management_proxy_for_trackers), if (initialProxyUrl.isEmpty()) appText(R.string.management_off) else appText(R.string.management_routed_domains, (initialProxyHosts.size).toString()),
         Icons.Outlined.Dns, tv,
     ) {
-        ServerField(proxyUrl, { proxyUrl = it.take(64) }, "Адрес локального прокси")
-        ServerField(proxyHostText, { proxyHostText = it.take(3072) }, "Домены трекеров через запятую")
-        SettingsHint("Укажите точные домены и адрес прокси на сервере, например socks5://127.0.0.1:40000. Для отключения очистите оба поля.")
-        if (!proxyValid) Text("Укажите HTTP или SOCKS5 на 127.0.0.1 с портом и от 1 до 12 доменов.",
+        ServerField(proxyUrl, { proxyUrl = it.take(64) }, appText(R.string.management_local_proxy_address))
+        ServerField(proxyHostText, { proxyHostText = it.take(3072) }, appText(R.string.management_comma_separated_tracker_domains))
+        SettingsHint(appText(R.string.management_enter_the_exact_domains_and_the))
+        if (!proxyValid) Text(appText(R.string.management_enter_an_http_or_socks5_address),
             color = MaterialTheme.colorScheme.error)
     }
     Action(
-        if (!installed) "Установить JacRed" else if (!running && !changed) "Запустить JacRed"
-        else if (activateManualCollection && !changed) "Применить настройки" else "Сохранить настройки",
+        if (!installed) appText(R.string.management_install_jacred) else if (!running && !changed) appText(R.string.management_start_jacred)
+        else if (activateManualCollection && !changed) appText(R.string.management_apply_settings) else appText(R.string.management_save_settings),
         tv, Modifier.fillMaxWidth(), enabled = !busy && !installing && valid && (!running || changed || activateManualCollection),
         icon = if (installed) Icons.Outlined.Check else Icons.Outlined.CloudDownload, loading = busy,
     ) {
@@ -194,13 +196,13 @@ internal fun JacredOverviewPanel(
     val searchReady = data?.optBoolean("searchReady") == true
     val collection = data?.opt("collect") as? Boolean
     val sync = data?.opt("syncConfigured") as? Boolean
-    SettingsCard("Состояние сервиса", Icons.Outlined.Dns, tv) {
+    SettingsCard(appText(R.string.management_service_status), Icons.Outlined.Dns, tv) {
         Text(
             when {
-                data == null -> if (busy) "Подключаемся…" else "Нет данных о сервисе"
-                !installed -> "JacRed ещё не установлен"
-                searchReady -> "Поиск отвечает"
-                else -> "Поиск недоступен"
+                data == null -> if (busy) appText(R.string.management_connecting) else appText(R.string.management_service_information_unavailable)
+                !installed -> appText(R.string.management_jacred_is_not_installed_yet)
+                searchReady -> appText(R.string.management_search_is_responding)
+                else -> appText(R.string.management_search_is_unavailable)
             },
             style = MaterialTheme.typography.titleLarge,
             color = when {
@@ -210,29 +212,29 @@ internal fun JacredOverviewPanel(
             },
         )
         if (installed) {
-            if (collection == true) Text("Сбор по расписанию · каждые ${data?.optInt("interval")} мин")
-            if (sync == true) Text("Синхронизация настроена")
-            if (collection == false && sync == false) SettingsHint("Включите сбор или настройте синхронизацию.")
+            if (collection == true) Text(appText(R.string.management_scheduled_collection_every_min, (data?.optInt("interval")).toString()))
+            if (sync == true) Text(appText(R.string.management_sync_is_configured))
+            if (collection == false && sync == false) SettingsHint(appText(R.string.management_enable_collection_or_configure_sync))
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (data != null && (!installed || collection == false && sync == false)) {
-                Action(if (installed) "Настроить сбор" else "Установить JacRed", tv, onClick = onSettings)
+                Action(if (installed) appText(R.string.management_set_up_collection) else appText(R.string.management_install_jacred), tv, onClick = onSettings)
             }
-            Action("Обновить статус", tv, secondary = true, enabled = !busy, loading = busy,
+            Action(appText(R.string.management_refresh_status_2), tv, secondary = true, enabled = !busy, loading = busy,
                 icon = Icons.Outlined.Refresh, onClick = onRefresh)
         }
     }
     if (!installed) return
     JacredCatalogPanel(catalog, catalogLoading, catalogError, tv, onCatalogRefresh)
-    SettingsDisclosure("Проверка поиска", "Посчитать результаты по названию", Icons.Outlined.Search, tv) {
+    SettingsDisclosure(appText(R.string.management_test_search), appText(R.string.management_count_results_for_a_title), Icons.Outlined.Search, tv) {
         var query by rememberSaveable { mutableStateOf("") }
         var submitted by rememberSaveable { mutableStateOf("") }
         var found by rememberSaveable { mutableStateOf<Int?>(null) }
         var error by remember { mutableStateOf("") }
         var checking by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
-        ServerField(query, { query = it.take(120) }, "Название фильма или сериала")
-        Action("Проверить запрос", tv, secondary = true, enabled = !checking && query.isNotBlank(), loading = checking) {
+        ServerField(query, { query = it.take(120) }, appText(R.string.management_movie_or_tv_show_title))
+        Action(appText(R.string.management_test_query), tv, secondary = true, enabled = !checking && query.isNotBlank(), loading = checking) {
             submitted = query.trim()
             found = null
             error = ""
@@ -250,7 +252,7 @@ internal fun JacredOverviewPanel(
             }
         }
         if (query.trim() == submitted) {
-            found?.let { Text("Найдено: ${NumberFormat.getIntegerInstance().format(it)}", style = MaterialTheme.typography.titleMedium) }
+            found?.let { Text(appText(R.string.management_found, (NumberFormat.getIntegerInstance(AppLanguage.locale).format(it)).toString()), style = MaterialTheme.typography.titleMedium) }
             if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         }
     }
@@ -272,14 +274,14 @@ internal fun JacredCollectionPanel(
     val unfinished = setOf("pending", "running")
     val failed = setOf("http_error", "parser_error", "timeout", "connection_error")
     val completed = rows.count { it.optString("state") !in unfinished }
-    SettingsCard("Сбор раздач MJWatch", Icons.Outlined.Schedule, tv) {
+    SettingsCard(appText(R.string.management_mjwatch_release_collection), Icons.Outlined.Schedule, tv) {
         Text(
             when {
-                active -> "Сбор идёт · $completed из ${rows.size}"
-                queued -> "Запуск в очереди"
-                state == "complete" -> "Последний сбор завершён"
-                state == "interrupted" -> "Сбор прервался"
-                else -> "Ожидаем первый сбор"
+                active -> appText(R.string.management_collecting_of, completed.toString(), (rows.size).toString())
+                queued -> appText(R.string.management_run_queued)
+                state == "complete" -> appText(R.string.management_last_collection_complete)
+                state == "interrupted" -> appText(R.string.management_collection_interrupted)
+                else -> appText(R.string.management_waiting_for_the_first_collection)
             },
             style = MaterialTheme.typography.titleMedium,
         )
@@ -287,29 +289,29 @@ internal fun JacredCollectionPanel(
             val progress by animateFloatAsState(completed.toFloat() / rows.size, label = "JacRed collection")
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
-        if (collection == true) Text("Сбор по расписанию · каждые ${data.optInt("interval")} мин")
-        if (collection == false) Text("Сбор по расписанию отключён")
+        if (collection == true) Text(appText(R.string.management_scheduled_collection_every_min, (data.optInt("interval")).toString()))
+        if (collection == false) Text(appText(R.string.management_scheduled_collection_is_off))
         if (manual && collection == true) {
-            Action("Запустить сбор", tv, enabled = !busy && !active && !queued && searchReady,
+            Action(appText(R.string.management_start_collection), tv, enabled = !busy && !active && !queued && searchReady,
                 icon = Icons.Outlined.PlayArrow, onClick = onCollect)
         } else {
-            Action("Настроить сбор", tv, secondary = true, onClick = onSettings)
+            Action(appText(R.string.management_set_up_collection), tv, secondary = true, onClick = onSettings)
         }
         if (queued && !active) LinearProgressIndicator(Modifier.fillMaxWidth())
-        index?.optLong("updatedAt")?.takeIf { it > 0 }?.let { Text("Последнее событие · ${jacredTime(it)}") }
+        index?.optLong("updatedAt")?.takeIf { it > 0 }?.let { Text(appText(R.string.management_last_event, (jacredTime(it)).toString())) }
         rows.forEach { row ->
             val rowState = row.optString("state")
             val status = when (rowState) {
-                "pending" -> if (state == "interrupted") "Не начато" else "В очереди"
-                "running" -> if (state == "interrupted") "Прервано" else "Запрос выполняется"
-                "responded" -> "Парсер ответил"
-                "busy" -> "Парсер уже занят"
-                "disabled" -> "Парсер отключён"
+                "pending" -> if (state == "interrupted") appText(R.string.management_not_started) else appText(R.string.management_queued)
+                "running" -> if (state == "interrupted") appText(R.string.management_interrupted) else appText(R.string.management_request_in_progress)
+                "responded" -> appText(R.string.management_parser_responded)
+                "busy" -> appText(R.string.management_parser_is_busy)
+                "disabled" -> appText(R.string.management_parser_is_disabled)
                 "http_error" -> "HTTP ${row.optInt("httpCode")}"
-                "parser_error" -> "Парсер сообщил об ошибке"
-                "timeout" -> "Истекло время ожидания"
-                "connection_error" -> "Ошибка подключения"
-                else -> "Статус неизвестен"
+                "parser_error" -> appText(R.string.management_parser_reported_an_error)
+                "timeout" -> appText(R.string.management_timed_out)
+                "connection_error" -> appText(R.string.management_connection_error)
+                else -> appText(R.string.management_status_unknown)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(row.optString("tracker"), Modifier.weight(1f))
@@ -324,13 +326,13 @@ internal fun JacredCollectionPanel(
 
     val history = index?.optJSONArray("history")
     if (history != null && history.length() > 0) SettingsDisclosure(
-        "История запусков", "Запусков: ${history.length()}", Icons.Outlined.Schedule, tv,
+        appText(R.string.management_run_history), appText(R.string.management_runs, (history.length()).toString()), Icons.Outlined.Schedule, tv,
     ) {
         for (position in 0 until history.length()) {
             val run = history.optJSONObject(position) ?: continue
-            val trigger = if (run.optString("trigger") == "manual") "Вручную" else "По расписанию"
+            val trigger = if (run.optString("trigger") == "manual") appText(R.string.management_manual) else appText(R.string.management_scheduled)
             val interrupted = run.optString("state") == "interrupted"
-            val result = if (interrupted) "Прерван" else "${run.optInt("total")} трекеров · ошибок ${run.optInt("failed")}"
+            val result = if (interrupted) appText(R.string.management_interrupted_2) else appText(R.string.management_trackers_errors, (run.optInt("total")).toString(), (run.optInt("failed")).toString())
             Column {
                 Text("$trigger · ${jacredTime(run.optLong("startedAt"))}", style = MaterialTheme.typography.titleSmall)
                 Text(result, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -342,32 +344,32 @@ internal fun JacredCollectionPanel(
 
 @Composable
 private fun JacredCatalogPanel(data: JSONObject?, loading: Boolean, error: String, tv: Boolean, onRefresh: () -> Unit) {
-    val number = NumberFormat.getIntegerInstance()
+    val number = NumberFormat.getIntegerInstance(AppLanguage.locale)
     val count = data?.optLong("catalogCount", -1) ?: -1
     val trackers = data?.optJSONArray("trackers")
     val updated = data?.optLong("statsUpdatedAt", 0) ?: 0
-    SettingsCard("Статистика каталога", Icons.Outlined.BarChart, tv) {
+    SettingsCard(appText(R.string.management_catalog_statistics), Icons.Outlined.BarChart, tv) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            JacredMetric(Modifier.weight(1f), "Раздачи", if (count >= 0) number.format(count) else "—")
-            JacredMetric(Modifier.weight(1f), "Трекеры", trackers?.length()?.let(number::format) ?: "—")
+            JacredMetric(Modifier.weight(1f), appText(R.string.management_releases), if (count >= 0) number.format(count) else "—")
+            JacredMetric(Modifier.weight(1f), appText(R.string.management_trackers), trackers?.length()?.let(number::format) ?: "—")
         }
         Text(
             when {
                 error.isNotBlank() -> error
-                updated > 0 -> "Статистика на ${jacredTime(updated)}"
-                count >= 0 -> "Получены данные каталога"
-                loading -> "Загружаем статистику…"
-                else -> "Первая сводка ещё не готова"
+                updated > 0 -> appText(R.string.management_statistics_as_of, (jacredTime(updated)).toString())
+                count >= 0 -> appText(R.string.management_catalog_data_received)
+                loading -> appText(R.string.management_loading_statistics)
+                else -> appText(R.string.management_the_first_summary_is_not_ready)
             },
             style = MaterialTheme.typography.bodySmall,
             color = if (error.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (count == 0L) SettingsHint("Каталог пока пуст. Запустите сбор или проверьте источник синхронизации.")
-        Action("Обновить статистику", tv, secondary = true, enabled = !loading, loading = loading,
+        if (count == 0L) SettingsHint(appText(R.string.management_the_catalog_is_empty_start_a))
+        Action(appText(R.string.management_refresh_statistics), tv, secondary = true, enabled = !loading, loading = loading,
             icon = Icons.Outlined.Refresh, onClick = onRefresh)
     }
     if (trackers == null || trackers.length() == 0) return
-    SettingsDisclosure("Каталог по трекерам", "Источников: ${trackers.length()}", Icons.Outlined.Search, tv) {
+    SettingsDisclosure(appText(R.string.management_catalog_by_tracker), appText(R.string.management_sources, (trackers.length()).toString()), Icons.Outlined.Search, tv) {
         val rows = (0 until trackers.length()).mapNotNull { trackers.optJSONObject(it) }
         for (row in rows.sortedByDescending { it.optLong("alltorrents") }) {
             val entries = row.optLong("alltorrents")
@@ -401,4 +403,4 @@ private fun JacredMetric(modifier: Modifier, label: String, value: String) {
 internal fun jacredTime(seconds: Long): String = if (seconds > 0) {
     val time = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
     DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").format(time)
-} else "Время неизвестно"
+} else appText(R.string.management_time_unknown)

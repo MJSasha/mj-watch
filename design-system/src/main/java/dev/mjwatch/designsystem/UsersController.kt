@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -44,19 +45,19 @@ class UsersController(private val scope:CoroutineScope,private val secrets:Secre
     fun load()=request("users") {api,c->val users=managedUsers(api.authorized("admin/users"));update(c){it.copy(users=users,loaded=true)}}
     fun create(onReady:()->Unit) {
         val name=state.value.draftName.trim()
-        if(!validManagedUserName(name)){mutable.update {it.copy(message="Введите имя пользователя. Если имя слишком длинное, сократите его.",error=true,messageTarget="create")};return}
+        if(!validManagedUserName(name)){mutable.update {it.copy(message=appText(R.string.management_enter_a_username_shorten_it_if),error=true,messageTarget="create")};return}
         val selectedBefore=state.value.selectedId
         request("create") {api,c->
             val result=api.authorized("admin/users","POST",JSONObject().put("name",name))
             val id=result.getString("userId")
             val invitation=UserInvitation(id,result.getString("invite"),System.currentTimeMillis()+result.getLong("expiresIn")*1000)
             update(c){it.copy(users=(it.users+ManagedUser(id,name,"user",false)).distinctBy {u->u.id}.sortedBy {u->u.name},
-                selectedId=if(it.selectedId==selectedBefore)id else it.selectedId,invitations=it.invitations+(id to invitation),draftName="",message="Пользователь $name создан",messageTarget=id)}
+                selectedId=if(it.selectedId==selectedBefore)id else it.selectedId,invitations=it.invitations+(id to invitation),draftName="",message=appText(R.string.management_user_created, name.toString()),messageTarget=id)}
             try {
                 val fresh=managedUsers(api.authorized("admin/users"))
                 update(c){it.copy(users=fresh,loaded=true)}
             } catch(e:CancellationException){throw e}
-            catch(_:Exception){update(c){it.copy(message="Пользователь $name создан. Список не удалось обновить — обновите его позже.",error=true)}}
+            catch(_:Exception){update(c){it.copy(message=appText(R.string.management_user_created_the_list_could_not, name.toString()),error=true)}}
             withContext(Dispatchers.Main){if(config().scope==c.scope)onReady()}
         }
     }
@@ -67,25 +68,25 @@ class UsersController(private val scope:CoroutineScope,private val secrets:Secre
     fun invite(id:String)=request(id) {api,c->
         val result=api.authorized("admin/users/$id/invite","POST")
         val invitation=UserInvitation(id,result.getString("invite"),System.currentTimeMillis()+result.getLong("expiresIn")*1000)
-        update(c){it.copy(invitations=it.invitations+(id to invitation),message="Новое приглашение готово")}
+        update(c){it.copy(invitations=it.invitations+(id to invitation),message=appText(R.string.management_new_invitation_ready))}
     }
     fun revokeInvite(id:String)=request(id) {api,c->
         api.authorized("admin/users/$id/invite","DELETE")
-        update(c){it.copy(invitations=it.invitations-id,message="Приглашение отозвано")}
+        update(c){it.copy(invitations=it.invitations-id,message=appText(R.string.management_invitation_revoked))}
     }
     fun revokeDevices(id:String,device:String?=null)=request(id) {api,c->
         api.authorized("admin/users/$id/devices"+(device?.let {"/$it"} ?: ""),"DELETE")
         val devices=managedDevices(api.authorized("admin/users/$id/devices"))
-        update(c){it.copy(devices=it.devices+(id to devices),message="Доступ устройств отозван")}
+        update(c){it.copy(devices=it.devices+(id to devices),message=appText(R.string.management_device_access_revoked))}
     }
     fun changeAccess(user:ManagedUser,delete:Boolean=false,onDeleted:()->Unit={}) {
         if(!state.value.loaded||isLastAdmin(user,state.value.users)) {
-            mutable.update {it.copy(message=if(!it.loaded)"Сначала обновите список пользователей." else "Это последний администратор сервера. Его нельзя заблокировать или удалить.",error=true,messageTarget=user.id)};return
+            mutable.update {it.copy(message=if(!it.loaded)appText(R.string.management_refresh_the_user_list_first) else appText(R.string.management_this_is_the_last_server_administrator),error=true,messageTarget=user.id)};return
         }
         request(user.id) {api,c->
             api.authorized("admin/users/${user.id}",if(delete)"DELETE" else "PATCH",if(delete)null else JSONObject().put("blocked",!user.blocked))
             update(c){old->old.copy(users=if(delete)old.users.filter {it.id!=user.id} else old.users.map {if(it.id==user.id)it.copy(blocked=!user.blocked) else it},
-                invitations=old.invitations-user.id,devices=old.devices-user.id,messageTarget=if(delete)"users" else user.id,message=if(delete)"Пользователь ${user.name} удалён" else "Доступ ${user.name} изменён")}
+                invitations=old.invitations-user.id,devices=old.devices-user.id,messageTarget=if(delete)"users" else user.id,message=if(delete)appText(R.string.management_user_deleted, (user.name).toString()) else appText(R.string.management_access_for_changed, (user.name).toString()))}
             if(delete)withContext(Dispatchers.Main){if(config().scope==c.scope)onDeleted()}
         }
     }

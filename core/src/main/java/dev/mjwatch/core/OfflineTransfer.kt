@@ -38,22 +38,22 @@ internal suspend fun transferOfflineFile(
         try {
             call.execute().use { response ->
                 if (response.code != 200 && response.code != 206) throw response.toHttpFailure()
-                val body = response.body ?: throw OfflineProblem("Сервер вернул пустой файл")
+                val body = response.body ?: throw OfflineProblem(appTextOr(R.string.core_the_server_returned_an_empty_file, "Сервер вернул пустой файл"))
                 val mime = body.contentType()?.type
                 if (mime == "text" || body.contentType()?.subtype in setOf("json", "xml", "html"))
-                    throw OfflineProblem("Сервер вернул документ вместо видео")
+                    throw OfflineProblem(appTextOr(R.string.core_the_server_returned_a_document_instead_of, "Сервер вернул документ вместо видео"))
                 val start = if (response.code == 206) {
                     val range = response.header("Content-Range")
                     if (range != "bytes $offset-${total - 1}/$total")
-                        throw OfflineProblem("Сервер вернул другой диапазон файла")
+                        throw OfflineProblem(appTextOr(R.string.core_the_server_returned_a_different_byte_range, "Сервер вернул другой диапазон файла"))
                     offset
                 } else 0L
                 if (body.contentLength() >= 0 && body.contentLength() != total - start)
-                    throw OfflineProblem("Размер ответа отличается от размера выбранного файла")
+                    throw OfflineProblem(appTextOr(R.string.core_the_response_size_differs_from_the_selected, "Размер ответа отличается от размера выбранного файла"))
                 // A server that ignored Range returned the complete representation.
                 if (start == 0L) out.setLength(0)
                 if (partial.parentFile!!.usableSpace < total - start)
-                    throw OfflineProblem("Недостаточно места на устройстве")
+                    throw OfflineProblem(appTextOr(R.string.core_insufficient_space_on_the_device, "Недостаточно места на устройстве"))
                 out.seek(start)
                 var bytes = start
                 progress(bytes)
@@ -64,7 +64,7 @@ internal suspend fun transferOfflineFile(
                     currentCoroutineContext().ensureActive()
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (count > total - bytes) throw OfflineProblem("Ответ превышает размер выбранного файла")
+                    if (count > total - bytes) throw OfflineProblem(appTextOr(R.string.core_the_response_exceeds_the_selected_file_size, "Ответ превышает размер выбранного файла"))
                     out.write(buffer, 0, count)
                     bytes += count
                     val now = System.nanoTime()
@@ -73,7 +73,7 @@ internal suspend fun transferOfflineFile(
                         lastUpdate = now
                     }
                 }
-                if (bytes != total) throw EOFException("Загрузка прервана")
+                if (bytes != total) throw EOFException(appTextOr(R.string.core_the_download_was_interrupted, "Загрузка прервана"))
                 out.fd.sync()
             }
         } finally {

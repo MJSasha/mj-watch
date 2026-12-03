@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,12 +11,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.Credentials
 
-internal enum class LibrarySection(val route: String, val title: String) {
-    Continue("library-continue", "Продолжить"),
-    WatchLater("library-watch-later", "Буду смотреть"),
-    Top("library-top", "Мой топ"),
-    Downloads("library-downloads", "Загрузки"),
-    History("library-history", "История");
+internal enum class LibrarySection(val route: String, private val titleId: Int) {
+    Continue("library-continue", R.string.watch_continue),
+    WatchLater("library-watch-later", R.string.watch_watchlist),
+    Top("library-top", R.string.watch_my_ratings),
+    Downloads("library-downloads", R.string.watch_downloads),
+    History("library-history", R.string.watch_history);
+
+    val title get() = appText(titleId)
 
     companion object {
         fun fromRoute(page: String) = entries.firstOrNull { it.route == page }
@@ -25,7 +29,7 @@ data class WatchState(val initializing:Boolean=true,val legacyHistoryRecords:Int
     val catalogSection:CatalogSection=CatalogSection.FOR_YOU,val catalog:List<Metadata> = emptyList(),val catalogBusy:Boolean=false,val catalogMessage:String="",val metadataCached:Boolean=false,val more:Boolean=false, val metadata:List<Metadata> = emptyList(), val selectedMetadata:Metadata?=null,val resumePath:String?=null,val releaseSeason:Int?=null,val releaseEpisode:Int?=null, val selected:Release?=null,val handle:TorrentHandle?=null,val busy:Boolean=false,val message:String="",val failures:List<String> = emptyList(),
     val episodeTargetId:String?=null,val episodeDownload:Boolean=false,
     val nextReleaseCursor:String?=null,val loadingMore:Boolean=false,
-    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",val checkJackett:String="Не проверено",val checkTorr:String="Не проверено",val checkingJackett:Boolean=false,val checkingTorr:Boolean=false)
+    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",val checkJackett:String=appText(R.string.watch_not_checked),val checkTorr:String=appText(R.string.watch_not_checked),val checkingJackett:Boolean=false,val checkingTorr:Boolean=false)
 data class LibraryRemoval(
     val profileKey:String,
     val entries:List<LibraryEntry>,
@@ -130,7 +134,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }}
     init {viewModelScope.launch {
         remote.map {if(it.connected)it.target?.let {t->t.id+":"+t.instance} else null}.distinctUntilChanged().drop(1).collect {
-            if(!isTv&&state.value.remotePlayback&&state.value.page in setOf("preparing","files")) {cancel();update {s->s.copy(page="detail",message="Адресат изменился. Запустите видео на выбранном ТВ.")}}
+            if(!isTv&&state.value.remotePlayback&&state.value.page in setOf("preparing","files")) {cancel();update {s->s.copy(page="detail",message=appText(R.string.watch_the_target_changed_start_playback_on_the))}}
         }
     }}
     fun preferencesChanged(){val c=state.value.config;val prefs=getApplication<Application>().getSharedPreferences("playback-preferences",0);managed.storePreferences(c);if(c.historyEnabled)viewModelScope.launch(Dispatchers.IO){managed.record(c,"preferences","profile",org.json.JSONObject().put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null)))}}
@@ -229,7 +233,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             update {it.copy(catalog=result.items,catalogBusy=false,catalogMessage="")}
         } catch(e:CancellationException) {throw e} catch(e:Exception) {
             diagnostics.failure(Diagnostics.Event.CATALOG,e)
-            update {it.copy(catalogBusy=false,catalogMessage=safeError(e)+". Поиск раздач и просмотр работают независимо.")}
+            update {it.copy(catalogBusy=false,catalogMessage=safeError(e)+appText(R.string.watch_release_search_and_playback_work_independently))}
         }}
     }
     private var titleReleaseSearch:TitleReleaseSearch?=null
@@ -269,10 +273,10 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                         titleReleaseSearch=contextual
                         update {it.copy(results=result.releases,more=result.more,nextReleaseCursor=result.nextCursor,failures=result.failures,message=when {
                             result.releases.isNotEmpty() -> ""
-                            result.failures.isNotEmpty() -> "Не удалось выполнить поиск"
-                            contextual!=null && item.kind=="movie" -> "Раздачи фильма не найдены."
-                            contextual!=null -> "Раздачи не найдены."
-                            else -> "Ничего не найдено. Измените запрос."
+                            result.failures.isNotEmpty() -> appText(R.string.watch_could_not_search)
+                            contextual!=null && item.kind=="movie" -> appText(R.string.watch_no_releases_found_for_this_movie)
+                            contextual!=null -> appText(R.string.watch_no_releases_found)
+                            else -> appText(R.string.watch_no_results_change_your_search_query)
                         })}
                     }
                 } catch(e:CancellationException) {throw e} catch(e:Exception) {if(token==generation) update {it.copy(message=safeError(e))}}
@@ -412,7 +416,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 when {
                     metadata!=null -> this@WatchModel.metadata(metadata,cache=false)
                     release!=null -> open(release,metadata=null)
-                    else -> {search(entry.title);update {it.copy(message="Сохранённая ссылка недоступна. Найдите раздачу заново.")}}
+                    else -> {search(entry.title);update {it.copy(message=appText(R.string.watch_the_saved_link_is_unavailable_search_for))}}
                 }
             } catch(e:CancellationException) {throw e}
             catch(e:Exception) {if(generation==token) update {it.copy(busy=false,message=safeError(e))}}
@@ -427,24 +431,24 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         update {it.copy(busy=true,remotePlayback=onTv,message="")}
         work=viewModelScope.launch {
             try {
-                val recovered=saved.resumeRelease(context?.title ?: state.value.selected?.title ?: saved.releaseId,"История просмотра")
+                val recovered=saved.resumeRelease(context?.title ?: state.value.selected?.title ?: saved.releaseId,appText(R.string.watch_watch_history))
                 val local=withContext(Dispatchers.IO) {
                     val raw=secrets.get("release:${c.scope}:${saved.releaseId}")
                     raw.takeIf {it.isNotBlank()}?.let {runCatching {releaseFromJson(it)}.getOrNull()}
                         ?.takeIf {!it.magnet.isNullOrBlank()||!it.download.isNullOrBlank()}
                 }
                 val release=local ?: recovered
-                checkNotNull(release) {"Сохранённая раздача недоступна. Выберите другую."}
+                checkNotNull(release) {appText(R.string.watch_the_saved_release_is_unavailable_choose_another)}
                 if(token==generation) {
                     if(canStartPlayback&&(!onTv||isTv||route==remote.value.target?.let {it.id+":"+it.instance})) {
                         open(release,focusKey=focus,metadata=context);update {it.copy(resumePath=saved.path,remotePlayback=onTv)}
                         prepare(recovered?.takeIf {local?.magnet.isNullOrBlank()&&local!=null})
-                    } else update {it.copy(busy=false,message="Адресат изменился. Запустите видео на выбранном ТВ.")}
+                    } else update {it.copy(busy=false,message=appText(R.string.watch_the_target_changed_start_playback_on_the))}
                 }
             } catch(e:CancellationException) {throw e} catch(e:Exception) {if(token==generation) update {it.copy(busy=false,message=safeError(e))}}
         }
     }
-    fun consumeResume(missing:Boolean) {update {it.copy(resumePath=null,message=if(missing) "Прежний файл не найден. Выберите видео вручную." else "")}}
+    fun consumeResume(missing:Boolean) {update {it.copy(resumePath=null,message=if(missing) appText(R.string.watch_could_not_find_the_previously_used_file) else "")}}
     fun isFileSelectionActive(hash:String?,releaseId:String?):Boolean {
         val s=state.value;val ok=canStartPlayback&&s.page=="files"&&s.handle?.hash==hash&&s.selected?.id==releaseId
         if(!ok) android.util.Log.d("MJWatch","Ignored stale playback launch: page=${s.page}, sameHandle=${s.handle?.hash==hash}, sameRelease=${s.selected?.id==releaseId}")
@@ -523,7 +527,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         if(!canStartPlayback)return
         if(state.value.busy) return
         cancel(); val token=generation; val release=state.value.selected ?: return
-        update { it.copy(page="preparing",busy=true,message="Передаём раздачу на сервер…") }
+        update { it.copy(page="preparing",busy=true,message=appText(R.string.watch_sending_release_to_the_server)) }
         work=viewModelScope.launch {
             try { val handle=withContext(Dispatchers.IO) { withTimeout(60_000) {
                 val gateway=repositories().second
@@ -537,7 +541,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                     gateway.add(fallback)
                 }
                 // Keep the acknowledged handle for safe retries; never add twice after metadata timeout.
-                if(token==generation) {update {it.copy(handle=h,selected=if(it.config.managed) it.selected else it.selected?.copy(hash=h.hash),message="Ожидаем список файлов…")}}
+                if(token==generation) {update {it.copy(handle=h,selected=if(it.config.managed) it.selected else it.selected?.copy(hash=h.hash),message=appText(R.string.watch_waiting_for_the_file_list))}}
                 var polls=0
                 while(h.files.isEmpty()) { delay(if(polls++<10) 1000 else 2000); h=gateway.status(h.hash) }
                 h
@@ -546,7 +550,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             } catch(e:CancellationException) {
                 if(e !is TimeoutCancellationException || token!=generation) throw e
                 diagnostics.failure(Diagnostics.Event.PLAYBACK_PREPARATION,e)
-                update { it.copy(busy=false,message="Сервер не подготовил файлы за 60 секунд. Повторить или выбрать другую раздачу.") }
+                update { it.copy(busy=false,message=appText(R.string.watch_the_server_did_not_prepare_the_files)) }
             } catch(e:Exception) {
                 diagnostics.failure(Diagnostics.Event.PLAYBACK_PREPARATION,e)
                 if(token==generation) update { it.copy(busy=false,message=safeError(e)) }
@@ -580,8 +584,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             }
         }
     }
-    fun invalidateChecks() {checkRevision++;checkJobs.values.forEach {it.cancel()}; update { it.copy(checkJackett="Не проверено",checkTorr="Не проверено",checkingJackett=false,checkingTorr=false) } }
-    fun validate(c:Config) {if(c.managed) {require(endpoint(c.managedUrl).scheme=="https");return}; if(!c.demo) { if(c.jackett.isNotBlank()) endpoint(c.jackett); if(c.torrServer.isNotBlank()) endpoint(c.torrServer); require(c.torrServer.isNotBlank()) { "Укажите TorrServer" } } }
+    fun invalidateChecks() {checkRevision++;checkJobs.values.forEach {it.cancel()}; update { it.copy(checkJackett=appText(R.string.watch_not_checked),checkTorr=appText(R.string.watch_not_checked),checkingJackett=false,checkingTorr=false) } }
+    fun validate(c:Config) {if(c.managed) {require(endpoint(c.managedUrl).scheme=="https");return}; if(!c.demo) { if(c.jackett.isNotBlank()) endpoint(c.jackett); if(c.torrServer.isNotBlank()) endpoint(c.torrServer); require(c.torrServer.isNotBlank()) { appText(R.string.watch_enter_a_torrserver_address) } } }
     fun save(input:Config,key:String,user:String,password:String,metadataToken:String="",section:String?=null) {
         val current=state.value.config
         val merged=when(section) {
@@ -592,13 +596,13 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }
         val c=if(merged.managed)merged else merged.copy(torrServer=runCatching{normalizeDirectAddress(merged.torrServer)}.getOrDefault(merged.torrServer))
         if(state.value.busy) return
-        if(dev.mjwatch.playback.PlaybackActivity.hasActivePlayback()) {update {it.copy(message="Остановите воспроизведение перед сменой подключения")};return}
+        if(dev.mjwatch.playback.PlaybackActivity.hasActivePlayback()) {update {it.copy(message=appText(R.string.watch_stop_playback_before_changing_the_connection))};return}
         val target=if(c.managed&&!c.historyEnabled) "managed-login" else if(state.value.page.startsWith("settings-")) "settings" else "home"
         update {it.copy(busy=true,message="")}
         viewModelScope.launch { try {
             android.util.Log.i("MJWatch", "Saving configuration (demo=${c.demo})")
             if(section!="search") validate(c)
-            if(!c.managed&&c.releaseApi=="prowlarr") require(input.jackett.isNotBlank()) {"Укажите адрес Prowlarr"}
+            if(!c.managed&&c.releaseApi=="prowlarr") require(input.jackett.isNotBlank()) {appText(R.string.watch_enter_a_prowlarr_address)}
             encodeConfig(c)
             withContext(Dispatchers.IO) {
                 if(section==null||section=="catalog")secrets.put("tmdb",metadataToken)
@@ -618,7 +622,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             update {
                 val next=if(searchChanged) it.copy(query="",results=emptyList(),metadata=emptyList(),more=false,
                     nextReleaseCursor=null,failures=emptyList()) else it
-                next.copy(page=target,busy=false,message="Настройки сохранены · подключения можно проверить отдельно")
+                next.copy(page=target,busy=false,message=appText(R.string.watch_settings_saved_you_can_test_connections_separately))
             }
         } catch(e:Exception) { update { it.copy(busy=false,message=safeError(e)) } } }
     }

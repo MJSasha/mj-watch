@@ -26,7 +26,7 @@ internal class OfflineDownloadNotification(private val context: Context) {
     private var rate = 0.0
 
     init {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Загрузки видео", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, appText(R.string.core_video_downloads), NotificationManager.IMPORTANCE_LOW))
     }
 
     fun publish(item: OfflineDownload) {
@@ -40,19 +40,19 @@ internal class OfflineDownloadNotification(private val context: Context) {
         val percent = if (total > 0) (bytes.toDouble() / total * 100).toInt().coerceAtMost(99) else 0
         val speed = if (item != null) measureSpeed(item, bytes) else null
         val eta = speed?.let { (total - bytes) / it }?.takeIf { it in 5L..3600L }?.let {
-            if (it < 60) "≈ ${(it + 4) / 5 * 5} с" else "≈ ${(it + 30) / 60} мин"
+            if (it < 60) appText(R.string.core_s, (it + 4) / 5 * 5) else appText(R.string.core_min, (it + 30) / 60)
         }
         val details = if (total > 0) {
-            listOfNotNull("$percent%", "${format(bytes)} из ${format(total)}",
-                item?.error ?: speed?.let { "${format(it)}/с" }, eta).joinToString(" · ")
-        } else "Подготовка загрузки"
+            listOfNotNull("$percent%", appText(R.string.core_of, format(bytes), format(total)),
+                item?.error ?: speed?.let { appText(R.string.core_s_175, format(it)) }, eta).joinToString(" · ")
+        } else appText(R.string.core_preparing_download)
         val title = item?.let { download -> listOfNotNull(download.title,
-            download.episode?.let { "Серия $it" }).joinToString(" · ") } ?: "Загрузка видео"
+            download.episode?.let { appText(R.string.core_episode, it) }).joinToString(" · ") } ?: appText(R.string.core_downloading_video)
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(details)
-            .setSubText("Загрузки")
+            .setSubText(appText(R.string.core_downloads))
             .setContentIntent(destination)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setVisibility(Notification.VISIBILITY_PRIVATE)

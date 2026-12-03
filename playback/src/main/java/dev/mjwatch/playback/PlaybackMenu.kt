@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
 import android.animation.ValueAnimator
 import android.app.AlertDialog
 import android.content.Context
@@ -136,7 +137,7 @@ internal fun createPlaybackMenu(
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(iconView().apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            contentDescription = "Закрыть"
+            contentDescription = appText(R.string.player_close)
             isFocusable = true
             this.background = focusBackground()
             bind(Icons.Outlined.Close, TEXT)
@@ -171,8 +172,8 @@ internal fun createPlaybackMenu(
             view.setPadding(dp(20), dp(6), dp(20), dp(6))
             views.label.text = row.label
             ViewCompat.setStateDescription(view, when {
-                toggleRows && !row.opensMenu -> if (checked[position]) "Включено" else "Выключено"
-                checked[position] -> "Выбрано"
+                toggleRows && !row.opensMenu -> if (checked[position]) appText(R.string.player_enabled) else appText(R.string.player_disabled)
+                checked[position] -> appText(R.string.player_selected)
                 else -> null
             })
             views.value.setTextColor(if (checked[position]) ACCENT else MUTED)

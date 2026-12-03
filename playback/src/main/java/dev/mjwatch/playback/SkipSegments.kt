@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
 import dev.mjwatch.core.SegmentKind
 import dev.mjwatch.core.SkipSegment
 import android.content.SharedPreferences
@@ -31,10 +32,12 @@ internal const val AUTO_SKIP_START = "auto-skip-start"
 internal const val AUTO_SKIP_SECONDS = "auto-skip-seconds"
 internal val AUTO_SKIP_DURATIONS = listOf(5, 10, 15, 0)
 
-internal enum class AutoSkipStart(val label: String, val leadMs: Long = 0) {
-    EARLY("За 5 секунд до метки", 5_000),
-    AT_MARKER("В момент метки"),
-    OFF("Отключить"),
+internal enum class AutoSkipStart(private val labelId: Int, val leadMs: Long = 0) {
+    EARLY(R.string.player_auto_skip_early, 5_000),
+    AT_MARKER(R.string.player_auto_skip_at_marker),
+    OFF(R.string.player_disable);
+
+    val label: String get() = appText(labelId)
 }
 
 internal data class AutoSkip(val start: AutoSkipStart, val seconds: Int = 5) {
@@ -49,7 +52,7 @@ internal fun SharedPreferences.autoSkip(): AutoSkip {
     return AutoSkip(start, seconds)
 }
 
-internal fun autoSkipDurationLabel(seconds: Int) = if (seconds == 0) "Нет, пропускать сразу" else "$seconds с"
+internal fun autoSkipDurationLabel(seconds: Int) = if (seconds == 0) appText(R.string.player_skip_immediately) else appText(R.string.player_seconds, seconds)
 
 internal fun SegmentKind.preferenceKey() = "skip-segment-$apiKey"
 internal fun SharedPreferences.segmentEnabled(kind: SegmentKind) = getBoolean(kind.preferenceKey(), true)
@@ -65,7 +68,7 @@ internal data class SkipOffer(val segment: SkipSegment, val remainingMs: Long?)
 internal fun PlaybackPrompt(
     actionLabel: String, remainingMs: Long?, modifier: Modifier, skipModifier: Modifier, cancelModifier: Modifier = Modifier,
     onSkip: () -> Unit, onCancel: () -> Unit,
-    tv: Boolean = false, cancelLabel: String = "Отменить пропуск",
+    tv: Boolean = false, cancelLabel: String = appText(R.string.player_cancel_skip),
 ) {
     Row(
         modifier.background(Color(0xAA12151B), CircleShape).padding(horizontal = 4.dp),

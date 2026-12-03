@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -17,8 +19,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import dev.mjwatch.core.appQuantityText
+import dev.mjwatch.core.appText
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -45,21 +47,21 @@ internal fun DownloadEstimate(transfer: Any, total: Long, bytes: Long) {
         val remainder = minutes % 60
         val roundedSeconds = ((seconds % 60 + 4) / 5 * 5).toInt()
         val label = when {
-            seconds < 60 -> "$roundedSeconds с"
-            minutes < 60 -> "$minutes мин"
-            remainder == 0L -> "$hours ч"
-            else -> "$hours ч $remainder мин"
+            seconds < 60 -> appText(R.string.watch_1_s, roundedSeconds)
+            minutes < 60 -> appText(R.string.watch_1_min, minutes)
+            remainder == 0L -> appText(R.string.watch_1_h, hours)
+            else -> appText(R.string.watch_1_h_2_min, hours, remainder)
         }
         val spoken = when {
-            seconds < 60 -> pluralStringResource(R.plurals.download_seconds, roundedSeconds, roundedSeconds)
-            minutes < 60 -> pluralStringResource(R.plurals.download_minutes, minutes.toInt(), minutes)
+            seconds < 60 -> appQuantityText(R.plurals.download_seconds, roundedSeconds, roundedSeconds)
+            minutes < 60 -> appQuantityText(R.plurals.download_minutes, minutes.toInt(), minutes)
             else -> {
-                val hourLabel = pluralStringResource(R.plurals.download_hours, (hours % 100).toInt(), hours)
+                val hourLabel = appQuantityText(R.plurals.download_hours, (hours % 100).toInt(), hours)
                 if (remainder == 0L) hourLabel
-                else "$hourLabel ${pluralStringResource(R.plurals.download_minutes, remainder.toInt(), remainder)}"
+                else "$hourLabel ${appQuantityText(R.plurals.download_minutes, remainder.toInt(), remainder)}"
             }
         }
-        val description = stringResource(R.string.download_time_remaining, spoken)
+        val description = appText(R.string.download_time_remaining, spoken)
         val accent = MaterialTheme.colorScheme.primary
         Row(
             modifier = Modifier.testTag("download-estimate").clearAndSetSemantics { contentDescription = description },

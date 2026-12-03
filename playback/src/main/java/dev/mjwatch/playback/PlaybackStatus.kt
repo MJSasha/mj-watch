@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
+import dev.mjwatch.core.appTextOr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -48,29 +50,31 @@ internal data class PlaybackStatus(
     val diagnostic:String="",
 )
 
-internal fun bufferingStatus(firstFrame:Boolean,elapsedMs:Long=0):PlaybackStatus = when {
-    elapsedMs>=30_000 -> PlaybackStatus(if(firstFrame)"Буферизация" else "Готовим видео","Загрузка занимает больше времени",loading=true,compact=firstFrame)
-    firstFrame -> PlaybackStatus("Буферизация",loading=true,compact=true)
-    else -> PlaybackStatus("Готовим видео",loading=true)
-}
+internal fun bufferingStatus(firstFrame: Boolean, elapsedMs: Long = 0): PlaybackStatus = PlaybackStatus(
+    title = if (firstFrame) appTextOr(R.string.player_buffering, "Буферизация")
+        else appTextOr(R.string.player_preparing_video, "Готовим видео"),
+    message = if (elapsedMs >= 30_000) appTextOr(R.string.player_loading_delayed, "Загрузка занимает больше времени") else "",
+    loading = true,
+    compact = firstFrame,
+)
 
 internal fun playbackFailureStatus(code:Int?,mime:String?=null,details:String="",offline:Boolean=false):PlaybackStatus {
     val audio=mime?.startsWith("audio/")==true
     val video=mime?.startsWith("video/")==true
     val audioRecovery=code in 5000..5999 || (audio && code in 4000..4999)
-    val track=if(audio) "Аудиодорожка" else if(video) "Видеодорожка" else "Дорожка"
+    val track=if(audio) appTextOr(R.string.player_audio_track, "Аудиодорожка") else if(video) appTextOr(R.string.player_video_track, "Видеодорожка") else appTextOr(R.string.player_track, "Дорожка")
     val (title,message)=when(code) {
-        3001,3003 -> "Не удалось прочитать контейнер" to "Попробуйте другую раздачу этого видео."
-        4001,4002 -> "Не удалось запустить декодер" to "Доступные декодеры не удалось запустить. Попробуйте другую раздачу."
-        4004,4005 -> "$track не поддерживается" to if(audio) "Выберите раздачу с другой аудиодорожкой." else "Выберите раздачу с другим кодеком или меньшим разрешением."
-        in 4000..4999 -> "Ошибка декодирования" to "Попробуйте другую раздачу."
-        in 5000..5999 -> "Не удалось вывести звук" to "Проверьте настройки вывода звука или выберите другую аудиодорожку."
-        else -> "Видео недоступно" to "Не удалось восстановить поток. Повторите попытку или проверьте сервер."
+        3001,3003 -> appTextOr(R.string.player_container_read_failed, "Не удалось прочитать контейнер") to appTextOr(R.string.player_try_different_release_for_video, "Попробуйте другую раздачу этого видео.")
+        4001,4002 -> appTextOr(R.string.player_decoder_start_failed, "Не удалось запустить декодер") to appTextOr(R.string.player_decoders_unavailable, "Доступные декодеры не удалось запустить. Попробуйте другую раздачу.")
+        4004,4005 -> appTextOr(R.string.player_unsupported_track, "$track не поддерживается", track) to if(audio) appTextOr(R.string.player_use_different_audio_track, "Выберите раздачу с другой аудиодорожкой.") else appTextOr(R.string.player_use_different_video_codec, "Выберите раздачу с другим кодеком или меньшим разрешением.")
+        in 4000..4999 -> appTextOr(R.string.player_decoding_error, "Ошибка декодирования") to appTextOr(R.string.player_try_different_release, "Попробуйте другую раздачу.")
+        in 5000..5999 -> appTextOr(R.string.player_audio_output_failed, "Не удалось вывести звук") to appTextOr(R.string.player_check_audio_output, "Проверьте настройки вывода звука или выберите другую аудиодорожку.")
+        else -> appTextOr(R.string.player_video_unavailable, "Видео недоступно") to appTextOr(R.string.player_stream_recovery_failed, "Не удалось восстановить поток. Повторите попытку или проверьте сервер.")
     }
-    val diagnostic=listOfNotNull(code?.let {"Код: $it"},mime,details.takeIf {it.isNotBlank()}).joinToString(" · ")
+    val diagnostic=listOfNotNull(code?.let {appTextOr(R.string.player_error_code, "Код: $it", it)},mime,details.takeIf {it.isNotBlank()}).joinToString(" · ")
     val guidance=when {
-        audioRecovery -> "Откройте аудиодорожки и выберите другую дорожку или отключите звук."
-        offline -> "Попробуйте другую загрузку."
+        audioRecovery -> appTextOr(R.string.player_choose_or_disable_audio_track, "Откройте аудиодорожки и выберите другую дорожку или отключите звук.")
+        offline -> appTextOr(R.string.player_use_different_download, "Попробуйте другую загрузку.")
         else -> message
     }
     return PlaybackStatus(title,guidance,
@@ -106,7 +110,7 @@ internal fun PlaybackStatusOverlay(
         val close = { detailsOpen = false }
         AlertDialog(
             onDismissRequest = close,
-            title = { Text("Подробности") },
+            title = { Text(appText(R.string.player_details)) },
             text = { Text(status.diagnostic, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 val dialogFocused = LocalWindowInfo.current.isWindowFocused
@@ -116,7 +120,7 @@ internal fun PlaybackStatusOverlay(
                         closeFocus.requestFocus()
                     }
                 }
-                TextButton(onClick = close, modifier = Modifier.focusRequester(closeFocus).playerFocus()) { Text("Закрыть") }
+                TextButton(onClick = close, modifier = Modifier.focusRequester(closeFocus).playerFocus()) { Text(appText(R.string.player_close)) }
             },
         )
     }
@@ -135,19 +139,21 @@ internal fun PlaybackStatusOverlay(
         val cachedBytes = torrent?.cachedBytes?.takeIf { it > 0 }
         val context = LocalContext.current
         val transferred = when {
-            receivedBytes != null -> "Получено ${android.text.format.Formatter.formatShortFileSize(context, receivedBytes)}"
-            cachedBytes != null -> "В кэше раздачи ${android.text.format.Formatter.formatShortFileSize(context, cachedBytes)}"
+            receivedBytes != null -> appText(R.string.player_bytes_received, android.text.format.Formatter.formatShortFileSize(context, receivedBytes))
+            cachedBytes != null -> appText(R.string.player_bytes_cached, android.text.format.Formatter.formatShortFileSize(context, cachedBytes))
             else -> null
         }
         val speed = when {
-            serverSpeed != null -> "${mbitPerSecond(serverSpeed)} Мбит/с"
-            streamSpeed != null -> "Поток ${mbitPerSecond(streamSpeed)} Мбит/с"
-            else -> "— Мбит/с"
+            serverSpeed != null -> formatSpeed(serverSpeed, R.string.player_server_speed, R.string.player_server_speed_decimal)
+            streamSpeed != null -> formatSpeed(streamSpeed, R.string.player_stream_speed, R.string.player_stream_speed_decimal)
+            else -> appText(R.string.player_speed_unavailable)
         }
+        val connectedSeeders = torrent?.connectedSeeders
+        val trackerSeeders = metrics?.trackerSeeders
         val seeders = when {
-            torrent?.connectedSeeders != null -> "Сиды ${torrent.connectedSeeders}"
-            metrics?.trackerSeeders != null -> "Сиды ${metrics.trackerSeeders} (трекер)"
-            else -> "Сиды —"
+            connectedSeeders != null -> appText(R.string.player_seeders, connectedSeeders)
+            trackerSeeders != null -> appText(R.string.player_tracker_seeders, trackerSeeders)
+            else -> appText(R.string.player_seeders_unavailable)
         }
         val peers = torrent?.activePeers
         val totalPeers = torrent?.totalPeers
@@ -173,13 +179,13 @@ internal fun PlaybackStatusOverlay(
                         Modifier.width(34.dp).height(3.dp), color = foreground, trackColor = Color.DarkGray,
                     )
                     if (progress == null) {
-                        if (!showStatus && transferred == null) Text("Ждём данные", color = foreground,
+                        if (!showStatus && transferred == null) Text(appText(R.string.player_waiting_for_data), color = foreground,
                             style = MaterialTheme.typography.bodyMedium)
                     } else {
                         Text("≈${(progress.fraction * 100f).roundToInt()}%", color = foreground,
                             fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                         progress.remainingSeconds?.let { seconds ->
-                            Text("≈ $seconds с", color = foreground,
+                            Text(appText(R.string.player_loading_eta, seconds), color = foreground,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -213,17 +219,17 @@ internal fun PlaybackStatusOverlay(
             if (!status.loading && active) {
                 val actionColors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = foreground)
                 if (status.retry) TextButton(onClick = onRetry, colors = actionColors,
-                    modifier = Modifier.focusRequester(focus).playerFocus()) { Text("Повторить") }
+                    modifier = Modifier.focusRequester(focus).playerFocus()) { Text(appText(R.string.player_retry)) }
                 if (status.audioRecovery) TextButton(onClick = onAudioRecovery, colors = actionColors,
-                    modifier = Modifier.focusRequester(focus).playerFocus()) { Text("Аудиодорожки") }
+                    modifier = Modifier.focusRequester(focus).playerFocus()) { Text(appText(R.string.player_audio_tracks)) }
                 TextButton(onClick = onBack, colors = actionColors,
-                    modifier = (if (status.retry || status.audioRecovery) Modifier else Modifier.focusRequester(focus)).playerFocus()) { Text("Выйти из плеера") }
+                    modifier = (if (status.retry || status.audioRecovery) Modifier else Modifier.focusRequester(focus)).playerFocus()) { Text(appText(R.string.player_exit)) }
                 if (status.diagnostic.isNotBlank()) {
                     TextButton(onClick = {
                         restoreDetailsFocus = focusAction
                         detailsOpen = true
                     }, colors = actionColors, modifier = Modifier.focusRequester(detailsFocus).playerFocus()) {
-                        Text("Подробности")
+                        Text(appText(R.string.player_details))
                     }
                 }
             }
@@ -231,8 +237,8 @@ internal fun PlaybackStatusOverlay(
     }
 }
 
-private fun mbitPerSecond(bytesPerSecond:Double):String {
+private fun formatSpeed(bytesPerSecond: Double, wholeSpeedId: Int, decimalSpeedId: Int): String {
     val mbit = bytesPerSecond * 8.0 / 1_000_000
-    return if (mbit >= 10 || mbit == 0.0) mbit.roundToInt().toString()
-    else String.format(java.util.Locale.forLanguageTag("ru"), "%.1f", mbit)
+    return if (mbit >= 10 || mbit == 0.0) appText(wholeSpeedId, mbit.roundToInt())
+        else appText(decimalSpeedId, mbit)
 }

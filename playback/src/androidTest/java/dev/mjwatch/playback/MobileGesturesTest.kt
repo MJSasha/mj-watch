@@ -20,6 +20,7 @@ import androidx.media3.common.Player
 import dev.mjwatch.core.SegmentKind
 import dev.mjwatch.core.SkipSegment
 import dev.mjwatch.core.parseSkipSegments
+import dev.mjwatch.core.appText
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -73,7 +74,7 @@ class MobileGesturesTest {
         val timeline=compose.onNodeWithTag("player-timeline")
         fun assertRanges() {
             compose.mainClock.advanceTimeBy(300)
-            timeline.assertContentDescriptionContains("Опенинг, 0:20 – 0:30",substring=true)
+            timeline.assertContentDescriptionContains("${SegmentKind.INTRO.label}, 0:20 – 0:30",substring=true)
             val pixels=compose.onNodeWithTag("player-timeline-track",useUnmergedTree=true).captureToImage().toPixelMap()
             val markerY = pixels.height / 2 - with(compose.density) { 2.dp.roundToPx() }
             fun hasMarker(fraction: Float): Boolean {
@@ -89,7 +90,7 @@ class MobileGesturesTest {
         compose.waitUntil(5000) {compose.onAllNodesWithTag("player-timeline").fetchSemanticsNodes().isNotEmpty()}
         assertRanges()
         compose.runOnIdle {segments=emptyList()}
-        compose.onNodeWithContentDescription("Опенинг, 0:20 – 0:30",substring=true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("${SegmentKind.INTRO.label}, 0:20 – 0:30",substring=true).assertDoesNotExist()
     }
 
     @Test fun controlsFadeThroughAnIntermediateFrameInBothDirections() {
@@ -141,7 +142,7 @@ class MobileGesturesTest {
             compose.setContent {
                 PlayerControls({player},"Test",shown,true,false,null,{}, {shown=it},{},{},{},skipSegments=markers)
             }
-            compose.onNodeWithContentDescription("Пропустить опенинг").assertIsDisplayed().performClick()
+            compose.onNodeWithContentDescription(SegmentKind.INTRO.action).assertIsDisplayed().performClick()
             compose.runOnIdle {assertEquals(60_000L,position)}
         } finally {
             prefs.edit().remove(AUTO_SKIP).commit()
@@ -185,7 +186,7 @@ class MobileGesturesTest {
         ),markers)
         val state=SegmentSkipState()
         state.update(markers,235_000,2_694_000,true,false,AutoSkip(AutoSkipStart.OFF),0)
-        assertEquals("Пропустить опенинг",state.offer?.segment?.kind?.action)
+        assertEquals(SegmentKind.INTRO,state.offer?.segment?.kind)
         assertNull(state.offer?.remainingMs)
         repeat(21) {state.update(markers,235_000,2_694_000,true,false,AutoSkip(AutoSkipStart.AT_MARKER),it*250L)}
         assertEquals(0L,state.offer?.remainingMs)
@@ -199,7 +200,7 @@ class MobileGesturesTest {
         val video=compose.onNodeWithTag("player-gestures")
         video.performTouchInput {doubleClick(Offset(width*.8f,height*.5f))}
         compose.runOnIdle {assertEquals(60_000L,position);assertTrue(shown)}
-        compose.onNodeWithText("+10 секунд").assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.player_seek_feedback_forward_ten)).assertIsDisplayed()
         compose.onNodeWithTag("seek-forward-feedback").assertIsDisplayed()
         video.performTouchInput {click(center)}
         compose.mainClock.advanceTimeBy(400)

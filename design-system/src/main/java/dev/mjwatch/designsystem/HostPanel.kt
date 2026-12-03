@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -61,7 +62,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
         message = ""
         scope.launch {
             try { action() }
-            catch (failure: TimeoutCancellationException) { message = "Операция ещё не подтверждена. Проверьте её результат." }
+            catch (failure: TimeoutCancellationException) { message = appText(R.string.management_the_operation_has_not_been_confirmed) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: MaintenanceFailure) {
                 if (kind == HostPanelKind.Jacred) message = jacredError(failure.code)
@@ -89,7 +90,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
         }
     }
     fun applyTorr(current: JSONObject, changes: JSONObject, defaults: Boolean) {
-        confirmation = "Изменение настроек TorrServer может повлиять на текущий просмотр." to {
+        confirmation = appText(R.string.management_changing_torrserver_settings_may_affect_active) to {
             perform {
                 val id = UUID.randomUUID().toString()
                 val request = JSONObject().put("operationId", id).put("revision", current.getString("revision"))
@@ -99,7 +100,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
                 snapshot = result
                 draft = JSONObject(result.getJSONObject("settings").toString())
                 onDirty(false)
-                message = "Настройки сохранены и проверены."
+                message = appText(R.string.management_settings_saved_and_verified)
             }
         }
     }
@@ -108,25 +109,25 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (message.isNotBlank()) OperationMessage(message, error = false)
     confirmation?.let { (text, action) ->
-        AlertDialog(onDismissRequest = { confirmation = null }, title = { Text("Подтвердите действие") },
+        AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(appText(R.string.management_confirm_the_action)) },
             text = { Text(text) }, confirmButton = {
-                TextButton(onClick = { confirmation = null; action() }, modifier = Modifier.tvFocusRing(tv)) { Text("Подтвердить") }
+                TextButton(onClick = { confirmation = null; action() }, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.management_confirm)) }
             }, dismissButton = {
-                TextButton(onClick = { confirmation = null }, modifier = Modifier.tvFocusRing(tv)) { Text("Отмена") }
+                TextButton(onClick = { confirmation = null }, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.management_cancel)) }
             })
     }
     val current = snapshot
     if (pending.isNotBlank()) {
-        Action("Проверить результат операции", tv, enabled = !busy) {
+        Action(appText(R.string.management_check_operation_result), tv, enabled = !busy) {
             perform {
                 completeOperation(if (kind == HostPanelKind.TorrServer) "torr" else "maintenance", pending)
                 refresh()
-                message = "Операция завершена."
+                message = appText(R.string.management_operation_completed)
             }
         }
     }
     if (current == null) {
-        if (!busy) Action("Загрузить настройки", tv, secondary = true) { perform { refresh() } }
+        if (!busy) Action(appText(R.string.management_load_settings), tv, secondary = true) { perform { refresh() } }
         return
     }
     when (kind) {
@@ -136,20 +137,20 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(current.optString("version"), style = MaterialTheme.typography.labelMedium)
                 TextButton(onClick = { perform { refresh() } }, enabled = !busy, modifier = Modifier.tvFocusRing(tv)) {
-                    Text("Обновить состояние")
+                    Text(appText(R.string.management_refresh_status))
                 }
             }
             TorrServerEditor(current, settings, tv, onChange = { next ->
                 draft = next
                 onDirty(torrSettingsChanges(current, next).length() > 0)
             }, onDefaults = { if (!busy && pending.isBlank()) applyTorr(current, JSONObject(), true) })
-            Action("Сохранить настройки", tv, Modifier.fillMaxWidth(),
+            Action(appText(R.string.management_save_settings), tv, Modifier.fillMaxWidth(),
                 enabled = !busy && pending.isBlank() && current.optBoolean("editable") &&
                     changes.length() > 0 && torrSettingsValid(current, settings)) { applyTorr(current, changes, false) }
             if (changes.length() > 0) TextButton(onClick = {
                 draft = JSONObject(current.getJSONObject("settings").toString())
                 onDirty(false)
-            }, enabled = !busy, modifier = Modifier.tvFocusRing(tv)) { Text("Отменить изменения") }
+            }, enabled = !busy, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.management_discard_changes)) }
         }
         HostPanelKind.Jacred -> {
             JacredEditor(current, tv, busy, { jacredDirty = it; onDirty(it) }, onRefresh = { perform { refresh() } }) { next ->
@@ -163,7 +164,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
                     model.managed.load("admin/jacred?view=overview")
                 }
             }
-            if (current.optBoolean("running")) Action("Открыть админку", tv,
+            if (current.optBoolean("running")) Action(appText(R.string.management_open_admin_console), tv,
                 enabled = !busy && !jacredDirty, secondary = true, onClick = onSearchAdmin)
         }
         HostPanelKind.Prowlarr -> {
@@ -174,20 +175,20 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
             val configured = current.optBoolean("configured")
             val selected = current.optString("provider") == "prowlarr"
             SettingsCard("Prowlarr", Icons.Outlined.Search, tv) {
-                Text(if (selected) "Внутренний поиск через Prowlarr" else "Внутренний поиск через JacRed")
+                Text(if (selected) appText(R.string.management_internal_search_with_prowlarr) else appText(R.string.management_internal_search_with_jacred))
                 Text(when {
-                    installing -> "Идёт установка Prowlarr…"
-                    configured -> "Торрент-трекеры настроены"
-                    running -> "Добавьте торрент-трекер в веб-админке"
-                    installed -> "Prowlarr установлен. Служба пока недоступна."
-                    else -> "Prowlarr ещё не установлен"
+                    installing -> appText(R.string.management_installing_prowlarr)
+                    configured -> appText(R.string.management_torrent_trackers_are_configured)
+                    running -> appText(R.string.management_add_a_torrent_tracker_in_the)
+                    installed -> appText(R.string.management_prowlarr_is_installed_the_service_is)
+                    else -> appText(R.string.management_prowlarr_is_not_installed_yet)
                 })
                 if (operation?.optString("state") == "failed") SettingsHint(prowlarrInstallError(operation.optString("code")))
-                Action("Обновить состояние", tv, secondary = true, enabled = !busy) { perform { refresh() } }
-                if (!running && !installing) Action(if (installed) "Запустить Prowlarr" else "Установить Prowlarr", tv,
+                Action(appText(R.string.management_refresh_status), tv, secondary = true, enabled = !busy) { perform { refresh() } }
+                if (!running && !installing) Action(if (installed) appText(R.string.management_start_prowlarr) else appText(R.string.management_install_prowlarr), tv,
                     enabled = !busy) { perform { snapshot = host.searchOperation("prowlarr", "install") } }
-                if (running) Action("Открыть админку Prowlarr", tv, secondary = true, enabled = !busy, onClick = onSearchAdmin)
-                if (selected || configured) Action(if (selected) "Переключить поиск на JacRed" else "Использовать Prowlarr для поиска",
+                if (running) Action(appText(R.string.management_open_prowlarr_admin_console), tv, secondary = true, enabled = !busy, onClick = onSearchAdmin)
+                if (selected || configured) Action(if (selected) appText(R.string.management_switch_search_to_jacred) else appText(R.string.management_use_prowlarr_for_search),
                     tv, enabled = !busy) {
                     perform { snapshot = host.write("prowlarr/" + if (selected) "jacred" else "prowlarr") }
                 }
@@ -199,7 +200,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
             var archive by remember { mutableStateOf("") }
             var passphrase by remember { mutableStateOf("") }
             fun submit(action: String, parameters: JSONObject = JSONObject()) {
-                confirmation = "Операция может прервать активный просмотр." to {
+                confirmation = appText(R.string.management_the_operation_may_interrupt_active_playback) to {
                     perform {
                         val id = UUID.randomUUID().toString()
                         val request = parameters.put("operationId", id).put("action", action)
@@ -208,33 +209,33 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
                         passphrase = ""
                         rememberOperation(id)
                         completeOperation("maintenance", id, request)
-                        message = "Операция завершена."
+                        message = appText(R.string.management_operation_completed)
                     }
                 }
             }
-            SettingsCard("Сервисы", Icons.Outlined.Build, tv) {
-                ServerSecret(password, { password = it }, "Пароль владельца")
+            SettingsCard(appText(R.string.management_services), Icons.Outlined.Build, tv) {
+                ServerSecret(password, { password = it }, appText(R.string.management_owner_password))
                 val available = !busy && pending.isBlank() && password.isNotBlank()
-                Action("Перезапустить сервисы", tv, enabled = available) { submit("restart") }
-                Action("Очистить кэш TorrServer", tv, secondary = true, enabled = available) { submit("clear-cache") }
-                SettingsDisclosure("Восстановление из копии", "Восстанавливает данные и требует повторного входа", Icons.Outlined.Restore, tv) {
-                    ServerField(archive, { archive = it }, "Имя архива .mjwb")
-                    ServerSecret(passphrase, { passphrase = it }, "Парольная фраза архива")
-                    Action("Восстановить из копии", tv, secondary = true,
+                Action(appText(R.string.management_restart_services), tv, enabled = available) { submit("restart") }
+                Action(appText(R.string.management_clear_torrserver_cache), tv, secondary = true, enabled = available) { submit("clear-cache") }
+                SettingsDisclosure(appText(R.string.management_restore_from_backup), appText(R.string.management_restores_data_and_requires_signing_in), Icons.Outlined.Restore, tv) {
+                    ServerField(archive, { archive = it }, appText(R.string.management_name_of_the_mjwb_archive))
+                    ServerSecret(passphrase, { passphrase = it }, appText(R.string.management_archive_passphrase))
+                    Action(appText(R.string.management_restore_from_backup_2), tv, secondary = true,
                         enabled = available && archive.matches(Regex("[A-Za-z0-9_-]+\\.mjwb")) && passphrase.length >= 16) {
                         submit("restore", JSONObject().put("archive", archive).put("passphrase", passphrase))
                     }
                 }
             }
-            SettingsCard("Пароль владельца", Icons.Outlined.Lock, tv) {
-                ServerSecret(newPassword, { newPassword = it }, "Новый пароль владельца")
-                SettingsHint("Если пароль уже задан, введите его в поле «Пароль владельца».")
-                Action("Сохранить пароль владельца", tv, enabled = !busy && newPassword.length >= 10) {
+            SettingsCard(appText(R.string.management_owner_password), Icons.Outlined.Lock, tv) {
+                ServerSecret(newPassword, { newPassword = it }, appText(R.string.management_new_owner_password))
+                SettingsHint(appText(R.string.management_if_a_password_is_already_set))
+                Action(appText(R.string.management_save_owner_password), tv, enabled = !busy && newPassword.length >= 10) {
                     perform {
                         api.authorized("admin/owner/password", "POST", JSONObject().put("current", password).put("password", newPassword))
                         password = ""
                         newPassword = ""
-                        message = "Пароль владельца сохранён."
+                        message = appText(R.string.management_owner_password_saved)
                     }
                 }
             }

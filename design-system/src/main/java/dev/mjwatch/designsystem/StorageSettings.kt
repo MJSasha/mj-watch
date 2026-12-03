@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -77,7 +78,7 @@ internal fun StorageSettings(model: WatchModel) {
     var working by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
 
-    fun format(bytes: Long?) = bytes?.let { Formatter.formatShortFileSize(context, it) } ?: "Нет данных"
+    fun format(bytes: Long?) = bytes?.let { Formatter.formatShortFileSize(context, it) } ?: appText(R.string.management_no_data)
 
     suspend fun refresh(): StorageUsage {
         val measured = withContext(Dispatchers.IO) {
@@ -106,9 +107,9 @@ internal fun StorageSettings(model: WatchModel) {
             try {
                 val result = action()
                 val freed = (before - refresh().clearableCache).coerceAtLeast(0)
-                message = result ?: if (freed > 0) "Освобождено ${format(freed)}" else "Кеш очищен"
+                message = result ?: if (freed > 0) appText(R.string.management_freed, (format(freed)).toString()) else appText(R.string.management_cache_cleared)
             } catch (_: IOException) {
-                message = "Не удалось полностью очистить кеш"
+                message = appText(R.string.management_could_not_clear_all_cached_files)
                 refresh()
             } finally {
                 limit = artwork.limitMb
@@ -122,27 +123,27 @@ internal fun StorageSettings(model: WatchModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        SettingsCard("Кеш на устройстве", Icons.Outlined.Storage, false) {
+        SettingsCard(appText(R.string.management_device_cache), Icons.Outlined.Storage, false) {
             if (current == null) {
-                Text("Считаем объём хранилища…", style = MaterialTheme.typography.bodyMedium)
+                Text(appText(R.string.management_calculating_storage_usage), style = MaterialTheme.typography.bodyMedium)
             } else {
                 val colors = MaterialTheme.colorScheme
                 val cacheBytes by animateFloatAsState(current.cache.toFloat(), tween(650), label = "Cache size")
                 Text(format(cacheBytes.toLong()), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                 CacheBar(current, chartCapacity)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StorageRow("Обложки", format(current.images), colors.primary)
-                    StorageRow("Файлы обновлений", format(current.updates), colors.tertiary)
-                    StorageRow("Прочий кеш Android", format(current.otherCache), colors.outline)
+                    StorageRow(appText(R.string.management_artwork), format(current.images), colors.primary)
+                    StorageRow(appText(R.string.management_update_files), format(current.updates), colors.tertiary)
+                    StorageRow(appText(R.string.management_other_android_cache), format(current.otherCache), colors.outline)
                 }
                 Action(
-                    "Очистить кеш", false, Modifier.fillMaxWidth(),
+                    appText(R.string.management_clear_cache_2), false, Modifier.fillMaxWidth(),
                     enabled = current.clearableCache > 0 && !working,
                     loading = working,
                 ) {
                     editCache {
                         if (!model.updates.clearCachedDownloads()) {
-                            "Идёт проверка или загрузка обновления. Повторите позже."
+                            appText(R.string.management_an_update_check_or_download_is)
                         } else {
                             withContext(Dispatchers.IO) { artwork.clear() }
                             imageLoader.memoryCache?.clear()
@@ -150,11 +151,11 @@ internal fun StorageSettings(model: WatchModel) {
                         }
                     }
                 }
-                StorageNote("Можно очистить обложки и файлы обновлений.")
+                StorageNote(appText(R.string.management_you_can_clear_cached_artwork_and))
                 OperationMessage(message)
             }
         }
-        SettingsCard("Лимит кеша обложек", Icons.Outlined.Storage, false) {
+        SettingsCard(appText(R.string.management_artwork_cache_limit), Icons.Outlined.Storage, false) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ArtworkCache.limitsMb.forEach { value ->
                     FilterChip(
@@ -164,22 +165,22 @@ internal fun StorageSettings(model: WatchModel) {
                             if (value != limit) editCache {
                                 withContext(Dispatchers.IO) { artwork.setLimitMb(value) }
                                 imageLoader.memoryCache?.clear()
-                                "Установлен лимит $value МБ"
+                                appText(R.string.management_limit_set_to_mb, value.toString())
                             }
                         },
-                        label = { Text("$value МБ") },
+                        label = { Text(appText(R.string.management_mb, value.toString())) },
                     )
                 }
             }
-            StorageNote("При достижении лимита приложение удаляет обложки, которые дольше всего не открывали. При смене лимита кеш обложек очищается.")
+            StorageNote(appText(R.string.management_when_the_limit_is_reached_the))
         }
-        if (current != null) SettingsCard("Размер приложения и данные", Icons.Outlined.Download, false) {
+        if (current != null) SettingsCard(appText(R.string.management_app_size_and_data), Icons.Outlined.Download, false) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StorageRow("Приложение", format(current.app))
-                StorageRow("Прочие данные", format(current.otherData))
-                StorageRow("Всего на устройстве", format(current.total))
+                StorageRow(appText(R.string.management_app), format(current.app))
+                StorageRow(appText(R.string.management_other_data), format(current.otherData))
+                StorageRow(appText(R.string.management_total_on_this_device), format(current.total))
             }
-            SettingsActionRow(Icons.Outlined.Download, "Офлайн-загрузки", format(current.offline), false) {
+            SettingsActionRow(Icons.Outlined.Download, appText(R.string.management_offline_downloads), format(current.offline), false) {
                 model.openDownloads()
             }
         }

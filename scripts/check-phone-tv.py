@@ -126,6 +126,7 @@ def main():
             adb(serial, 'install', '-r', ROOT / f'app-{app}/build/outputs/apk/debug/app-{app}-debug.apk')
             adb(serial, 'install', '-r', ROOT / f'app-{app}/build/outputs/apk/androidTest/debug/app-{app}-debug-androidTest.apk')
             adb(serial, 'shell', 'pm', 'clear', package)
+            adb(serial, 'shell', 'cmd', 'locale', 'set-app-locales', package, '--locales', 'ru')
         for serial, name in [(args.tv1, 'Гостиная'), (args.tv2, 'Спальня')]:
             instrument(serial, 'dev.mjwatch.tv', 'dev.mjwatch.tv.RemoteReceiverSetupTest', folder, receiverName=name)
             adb(serial, 'shell', 'am', 'start', '-n', 'dev.mjwatch.tv/.MainActivity')

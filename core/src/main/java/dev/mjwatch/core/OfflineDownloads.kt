@@ -87,10 +87,10 @@ class OfflineDownloads private constructor(private val app: Context) {
         config: Config, release: Release, handle: TorrentHandle, files: List<TorrentFile>,
         metadata: Metadata? = null, season: Int? = null, episode: Int? = null
     ): List<String> = withContext(Dispatchers.IO) {
-        require(eligible(config)) { "Загрузка доступна для реального источника на мобильном устройстве" }
+        require(eligible(config)) { appTextOr(R.string.core_downloads_are_available_from_connected_sources_on, "Загрузка доступна для реального источника на мобильном устройстве") }
         val byId = handle.files.groupBy { it.serverFileId }
         require(files.isNotEmpty() && files.all { it.video && it.size > 0 && it.serverFileId > 0 &&
-            byId[it.serverFileId]?.singleOrNull() == it }) { "Выберите видеофайлы с известным размером" }
+            byId[it.serverFileId]?.singleOrNull() == it }) { appTextOr(R.string.core_choose_video_files_with_a_known_size, "Выберите видеофайлы с известным размером") }
         require(handle.hash.matches(Regex("[a-zA-Z0-9_-]+")))
         val hash = if (config.managed) requireNotNull(handle.contentHash) else handle.hash
         val profile = profile(config)
@@ -123,7 +123,7 @@ class OfflineDownloads private constructor(private val app: Context) {
         commands.withLock {
             val row = entry(config, id) ?: return@withLock
             if (row.item.state !in setOf(OfflineState.FAILED, OfflineState.CANCELLED)) return@withLock
-            check(matches(config, row)) { "Восстановите подключение к источнику загрузки" }
+            check(matches(config, row)) { appTextOr(R.string.core_reconnect_to_the_download_source, "Восстановите подключение к источнику загрузки") }
             dao.update(id, OfflineState.QUEUED, partial(id).length())
             schedule()
         }
@@ -161,7 +161,7 @@ class OfflineDownloads private constructor(private val app: Context) {
             val item = entry(config, id)?.item ?: return@withLock null
             if (item.state != OfflineState.READY) return@withLock null
             verifiedFile(item).also {
-                if (it == null) dao.update(id, OfflineState.FAILED, 0, "Локальный файл отсутствует или повреждён")
+                if (it == null) dao.update(id, OfflineState.FAILED, 0, appTextOr(R.string.core_the_local_file_is_missing_or_corrupted, "Локальный файл отсутствует или повреждён"))
             }
         }
     }
@@ -193,7 +193,7 @@ class OfflineDownloads private constructor(private val app: Context) {
     private fun partial(id: String) = File(directory, "$id.part")
     private fun verifiedFile(item: OfflineDownload) = media(item).takeIf { it.isFile && it.length() == item.totalBytes }
     private fun deleteFile(file: File) {
-        if (file.exists() && !file.delete()) throw OfflineProblem("Не удалось удалить локальный файл")
+        if (file.exists() && !file.delete()) throw OfflineProblem(appTextOr(R.string.core_the_local_file_could_not_be_deleted, "Не удалось удалить локальный файл"))
     }
 
     private val pending = setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING)
@@ -259,24 +259,24 @@ class OfflineDownloads private constructor(private val app: Context) {
         val item = row.item
         val part = partial(item.id)
         try {
-            if (!directory.isDirectory && !directory.mkdirs()) throw OfflineProblem("Не удалось создать папку загрузок")
+            if (!directory.isDirectory && !directory.mkdirs()) throw OfflineProblem(appTextOr(R.string.core_the_downloads_folder_could_not_be_created, "Не удалось создать папку загрузок"))
             // A process death can separate the atomic rename from the database commit.
             if (verifiedFile(item) == null) {
                 dao.update(item.id, OfflineState.DOWNLOADING, part.length())
                 notify(item.copy(state = OfflineState.DOWNLOADING, bytesDownloaded = part.length()))
                 val configs = Settings(app).config
                 val config = configs.first()
-                if (!matches(config, row)) throw OfflineProblem("Изменилось подключение. Восстановите источник и повторите загрузку")
+                if (!matches(config, row)) throw OfflineProblem(appTextOr(R.string.core_the_connection_changed_reconnect_to_the_source, "Изменилось подключение. Восстановите источник и повторите загрузку"))
                 coroutineScope {
                     val monitor = launch {
                         val updated=configs.first { !matches(it,row)||it.managedUrl!=config.managedUrl }
                         if(config.managed&&matches(updated,row))throw DownloadServerChanged()
-                        throw OfflineProblem("Подключение изменилось во время загрузки")
+                        throw OfflineProblem(appTextOr(R.string.core_the_connection_changed_during_the_download, "Подключение изменилось во время загрузки"))
                     }
                     try {
                         retryOfflineTransfer(onRetry = {
                             notify(item.copy(bytesDownloaded = part.length(), state = OfflineState.DOWNLOADING,
-                                error = "Восстанавливаем соединение"))
+                                error = appTextOr(R.string.core_reconnecting, "Восстанавливаем соединение")))
                         }) {
                             try {
                                 fetch(config, row, part) { bytes ->
@@ -286,7 +286,7 @@ class OfflineDownloads private constructor(private val app: Context) {
                             } catch(e:ServerMove) {
                                 // The config observer cancels this attempt as soon as sync verifies the new origin.
                                 delay(35_000)
-                                throw OfflineProblem("Сервер переехал. После синхронизации повторите загрузку")
+                                throw OfflineProblem(appTextOr(R.string.core_the_server_moved_retry_the_download_after, "Сервер переехал. После синхронизации повторите загрузку"))
                             }
                         }
                     } finally { monitor.cancel() }
@@ -310,9 +310,9 @@ class OfflineDownloads private constructor(private val app: Context) {
             Diagnostics.get(app).failure(Diagnostics.Event.DOWNLOAD, e)
             val message = when (e) {
                 is OfflineProblem, is HttpFailure, is NetworkPolicyFailure -> safeError(e)
-                is javax.net.ssl.SSLException -> "Не удалось проверить сертификат сервера"
-                is IOException -> "Загрузка прервана. Проверьте подключение и свободное место, затем повторите"
-                else -> "Не удалось сохранить выбранный файл. Повторите загрузку"
+                is javax.net.ssl.SSLException -> appTextOr(R.string.core_the_server_certificate_could_not_be_verified, "Не удалось проверить сертификат сервера")
+                is IOException -> appTextOr(R.string.core_the_download_stopped_check_your_connection_and, "Загрузка прервана. Проверьте подключение и свободное место, затем повторите")
+                else -> appTextOr(R.string.core_the_selected_file_could_not_be_saved, "Не удалось сохранить выбранный файл. Повторите загрузку")
             }
             dao.update(item.id, OfflineState.FAILED, part.length(), message)
         }
@@ -481,7 +481,7 @@ internal suspend fun reopenOfflineFile(
         }
         val selected = handle.files.singleOrNull { it.path == file.path && it.size == file.size }
         if (!(handle.contentHash ?: handle.hash).equals(hash, true) || selected == null)
-            throw OfflineProblem("Источник изменился. Выберите файл заново")
+            throw OfflineProblem(appTextOr(R.string.core_the_source_changed_select_the_file_again, "Источник изменился. Выберите файл заново"))
         handle to selected
-    } ?: throw OfflineProblem("Сервер не успел подготовить файл. Повторите загрузку")
+    } ?: throw OfflineProblem(appTextOr(R.string.core_the_server_did_not_prepare_the_file, "Сервер не успел подготовить файл. Повторите загрузку"))
 }

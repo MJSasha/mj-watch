@@ -31,7 +31,7 @@ class ManagedHost(private val api: ManagedApi) {
                     null // Restart and update briefly interrupt HTTPS.
                 }
             }
-            error("Недоступное состояние операции")
+            error(appTextOr(R.string.core_operation_status_unavailable, "Недоступное состояние операции"))
         }
     }
 

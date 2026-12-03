@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +39,7 @@ fun TitleRatingDialog(
     savedScore: Int?,
     tv: Boolean,
     afterPlayback: Boolean = false,
-    rateLabel: String = "Оценить фильм",
+    rateLabel: String = appText(R.string.player_rate_movie),
     onDismiss: () -> Unit,
     onSave: suspend (Int?) -> Unit,
 ) {
@@ -55,7 +56,7 @@ fun TitleRatingDialog(
                 onSave(value)
                 onDismiss()
             } catch (_: IOException) {
-                error = "Не удалось сохранить оценку. Попробуйте ещё раз."
+                error = appText(R.string.player_rating_save_failed)
             } finally {
                 saving = false
             }
@@ -82,7 +83,7 @@ fun TitleRatingDialog(
                 Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(if (savedScore == null) rateLabel else "Моя оценка",
+                Text(if (savedScore == null) rateLabel else appText(R.string.player_my_rating),
                     style = MaterialTheme.typography.headlineSmall)
                 Text(title, style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -105,7 +106,7 @@ fun TitleRatingDialog(
                                         } else Modifier).size(48.dp).ratingFocus(tv).testTag("rating-score-$value")
                                             .semantics {
                                                 selected = active
-                                                contentDescription = "$value из 10"
+                                                contentDescription = appText(R.string.player_rating_out_of_ten, value)
                                                 role = Role.RadioButton
                                             },
                                         shape = MaterialTheme.shapes.small,
@@ -132,7 +133,7 @@ fun TitleRatingDialog(
                     }
                 }
                 Text(
-                    score?.let { "$it из 10" } ?: "Выберите оценку от 1 до 10",
+                    score?.let { appText(R.string.player_rating_out_of_ten, it) } ?: appText(R.string.player_rating_choose_score),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -144,15 +145,15 @@ fun TitleRatingDialog(
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     if (savedScore != null) {
                         TextButton(onClick = { save(null) }, enabled = !saving, modifier = Modifier.ratingFocus(tv)) {
-                            Text("Удалить оценку", color = MaterialTheme.colorScheme.error)
+                            Text(appText(R.string.player_delete_rating), color = MaterialTheme.colorScheme.error)
                         }
                     }
                     TextButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.ratingFocus(tv)) {
-                        Text(if (afterPlayback) "Пропустить" else "Отмена")
+                        Text(if (afterPlayback) appText(R.string.player_skip) else appText(R.string.player_cancel))
                     }
                     Button(onClick = { save(score) }, enabled = !saving && score != null,
                         modifier = Modifier.ratingFocus(tv).testTag("rating-save")) {
-                        Text("Сохранить")
+                        Text(appText(R.string.player_save))
                     }
                 }
             }

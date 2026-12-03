@@ -5,9 +5,9 @@ import org.json.JSONObject
 /** JacRed Jackett-compatible JSON endpoint; does not require a Torznab caps request. */
 object JacredJson {
     fun releases(raw:String,source:String):List<Release> {
-        val root=try {JSONObject(raw)} catch(_:Exception) {error("Ожидался JacRed JSON, получен другой ответ сервера")}
-        val items=root.optJSONArray("Results") ?: root.optJSONArray("results") ?: error("В ответе нет Results. Проверьте API JacRed")
-        require(items.length()<=500) {"Ответ JacRed превышает лимит 500 раздач"}
+        val root=try {JSONObject(raw)} catch(_:Exception) {error(appTextOr(R.string.core_the_server_returned_an_unexpected_response_instead, "Ожидался JacRed JSON, получен другой ответ сервера"))}
+        val items=root.optJSONArray("Results") ?: root.optJSONArray("results") ?: error(appTextOr(R.string.core_the_response_has_no_results_field_check, "В ответе нет Results. Проверьте API JacRed"))
+        require(items.length()<=500) {appTextOr(R.string.core_the_jacred_response_exceeds_the_limit_of, "Ответ JacRed превышает лимит 500 раздач")}
         return (0 until items.length()).mapNotNull {index ->
             val item=items.getJSONObject(index)
             val fields=item.keys().asSequence().associateBy {it.lowercase()}

@@ -1,5 +1,8 @@
 package dev.mjwatch.mobile
 
+import android.content.Context
+import dev.mjwatch.core.AppLanguage
+import dev.mjwatch.core.appText
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +24,8 @@ import dev.mjwatch.designsystem.WatchModel
 import dev.mjwatch.designsystem.coldStartupWindow
 
 class MainActivity:ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         val startupWindow=coldStartupWindow(restored = savedInstanceState != null)
@@ -42,7 +47,7 @@ class MainActivity:ComponentActivity() {
                 scanner.launch(ScanOptions()
                     .setCaptureActivity(QrCaptureActivity::class.java)
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("Наведите камеру на QR нового устройства")
+                    .setPrompt(appText(R.string.qr_scanner_prompt))
                     .setBeepEnabled(false)
                     .setOrientationLocked(false)
                     .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG,false))

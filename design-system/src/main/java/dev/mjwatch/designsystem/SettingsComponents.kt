@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.AppLanguage
+import dev.mjwatch.core.appText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -28,8 +30,8 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun SettingsDisclosure(title:String,subtitle:String,icon:ImageVector,tv:Boolean,initiallyOpen:Boolean=false,content:@Composable ColumnScope.()->Unit){
  var open by rememberSaveable{mutableStateOf(initiallyOpen)}
  SettingsGroup(tv){
-  Box(Modifier.semantics{stateDescription=if(open)"Развёрнуто" else "Свёрнуто"}){
-   SettingsActionRow(icon,title,if(open)"Скрыть параметры" else subtitle,tv,expanded=open){open=!open}
+  Box(Modifier.semantics{stateDescription=if(open)appText(R.string.management_expanded) else appText(R.string.management_collapsed)}){
+   SettingsActionRow(icon,title,if(open)appText(R.string.management_hide_options) else subtitle,tv,expanded=open){open=!open}
   }
   if(open)Column(Modifier.padding(start=20.dp,end=20.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp),content=content)
  }
@@ -73,19 +75,19 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun SettingsNumber(value:String,onChange:(String)->Unit,label:String,unit:String,min:Long,max:Long,tv:Boolean,recommended:Long?=null,hint:String=""){
  val n=value.toLongOrNull();val invalid=n==null||n !in min..max
  fun formatted(number:Long):String=when{
-  unit=="МиБ"&&number>=1048576&&number%1048576==0L->"${number/1048576} ТиБ"
-  unit=="МиБ"&&number>=1024&&number%1024==0L->"${number/1024} ГиБ"
-  else->"${java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("ru")).format(number)} $unit".trim()
+  unit==appText(R.string.management_mib)&&number>=1048576&&number%1048576==0L->appText(R.string.management_tib, (number/1048576).toString())
+  unit==appText(R.string.management_mib)&&number>=1024&&number%1024==0L->appText(R.string.management_gib, (number/1024).toString())
+  else->"${java.text.NumberFormat.getIntegerInstance(AppLanguage.locale).format(number)} $unit".trim()
  }
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
   NavigationTextField(value,onChange,label={Text(label)},suffix={Text(unit)},singleLine=true,isError=invalid,
    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),shape=MaterialTheme.shapes.small,
    modifier=Modifier.fillMaxWidth().tvFieldNavigation().semantics{contentDescription=label},
-   supportingText={if(invalid)Text("Введите число от $min до $max")})
+   supportingText={if(invalid)Text(appText(R.string.management_enter_a_number_from_to, min.toString(), max.toString()))})
   Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   recommended?.let{n->AdviceTile("Рекомендуем","$n $unit".trim(),tv,Modifier.weight(1f).fillMaxHeight()){onChange(n.toString())}}
+   recommended?.let{n->AdviceTile(appText(R.string.management_recommended),"$n $unit".trim(),tv,Modifier.weight(1f).fillMaxHeight()){onChange(n.toString())}}
    Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.small,modifier=Modifier.weight(1f).fillMaxHeight()){
-    Column(Modifier.padding(12.dp)){Text("Предел настройки",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Text("${formatted(min)} – ${formatted(max)}",style=MaterialTheme.typography.labelLarge)}
+    Column(Modifier.padding(12.dp)){Text(appText(R.string.management_setting_limit),style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant);Text("${formatted(min)} – ${formatted(max)}",style=MaterialTheme.typography.labelLarge)}
    }
   }
   if(hint.isNotBlank())Text(hint,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)

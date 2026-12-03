@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -36,7 +38,7 @@ import kotlinx.coroutines.delay
             options.forEach {label->key(label) {
                 val active=selected==label
                 val modifier=if(tv&&active&&selectedFocus!=null) Modifier.focusRequester(selectedFocus) else Modifier
-                Pill(if(label=="2160p")"4K" else label,active,tv,modifier=modifier) {onSelect(label)}
+                Pill(if(label=="2160p")"4K" else releaseFacetLabel(label),active,tv,modifier=modifier) {onSelect(label)}
             }}
         }
         if(hint!=null)Text(hint,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -63,17 +65,17 @@ import kotlinx.coroutines.delay
                     .padding(start=20.dp,end=8.dp,top=8.dp,bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Tune,null,tint=MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Text("Фильтры раздач",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.semantics{heading()})
-                        Text(if(count==null) "Применяем фильтры…" else "Найдено: $count",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                        Text(appText(R.string.watch_release_filters),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.semantics{heading()})
+                        Text(if(count==null) appText(R.string.watch_applying_filters) else appText(R.string.watch_found_1, count),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
                     }
-                    IconButton(onClick=onDismiss,modifier=Modifier.tvFocusRing(tv)){Icon(Icons.Outlined.Close,"Закрыть фильтры")}
+                    IconButton(onClick=onDismiss,modifier=Modifier.tvFocusRing(tv)){Icon(Icons.Outlined.Close,appText(R.string.watch_close_filters))}
                 }
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState()).testTag("release-filters").padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp),content=content)
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.padding(horizontal=16.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    Action(if(count==null) "Показать результаты" else "Показать результаты ($count)",tv,Modifier.fillMaxWidth(),icon=Icons.Outlined.Check,onClick=onDismiss)
-                    TextButton(onClick=onReset,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).tvFocusRing(tv)){Text("Сбросить всё")}
+                    Action(if(count==null) appText(R.string.watch_show_results) else appText(R.string.watch_show_results_1, count),tv,Modifier.fillMaxWidth(),icon=Icons.Outlined.Check,onClick=onDismiss)
+                    TextButton(onClick=onReset,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).tvFocusRing(tv)){Text(appText(R.string.watch_clear_all))}
                 }
             }
         }
@@ -97,7 +99,7 @@ internal val TorrentFile.canDownload get()=video&&size>0&&serverFileId>0
                 this.selected=selected
                 role=Role.RadioButton
             }
-            if(onInspect!=null) onLongClick(label="Сведения о файле") { onInspect(); true }
+            if(onInspect!=null) onLongClick(label=appText(R.string.watch_file_details)) { onInspect(); true }
         }
     NativeCard(tv,cardModifier,selected,onLongClick=onInspect,onClick=onClick,quietSelection=true) {
         Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -109,13 +111,13 @@ internal val TorrentFile.canDownload get()=video&&size>0&&serverFileId>0
                 }
             }
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(number.episode?.let {"${number.season?.let {s->"Сезон $s · "} ?: ""}Серия $it"} ?: fileLabel(file.path),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                Text(number.episode?.let {appText(R.string.watch_1_episode_2, number.season?.let {s->appText(R.string.watch_season_1_2, s)} ?: "", it)} ?: fileLabel(file.path),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                 if(showPath) Text(file.path,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2,overflow=TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                     Badge(sizeLabel(file.size),onCard=true)
-                    if(file.sample)Badge("Пробный фрагмент",warning=true,onCard=true)
-                    if(progress?.completed==true)Badge("Просмотрено",accent=true,onCard=true)
-                    else if(progress!=null&&progress.positionMs>0)Badge("Продолжить с ${episodeTime(progress.positionMs)}",accent=true,onCard=true)
+                    if(file.sample)Badge(appText(R.string.watch_sample_clip),warning=true,onCard=true)
+                    if(progress?.completed==true)Badge(appText(R.string.watch_watched),accent=true,onCard=true)
+                    else if(progress!=null&&progress.positionMs>0)Badge(appText(R.string.watch_resume_at_1, episodeTime(progress.positionMs)),accent=true,onCard=true)
                 }
                 val duration = progress?.durationMs
                 if (progress != null && !progress.completed && duration != null && duration > 0) {

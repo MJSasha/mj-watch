@@ -29,7 +29,7 @@ val Progress.canResume get() = positionMs > 0 && !completed
 /** Episode identity comes from the saved file, including its season directory. */
 fun Progress.episodeLabel():String? {
     val number=episodeNumber(path)
-    return number.episode?.let {episode->number.season?.let {"Сезон $it · Серия $episode"} ?: "Серия $episode"}
+    return number.episode?.let {episode->number.season?.let {appTextOr(R.string.core_season_episode, "Сезон $it · Серия $episode", it, episode)} ?: appTextOr(R.string.core_episode, "Серия $episode", episode)}
 }
 
 /** Synced progress keeps the torrent identity even when a device has no private release URL. */

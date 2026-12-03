@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -79,12 +81,12 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false) {
         val items = removing
         AlertDialog(
             onDismissRequest = { removing = emptyList() },
-            title = { Text(if (items.size == 1) "Удалить загрузку?" else "Удалить выбранные загрузки?") },
+            title = { Text(if (items.size == 1) appText(R.string.watch_delete_download) else appText(R.string.watch_delete_selected_downloads)) },
             text = {
                 val item = items.singleOrNull()
-                Text(if (item != null) listOfNotNull(item.title, item.season?.let { "Сезон $it" },
-                    item.episode?.let { "Серия $it" }).joinToString(" · ")
-                    else "Файлов: ${items.size} · ${sizeLabel(items.sumOf { it.bytesDownloaded })}")
+                Text(if (item != null) listOfNotNull(item.title, item.season?.let { appText(R.string.watch_season_1, it) },
+                    item.episode?.let { appText(R.string.watch_episode_1, it) }).joinToString(" · ")
+                    else appText(R.string.watch_files_1_2, items.size, sizeLabel(items.sumOf { it.bytesDownloaded })))
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -96,9 +98,9 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false) {
                             selection = null
                         } finally { deleting = false }
                     }
-                }, modifier = Modifier.testTag("offline-confirm-delete")) { Text("Удалить") }
+                }, modifier = Modifier.testTag("offline-confirm-delete")) { Text(appText(R.string.watch_delete)) }
             },
-            dismissButton = { TextButton(onClick = { removing = emptyList() }) { Text("Отмена") } }
+            dismissButton = { TextButton(onClick = { removing = emptyList() }) { Text(appText(R.string.watch_cancel_2)) } }
         )
     }
 
@@ -109,11 +111,11 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selection == null) TextButton(onClick = { selection = emptySet() },
-                modifier = Modifier.testTag("offline-select")) { Text("Выбрать") }
+                modifier = Modifier.testTag("offline-select")) { Text(appText(R.string.watch_select)) }
             else {
-                TextButton(onClick = { selection = null }, enabled = !deleting) { Text("Отмена") }
+                TextButton(onClick = { selection = null }, enabled = !deleting) { Text(appText(R.string.watch_cancel_2)) }
                 TextButton(onClick = { removing = selected }, enabled = selected.isNotEmpty() && !deleting,
-                    modifier = Modifier.testTag("offline-delete-selected")) { Text("Удалить (${selected.size})") }
+                    modifier = Modifier.testTag("offline-delete-selected")) { Text(appText(R.string.watch_delete_1, selected.size)) }
             }
         }
         LazyVerticalGrid(
@@ -128,15 +130,15 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false) {
             }
             val items = downloads
             if (items == null) item(span = { GridItemSpan(maxLineSpan) }) {
-                LoadingIndicator("Открываем загрузки…")
+                LoadingIndicator(appText(R.string.watch_opening_downloads))
             } else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.FileDownload, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("Загрузок пока нет", style = MaterialTheme.typography.titleLarge)
+                    Text(appText(R.string.watch_no_downloads_yet), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        if (offline) "Подключитесь к сети, чтобы скачать фильмы и сериалы."
-                        else "Чтобы смотреть без сети, выберите раздачу и нажмите «Скачать».",
+                        if (offline) appText(R.string.watch_connect_to_a_network_to_download_movies)
+                        else appText(R.string.watch_to_watch_offline_choose_a_release_and),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
@@ -190,7 +192,7 @@ private fun SeasonDownloadCard(
 ) {
     val first = group.first()
     val ready = group.count { it.state == OfflineState.READY }
-    val season = when (first.season) { null -> "Эпизоды"; 0 -> "Спецвыпуски"; else -> "Сезон ${first.season}" }
+    val season = when (first.season) { null -> appText(R.string.watch_episodes_2); 0 -> appText(R.string.watch_specials); else -> appText(R.string.watch_season_1, first.season) }
     var expanded by rememberSaveable { mutableStateOf(true) }
     val rows = remember(group) { group.sortedBy { it.episode ?: Int.MAX_VALUE } }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -203,7 +205,7 @@ private fun SeasonDownloadCard(
                     Text(first.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                         modifier = Modifier.semantics { heading() })
                     Text(season, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Text("Готово $ready из ${group.size} · ${sizeLabel(group.sumOf { it.bytesDownloaded })}",
+                    Text(appText(R.string.watch_1_of_2_complete_3, ready, group.size, sizeLabel(group.sumOf { it.bytesDownloaded })),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (selection != null) {
@@ -211,38 +213,38 @@ private fun SeasonDownloadCard(
                     TriStateCheckbox(
                         state = when (count) { 0 -> ToggleableState.Off; group.size -> ToggleableState.On; else -> ToggleableState.Indeterminate },
                         onClick = { onSelect(group) },
-                        modifier = Modifier.testTag("offline-select-season").semantics { contentDescription = "Выбрать $season" },
+                        modifier = Modifier.testTag("offline-select-season").semantics { contentDescription = appText(R.string.watch_select_1, season) },
                     )
                 }
                 Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    if (expanded) "Свернуть серии" else "Показать серии")
+                    if (expanded) appText(R.string.watch_collapse_episodes) else appText(R.string.watch_show_episodes))
             }
             if (expanded) rows.forEach { item ->
                 HorizontalDivider(Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.episode?.let { "Серия $it" } ?: fileLabel(item.path),
+                        Text(item.episode?.let { appText(R.string.watch_episode_1, it) } ?: fileLabel(item.path),
                             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         DownloadStatus(item)
                     }
                     if (selection != null) Checkbox(checked = item.id in selection,
                         onCheckedChange = { onSelect(listOf(item)) }, modifier = Modifier.testTag("offline-select-${item.id}")
-                            .semantics { contentDescription = item.episode?.let { "Выбрать серию $it" } ?: "Выбрать файл" })
+                            .semantics { contentDescription = item.episode?.let { appText(R.string.watch_select_episode_1, it) } ?: appText(R.string.watch_select_file) })
                     else {
                         when (item.state) {
                             OfflineState.READY -> IconButton(onClick = { play(item) },
-                                modifier = Modifier.testTag("offline-play-${item.id}")) { Icon(Icons.Outlined.PlayArrow, "Смотреть") }
+                                modifier = Modifier.testTag("offline-play-${item.id}")) { Icon(Icons.Outlined.PlayArrow, appText(R.string.watch_watch)) }
                             OfflineState.QUEUED, OfflineState.DOWNLOADING -> IconButton(onClick = { cancel(item) }) {
-                                Icon(Icons.Outlined.Close, "Отменить загрузку")
+                                Icon(Icons.Outlined.Close, appText(R.string.watch_cancel_download))
                             }
                             OfflineState.FAILED, OfflineState.CANCELLED -> IconButton(onClick = { retry(item) }) {
-                                Icon(Icons.Outlined.Refresh, "Повторить загрузку")
+                                Icon(Icons.Outlined.Refresh, appText(R.string.watch_retry_loading))
                             }
                         }
                         if (item.state !in setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING)) IconButton(onClick = { remove(item) }) {
-                            Icon(Icons.Outlined.DeleteOutline, "Удалить загрузку")
+                            Icon(Icons.Outlined.DeleteOutline, appText(R.string.watch_delete_download_2))
                         }
                     }
                 }
@@ -260,7 +262,7 @@ private fun DownloadCard(store: OfflineDownloads, config: Config, item: OfflineD
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DownloadPoster(store, config, listOf(item), offline)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val title = item.episode?.let { "Серия $it" } ?: item.title
+                    val title = item.episode?.let { appText(R.string.watch_episode_1, it) } ?: item.title
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val subtitle = fileLabel(item.path)
                     if (subtitle.isNotBlank() && !subtitle.equals(title, ignoreCase = true)) {
@@ -271,16 +273,16 @@ private fun DownloadCard(store: OfflineDownloads, config: Config, item: OfflineD
             }
             DownloadStatus(item)
             if (selected != null) Checkbox(checked = selected, onCheckedChange = { onSelect() },
-                modifier = Modifier.testTag("offline-select-${item.id}").semantics { contentDescription = "Выбрать «${item.title}»" })
+                modifier = Modifier.testTag("offline-select-${item.id}").semantics { contentDescription = appText(R.string.watch_select_1_2, item.title) })
             else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (item.state) {
-                    OfflineState.READY -> Action("Смотреть", false, Modifier.testTag("offline-play-${item.id}"),
+                    OfflineState.READY -> Action(appText(R.string.watch_watch), false, Modifier.testTag("offline-play-${item.id}"),
                         icon = Icons.Outlined.PlayArrow, onClick = play)
-                    OfflineState.QUEUED, OfflineState.DOWNLOADING -> Action("Отменить", false, secondary = true, onClick = cancel)
-                    OfflineState.FAILED, OfflineState.CANCELLED -> Action("Повторить", false, icon = Icons.Outlined.Refresh, onClick = retry)
+                    OfflineState.QUEUED, OfflineState.DOWNLOADING -> Action(appText(R.string.watch_cancel), false, secondary = true, onClick = cancel)
+                    OfflineState.FAILED, OfflineState.CANCELLED -> Action(appText(R.string.watch_retry), false, icon = Icons.Outlined.Refresh, onClick = retry)
                 }
                 if (item.state !in setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING)) {
-                    Action("Удалить", false, secondary = true, icon = Icons.Outlined.Delete, onClick = remove)
+                    Action(appText(R.string.watch_delete), false, secondary = true, icon = Icons.Outlined.Delete, onClick = remove)
                 }
             }
         }
@@ -290,14 +292,14 @@ private fun DownloadCard(store: OfflineDownloads, config: Config, item: OfflineD
 @Composable
 private fun DownloadStatus(item: OfflineDownload) {
     val status = when (item.state) {
-        OfflineState.QUEUED -> "В очереди"
+        OfflineState.QUEUED -> appText(R.string.watch_queued)
         OfflineState.DOWNLOADING -> if (item.totalBytes > 0) {
             val percent = (item.bytesDownloaded.toDouble() / item.totalBytes * 100).toInt().coerceIn(0, 100)
-            "Загрузка · $percent% · ${sizeLabel(item.bytesDownloaded)} из ${sizeLabel(item.totalBytes)}"
-        } else "Загрузка · ${sizeLabel(item.bytesDownloaded)}"
-        OfflineState.READY -> "Готово · ${sizeLabel(item.totalBytes)}"
-        OfflineState.FAILED -> "Не удалось загрузить" + (item.error?.let { " · $it" } ?: "")
-        OfflineState.CANCELLED -> "Отменено"
+            appText(R.string.watch_downloading_1_2_of_3, percent, sizeLabel(item.bytesDownloaded), sizeLabel(item.totalBytes))
+        } else appText(R.string.watch_downloading_1, sizeLabel(item.bytesDownloaded))
+        OfflineState.READY -> appText(R.string.watch_ready_1, sizeLabel(item.totalBytes))
+        OfflineState.FAILED -> appText(R.string.watch_download_failed) + (item.error?.let { " · $it" } ?: "")
+        OfflineState.CANCELLED -> appText(R.string.watch_canceled)
     }
     Text(
         status, style = MaterialTheme.typography.bodySmall,
@@ -339,13 +341,13 @@ internal fun OfflineHome(config: Config) {
                 .padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Загрузки", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                    Text(appText(R.string.watch_downloads), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f).semantics { heading() })
                     Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
                         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Outlined.WifiOff, null, Modifier.size(16.dp))
-                            Text("Без сети", style = MaterialTheme.typography.labelMedium)
+                            Text(appText(R.string.watch_offline_2), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -357,7 +359,7 @@ internal fun OfflineHome(config: Config) {
 
 internal suspend fun offlinePlaybackIntent(context: Context, config: Config, item: OfflineDownload, mobile: Boolean): Intent {
     val file = OfflineDownloads.get(context).localFile(config, item.id)
-        ?: error("Файл недоступен. Удалите запись и загрузите видео снова.")
+        ?: error(appText(R.string.watch_the_file_is_unavailable_remove_the_entry))
     val episode = PlaybackEpisode(Uri.fromFile(file).toString(), item.path, item.fileId, item.contentKey)
     return PlaybackActivity.offlineIntent(context, episode, item.title, item.releaseId, mobile)
         .putExtra("metadataId",item.metadataId)

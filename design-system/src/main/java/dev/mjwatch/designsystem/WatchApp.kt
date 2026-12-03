@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class,androidx.compose.foundation.ExperimentalFoundationApi::class)
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Build
@@ -93,10 +95,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-private data class Destination(val id:String,val title:String,val icon:ImageVector)
+private data class Destination(val id:String,val titleId:Int,val icon:ImageVector) {
+    val title get()=appText(titleId)
+}
 internal val LocalImages=staticCompositionLocalOf<ImageLoader> {error("Image loader unavailable")}
 internal val LocalFloatingNavigationClearance = compositionLocalOf { 0.dp }
-private val destinations=listOf(Destination("home","Главная",Icons.Filled.Home),Destination("search","Поиск",Icons.Outlined.Search),Destination("library","Моё",Icons.Filled.Bookmarks),Destination("settings","Настройки",Icons.Filled.Settings))
+private val destinations=listOf(Destination("home",R.string.watch_home,Icons.Filled.Home),Destination("search",R.string.watch_search,Icons.Outlined.Search),Destination("library",R.string.watch_my_library,Icons.Filled.Bookmarks),Destination("settings",R.string.watch_settings,Icons.Filled.Settings))
 
 private data class DestinationSwipe(val destination: String, val direction: Int)
 
@@ -193,7 +197,7 @@ private fun Modifier.swipeBetweenDestinations(
     val receiverActivity=androidx.activity.compose.LocalActivity.current
     LaunchedEffect(tv,state.config.profileKey,state.config.managedUrl) {if(tv&&receiverActivity!=null){dev.mjwatch.playback.RemoteReceiver.attach(receiverActivity);dev.mjwatch.playback.RemoteReceiver.start(receiverActivity.application,state.config)}}
     AutomaticUpdates(model.updates)
-    if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text("Прежняя локальная история")},text={Text("Найдено ${state.legacyHistoryRecords} записей открытий и позиций. В direct история скрыта и больше не обновляется. Импорт на сервер доступен отдельным действием.")},confirmButton={TextButton(onClick={model.managed.direct(false);model.legacyHandled()}){Text("Сохранить отдельно")}},dismissButton={TextButton(onClick={model.managed.direct(true);model.legacyHandled()}){Text("Удалить локальную историю")}})
+    if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text(appText(R.string.watch_existing_local_history))},text={Text(appText(R.string.watch_found_1_viewing_history_and_progress_records, state.legacyHistoryRecords))},confirmButton={TextButton(onClick={model.managed.direct(false);model.legacyHandled()}){Text(appText(R.string.watch_keep_separately))}},dismissButton={TextButton(onClick={model.managed.direct(true);model.legacyHandled()}){Text(appText(R.string.watch_delete_local_history))}})
     val snackbar=remember {SnackbarHostState()}
     LaunchedEffect(suggestedConnection, remoteState) {
         val (id, before) = suggestedConnection ?: return@LaunchedEffect
@@ -206,7 +210,7 @@ private fun Modifier.swipeBetweenDestinations(
     }
     LaunchedEffect(tvSuggestionFailed, tvSuggestions) {
         if (tvSuggestionFailed && tvSuggestions) {
-            snackbar.showSnackbar("Не удалось подключиться к ТВ. Попробуйте ещё раз.")
+            snackbar.showSnackbar(appText(R.string.watch_could_not_connect_to_the_tv_try))
         }
         tvSuggestionFailed = false
     }
@@ -214,7 +218,7 @@ private fun Modifier.swipeBetweenDestinations(
         if((state.page in setOf("detail","home","library","history")||LibrarySection.fromRoute(state.page)!=null)&&state.message.isNotBlank()) snackbar.showSnackbar(state.message,duration=SnackbarDuration.Long)
     }
     LaunchedEffect(state.removed) {state.removed?.let {removal->
-        if(snackbar.showSnackbar(if(removal.bookmarks) "Убрано из подборки" else "Удалено из истории","Отменить",duration=SnackbarDuration.Long)==SnackbarResult.ActionPerformed) model.undo(removal) else model.clearUndo()
+        if(snackbar.showSnackbar(if(removal.bookmarks) appText(R.string.watch_removed_from_the_list) else appText(R.string.watch_removed_from_history),appText(R.string.watch_undo),duration=SnackbarDuration.Long)==SnackbarResult.ActionPerformed) model.undo(removal) else model.clearUndo()
     }}
     val snapshot by model.scopedLibrary.collectAsStateWithLifecycle()
     val currentLibrary=snapshot.takeIf {it.context==state.config.profileKey}
@@ -253,7 +257,7 @@ private fun Modifier.swipeBetweenDestinations(
                     !exitRequested && !updateDialogVisible && state.legacyHistoryRecords == 0 &&
                     remoteState.conflict == null && snackbar.currentSnackbarData == null)
             val rail=tv||(width>=600&&LocalConfiguration.current.screenHeightDp>=480&&!imeVisible)
-            val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history","История",Icons.Outlined.History),destinations[2],destinations[3]) else destinations
+            val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val releaseSheet=!tv&&width<840&&state.page=="releases"
             val page=if(releaseSheet) "detail" else state.page
             val librarySection=LibrarySection.fromRoute(page)
@@ -554,8 +558,8 @@ private fun Modifier.swipeBetweenDestinations(
                             Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
-                                    .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,"Назад")}
-                                val title=librarySection?.title ?: when(page) {"search"->"Поиск";"library"->"Моё";"history"->"История";"settings"->if(state.configured) "Настройки" else "Подключения";"connections"->"Подключения";"settings-search"->"Поиск раздач";"settings-server"->"TorrServer";"settings-catalog"->"Каталог";"settings-updates"->"Обновление MJWatch";"settings-storage"->"Хранилище и кеш";"settings-device"->"Настройки устройства";"files"->if(selectingEpisodes) "Выберите серию" else "Выберите файл";"preparing"->"Подготовка";"releases"->"Выберите раздачу";else->""}
+                                    .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back))}
+                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"connections"->appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-server"->"TorrServer";"settings-catalog"->appText(R.string.watch_catalog);"settings-updates"->appText(R.string.watch_mjwatch_update);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
                                 val libraryOverview=page=="library"
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
@@ -565,7 +569,7 @@ private fun Modifier.swipeBetweenDestinations(
                                 else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f, tv) {
                                     backFocused=it
                                 }
-                                else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge("ДЕМО",accent=true)
+                                else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge(appText(R.string.watch_demo),accent=true)
                             }
                         }
                         val inset=if(tv) tvUnit(40f) else 20.dp
@@ -587,7 +591,7 @@ private fun Modifier.swipeBetweenDestinations(
                             )
                             if (suggestedConnection != null || remoteState.busy && !remoteState.connected) {
                                 Text(
-                                    "Подключаемся к ТВ…",
+                                    appText(R.string.watch_connecting_to_tv),
                                     modifier = Modifier.padding(horizontal = inset, vertical = 8.dp)
                                         .semantics { liveRegion = LiveRegionMode.Polite },
                                 )
@@ -595,7 +599,7 @@ private fun Modifier.swipeBetweenDestinations(
                                 TextButton(onClick = ::openTvPicker, modifier = Modifier.padding(horizontal = inset)) {
                                     Icon(Icons.Outlined.Tv, null, Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Подключён экран «${connectedTv.name}»")
+                                    Text(appText(R.string.watch_connected_to_1, connectedTv.name))
                                 }
                             }
                         }
@@ -606,10 +610,10 @@ private fun Modifier.swipeBetweenDestinations(
                                 shape=MaterialTheme.shapes.medium,color=colors.errorContainer,
                             ) {
                                 Column(Modifier.padding(horizontal=16.dp,vertical=8.dp)) {
-                                    Text("Сессия закончилась",style=MaterialTheme.typography.titleMedium,
+                                    Text(appText(R.string.watch_session_expired),style=MaterialTheme.typography.titleMedium,
                                         modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
-                                    Text("Синхронизация приостановлена.",style=MaterialTheme.typography.bodyMedium)
-                                    TextButton(onClick={model.page("managed-login")},modifier=Modifier.tvFocusRing(tv)) {Text("Войти заново")}
+                                    Text(appText(R.string.watch_sync_is_paused),style=MaterialTheme.typography.bodyMedium)
+                                    TextButton(onClick={model.page("managed-login")},modifier=Modifier.tvFocusRing(tv)) {Text(appText(R.string.watch_sign_in_again))}
                                 }
                             }
                         }
@@ -642,14 +646,14 @@ private fun Modifier.swipeBetweenDestinations(
                                     "connections"->SettingsScreen(state,model,tv,registerBack={editorBack=it})
                                     "settings-search"->SettingsScreen(state,model,tv,showIntro=false,section="search",registerBack={editorBack=it})
                                     "settings-server"->if(state.config.managed) ServerScreen(state.copy(page="server-overview"),model,tv,registerBack={editorBack=it}) else SettingsScreen(state,model,tv,showIntro=false,section="server",registerBack={editorBack=it})
-                                    "settings-catalog"->if(state.config.managed) Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(20.dp)){SettingsCard("Каталог и обложки",Icons.Outlined.Movie,tv){SettingsHint("Каталог TMDB работает через сервер MJWatch. Ключ хранится у владельца сервера.");Action("Проверить каталог",tv,Modifier.fillMaxWidth(),loading=state.catalogBusy){model.refreshCatalog(true)};OperationMessage(state.catalogMessage);SettingsActionRow(Icons.Outlined.ManageAccounts,"Аккаунт и сервер","Управление подключением",tv){model.page("managed-account")}}} else SettingsScreen(state,model,tv,showIntro=false,section="catalog",registerBack={editorBack=it})
+                                    "settings-catalog"->if(state.config.managed) Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(20.dp)){SettingsCard(appText(R.string.watch_catalog_and_artwork),Icons.Outlined.Movie,tv){SettingsHint(appText(R.string.watch_the_tmdb_catalog_uses_your_mjwatch_server));Action(appText(R.string.watch_check_catalog),tv,Modifier.fillMaxWidth(),loading=state.catalogBusy){model.refreshCatalog(true)};OperationMessage(state.catalogMessage);SettingsActionRow(Icons.Outlined.ManageAccounts,appText(R.string.watch_account_and_server),appText(R.string.watch_manage_connection),tv){model.page("managed-account")}}} else SettingsScreen(state,model,tv,showIntro=false,section="catalog",registerBack={editorBack=it})
                                     "settings-updates"->LazyColumn(Modifier.testTag("settings-list"),contentPadding=PaddingValues(vertical=16.dp)) {item {UpdateSection(model.updates,tv)}}
                                     "search"->BoundedPane(!tv,maxWidth=840.dp) {SearchScreen(state,model,tv,searchScroll,searchFieldFocus,!railFocused)}
                                     "library"->LibraryOverview(state,currentLibrary,model,tv,!railFocused)
                                     "history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused,
                                         tab=LibrarySection.History)
                                     "detail"->if(!tv&&width>=840&&state.originPage=="search") Row(Modifier.fillMaxSize()) {
-                                        Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {Heading("Поиск");Spacer(Modifier.height(16.dp));SearchScreen(state,model,false,searchScroll)}
+                                        Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {Heading(appText(R.string.watch_search));Spacer(Modifier.height(16.dp));SearchScreen(state,model,false,searchScroll)}
                                         VerticalDivider()
                                         Box(Modifier.weight(1f).fillMaxHeight().background(colors.surface)) {DetailScreen(state,library,progress,model,false,compact=true)}
                                     } else DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus)
@@ -665,7 +669,7 @@ private fun Modifier.swipeBetweenDestinations(
                             }
                             if(state.busy&&(page=="home"||libraryPage)) {
                                 Surface(Modifier.align(Alignment.BottomCenter).padding(bottom=clearance).padding(12.dp),shape=MaterialTheme.shapes.medium) {
-                                    LoadingIndicator("Открываем карточку…",Modifier.widthIn(max=280.dp))
+                                    LoadingIndicator(appText(R.string.watch_opening_details),Modifier.widthIn(max=280.dp))
                                 }
                             }
                         }
@@ -702,7 +706,7 @@ private fun Modifier.swipeBetweenDestinations(
         onClick=onClick,enabled=enabled&&!loading,shape=shape,
         modifier=(if(LocalConfiguration.current.screenWidthDp>=600) Modifier.widthIn(max=320.dp) else Modifier)
             .then(modifier).semantics {
-                if(loading) {stateDescription="Выполняется";progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate}
+                if(loading) {stateDescription=appText(R.string.watch_in_progress);progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate}
             }.heightIn(min=if(secondary) 48.dp else 52.dp).tvFocusRing(true,shape),
         colors=ButtonDefaults.buttonColors(
             containerColor=if(secondary) colors.surface else colors.primary,
@@ -715,7 +719,7 @@ private fun Modifier.swipeBetweenDestinations(
         },vertical=12.dp),
     ) {content()}
 }
-@Composable internal fun Empty(title:String,body:String,tv:Boolean,action:String="Открыть поиск",onClick:()->Unit) {
+@Composable internal fun Empty(title:String,body:String,tv:Boolean,action:String=appText(R.string.watch_open_search),onClick:()->Unit) {
     val short=!tv&&LocalConfiguration.current.screenHeightDp<480
     Column(Modifier.fillMaxWidth().padding(vertical=if(short) 8.dp else 36.dp),verticalArrangement=Arrangement.spacedBy(if(short) 12.dp else 20.dp)) {
         if(!short) Box(Modifier.size(72.dp).background(MaterialTheme.colorScheme.surface,RoundedCornerShape(22.dp)),contentAlignment=Alignment.Center) {Icon(Icons.Outlined.SearchOff,null,Modifier.size(36.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)}
@@ -754,14 +758,14 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                             "4320p" -> "8K"
                             else -> quality
                         }
-                        Badge(mark,onCard=true,spokenLabel="Разрешение: $quality",outlined=true)
+                        Badge(mark,onCard=true,spokenLabel=appText(R.string.watch_resolution_1, quality),outlined=true)
                     }
                     if (showSeeds) {
                         val seeds = release.seeds
                         Badge(seeds?.toString() ?: "—",
                             accent = (seeds ?: 0) > 0, warning = seeds == 0, onCard = true,
                             icon = Icons.Outlined.ArrowUpward,
-                            spokenLabel = seeds?.let { "Сиды: $it" } ?: "Число сидов не указано")
+                            spokenLabel = seeds?.let { appText(R.string.watch_seeders_1, it) } ?: appText(R.string.watch_seeder_count_unknown))
                     }
                     codec?.let { Badge(it.uppercase(),onCard=true) }
                     hdr?.let { Badge(it.uppercase(),onCard=true) }
@@ -825,19 +829,19 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                     verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)
                 ) {
                     Box(Modifier.weight(1f)) {WatchTabs(CatalogSection.entries.map {it.label},s.catalogSection.label,true,selectedFocus=tabsFocus) {label->model.catalogSection(CatalogSection.entries.first {it.label==label})}}
-                    if(s.config.demo)Badge("ДЕМО",true)
+                    if(s.config.demo)Badge(appText(R.string.watch_demo),true)
                 }
                 CompositionLocalProvider(LocalTvShelfFocus provides trackShelfFocus) {
                     key(s.catalogSection) {TvHomeShelves(rows,shelfFocus,Modifier.weight(1f)) {row->when(row) {
                         "continue"->{
-                            Box(Modifier.padding(horizontal=inset)) {SectionTitle("Продолжить просмотр")}
+                            Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_keep_watching))}
                             TvCarousel(inset,14.dp,up=if(hasCategories)tabsFocus else null) {items(continuing,key={it.key}) {e->
                                 Box(Modifier.width(tvUnit(512f))) {LibraryCard(e,library?.latestProgress.orEmpty(),s,model,true,
                                     restoreFocus=restoreCard=="library:${e.key}",onFocus={lastCard="library:${e.key}";e.metadata?.let {featured=it.id}})}
                             }}
                         }
                         "catalog"->{
-                            Box(Modifier.padding(horizontal=inset)) {SectionTitle("Ваши подборки")}
+                            Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_your_collections))}
                             val cardWidth = tvUnit(200f)
                             TvCarousel(inset,up=if(continuing.isEmpty()&&hasCategories)tabsFocus else null) {items(s.catalog,key={it.id}) {m->
                                 Box(Modifier.width(cardWidth)) {
@@ -846,18 +850,18 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                             }}
                         }
                         "demo"->{
-                            Box(Modifier.padding(horizontal=inset)) {SectionTitle("Тестовые раздачи")}
+                            Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_demo_releases))}
                             TvCarousel(inset) {items(DemoReleases.items,key={it.id}) {r->Box(Modifier.width(tvUnit(360f))) {ReleaseCard(r,true,restoreDemoCard==r.id) {model.open(r)}}}}
                         }
                         "status"->Box(Modifier.padding(horizontal=inset)) {
                             when {
-                                s.catalogBusy->LoadingIndicator("Загрузка каталога")
-                                s.config.metadataProvider!="tmdb"->Empty("Кино. На вашем экране.","Найдите раздачу по названию. Каталог и постеры можно подключить в настройках.",true,"Поиск раздач") {model.page("search")}
+                                s.catalogBusy->LoadingIndicator(appText(R.string.watch_loading_catalog))
+                                s.config.metadataProvider!="tmdb"->Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),true,appText(R.string.watch_release_search)) {model.page("search")}
                                 else->Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    Heading(if(s.catalogMessage.isNotBlank())"Не удалось загрузить раздел" else "В разделе пока нет карточек")
-                                    Text("Раздел «${s.catalogSection.label}». Попробуйте обновить каталог или найдите название через поиск.")
-                                    Action("Обновить раздел",true){model.refreshCatalog(true)}
-                                    Action("Поиск",true,secondary=true){model.page("search")}
+                                    Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
+                                    Text(appText(R.string.watch_1_is_unavailable_refresh_the_catalog_or, s.catalogSection.label))
+                                    Action(appText(R.string.watch_refresh_section),true){model.refreshCatalog(true)}
+                                    Action(appText(R.string.watch_search),true,secondary=true){model.page("search")}
                                 }
                             }
                         }
@@ -929,14 +933,14 @@ private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&
                                     verticalArrangement=Arrangement.spacedBy(4.dp),
                                 ) {
                                     val metadataInk=Color(0xFFE5E8EE)
-                                    Text(if(s.config.demo) "ДЕМОНСТРАЦИЯ" else "НА ВЕЧЕР",
+                                    Text(if(s.config.demo) appText(R.string.watch_demo_2) else appText(R.string.watch_featured),
                                         fontSize=11.sp,letterSpacing=1.sp,color=metadataInk)
-                                    Text(hero?.title ?: "Тихая орбита",
+                                    Text(hero?.title ?: appText(R.string.watch_quiet_orbit),
                                         fontSize=30.sp,lineHeight=34.sp,fontWeight=FontWeight.Bold,color=Color.White)
-                                    Text(hero?.let {"${it.year ?: "Год не указан"} · ${titleKind(it)}"} ?: "Локальное тестовое видео",
+                                    Text(hero?.let {"${it.year ?: appText(R.string.watch_year_unknown)} · ${titleKind(it)}"} ?: appText(R.string.watch_local_demo_video),
                                         fontSize=13.sp,color=metadataInk)
                                     Action(
-                                        if(hero?.kind=="tv") "О сериале" else "О фильме",false,
+                                        if(hero?.kind=="tv") appText(R.string.watch_about_the_series) else appText(R.string.watch_about_the_movie),false,
                                         Modifier.fillMaxWidth().padding(top=6.dp).onSizeChanged {actionHeight=it.height}
                                             .testTag("hero-open"),
                                         icon=Icons.Outlined.PlayArrow,pill=true,
@@ -949,18 +953,18 @@ private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&
                         }
                     }
             }
-            if(!cinematic&&s.config.metadataProvider!="tmdb") item {Box(Modifier.padding(horizontal=inset)) {Empty("Кино. На вашем экране.","Найдите раздачу по названию. Каталог и постеры можно подключить в настройках.",tv,"Поиск раздач") {model.page("search")}}}
-            if(s.catalogBusy&&s.catalog.isEmpty()&&!s.config.demo) item {LoadingIndicator("Загрузка каталога",Modifier.padding(horizontal=inset))}
+            if(!cinematic&&s.config.metadataProvider!="tmdb") item {Box(Modifier.padding(horizontal=inset)) {Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),tv,appText(R.string.watch_release_search)) {model.page("search")}}}
+            if(s.catalogBusy&&s.catalog.isEmpty()&&!s.config.demo) item {LoadingIndicator(appText(R.string.watch_loading_catalog),Modifier.padding(horizontal=inset))}
             if(!s.catalogBusy&&catalogue.isEmpty()&&s.config.metadataProvider=="tmdb"&&!s.config.demo) item {
                 Column(Modifier.padding(horizontal=inset),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Heading(if(s.catalogMessage.isNotBlank())"Не удалось загрузить раздел" else "В разделе пока нет карточек")
-                    Text("Раздел «$category». Попробуйте обновить каталог или найдите название через поиск.")
-                    Action("Обновить раздел",tv){model.refreshCatalog(true)}
-                    Action("Поиск",tv,secondary=true){model.page("search")}
+                    Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
+                    Text(appText(R.string.watch_1_is_unavailable_refresh_the_catalog_or, category))
+                    Action(appText(R.string.watch_refresh_section),tv){model.refreshCatalog(true)}
+                    Action(appText(R.string.watch_search),tv,secondary=true){model.page("search")}
                 }
             }
             if(continuing.isNotEmpty()) {
-                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle("Продолжить","Вся история") {model.page("history")}}}
+                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_continue),appText(R.string.watch_all_history)) {model.page("history")}}}
                 items(continuing.take(3).chunked(resumeColumns),key={"continue:${it.first().entry.id}"}) {row->
                     LibraryPreviewRow(row, resumeColumns, resumeGap, Modifier.padding(horizontal=inset)) { item ->
                         key(item.key) {
@@ -971,7 +975,7 @@ private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&
                 }
             }
             if(catalogue.isNotEmpty()) {
-                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle("Ваши подборки")}}
+                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_your_collections))}}
                 item {
                     LazyRow(contentPadding=PaddingValues(horizontal=inset),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         items(catalogue,key={it.id}) {m ->
@@ -983,7 +987,7 @@ private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&
                 }
             }
             if(s.config.demo) {
-                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle("Тестовые раздачи")}}
+                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_demo_releases))}}
                 items(DemoReleases.items.chunked(columns),key={it.first().id}) {row->
                     Row(Modifier.padding(horizontal=inset),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
                         row.forEach {r->Box(Modifier.weight(1f)) {ReleaseCard(r,tv,s.focusKey==r.id) {model.open(r)}}}
@@ -1018,13 +1022,13 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     when {
         s.more&&s.failures.isNotEmpty()&&!s.loadingMore -> Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(s.failures.joinToString("\n"),color=MaterialTheme.colorScheme.error)
-            Action("Повторить поиск",tv,secondary=true,onClick=retry)
+            Action(appText(R.string.watch_retry_search),tv,secondary=true,onClick=retry)
         }
         s.nextReleaseCursor!=null -> Box(Modifier.fillMaxWidth().heightIn(min=48.dp)) {
-            if(s.loadingMore) LoadingIndicator("Загружаем раздачи…")
+            if(s.loadingMore) LoadingIndicator(appText(R.string.watch_loading_releases))
         }
-        s.loadingMore -> LoadingIndicator("Загружаем раздачи…")
-        else -> Action("Загрузить ещё",tv,secondary=true,onClick=load)
+        s.loadingMore -> LoadingIndicator(appText(R.string.watch_loading_releases))
+        else -> Action(appText(R.string.watch_load_more),tv,secondary=true,onClick=load)
     }
 }
 
@@ -1056,8 +1060,10 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         }
     }
     val restoreResult=remember {allowAutoFocus}
-    var resultTab by rememberSaveable {mutableStateOf("Каталог")}
-    val showReleases=s.metadata.isEmpty()||resultTab=="Раздачи"
+    var releasesTab by rememberSaveable {mutableStateOf(false)}
+    val catalogTabLabel=appText(R.string.watch_catalog)
+    val releasesTabLabel=appText(R.string.watch_releases)
+    val showReleases=s.metadata.isEmpty()||releasesTab
     LoadReleasePageOnScroll(listState,s.nextReleaseCursor,s.results,
         showReleases&&!s.busy&&!s.loadingMore&&s.failures.isEmpty()) {model.loadMore()}
     val context=LocalContext.current
@@ -1067,23 +1073,23 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     val posterColumns=if(tv) 4 else (maxWidth/180.dp).toInt().coerceIn(2,6)
     val posterRows=remember(s.metadata,posterColumns) {s.metadata.chunked(posterColumns)}
     Column(Modifier.fillMaxSize().padding(top=if(tv) 24.dp else 0.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-    NavigationTextField(value=s.query,onValueChange=model::search,label={Text("Название фильма или раздачи")},leadingIcon={Icon(Icons.Outlined.Search,null)},trailingIcon={Row {if(s.query.isNotEmpty()) IconButton(modifier=Modifier.focusRequester(clearFocus).then(if(tv) Modifier.focusProperties {left=fieldFocus;right=if(voiceAvailable) voiceFocus else FocusRequester.Default} else Modifier).tvFocusRing(tv),onClick={model.search("");if(tv)fieldFocus.requestFocus()}) {Icon(Icons.Outlined.Close,"Очистить поиск")};if(voiceAvailable) IconButton(modifier=Modifier.focusRequester(voiceFocus).then(if(tv) Modifier.focusProperties {left=if(s.query.isNotEmpty()) clearFocus else fieldFocus} else Modifier).tvFocusRing(tv),onClick={voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU"))}) {Icon(Icons.Outlined.Mic,"Голосовой поиск")}}},singleLine=true,
+    NavigationTextField(value=s.query,onValueChange=model::search,label={Text(appText(R.string.watch_movie_or_release_title))},leadingIcon={Icon(Icons.Outlined.Search,null)},trailingIcon={Row {if(s.query.isNotEmpty()) IconButton(modifier=Modifier.focusRequester(clearFocus).then(if(tv) Modifier.focusProperties {left=fieldFocus;right=if(voiceAvailable) voiceFocus else FocusRequester.Default} else Modifier).tvFocusRing(tv),onClick={model.search("");if(tv)fieldFocus.requestFocus()}) {Icon(Icons.Outlined.Close,appText(R.string.watch_clear_search))};if(voiceAvailable) IconButton(modifier=Modifier.focusRequester(voiceFocus).then(if(tv) Modifier.focusProperties {left=if(s.query.isNotEmpty()) clearFocus else fieldFocus} else Modifier).tvFocusRing(tv),onClick={voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,AppLanguage.locale.toLanguageTag()))}) {Icon(Icons.Outlined.Mic,appText(R.string.watch_voice_search))}}},singleLine=true,
         keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),onSearch={keyboard?.hide();if(tv) submitQuery=model.state.value.query},
         modifier=Modifier.fillMaxWidth().requiredHeightIn(min=64.dp)
             .focusRequester(fieldFocus).tvFieldNavigation(if(s.query.isNotEmpty()) clearFocus else voiceFocus.takeIf {voiceAvailable}).onFocusChanged {fieldFocused=it.isFocused}.testTag("search-field"),shape=RoundedCornerShape(28.dp))
     Spacer(Modifier.height(4.dp))
     if(tv) {
-        if(s.busy) LoadingIndicator("Поиск…")
+        if(s.busy) LoadingIndicator(appText(R.string.watch_searching))
     } else AnimatedVisibility(
         visible=s.busy,
         enter=fadeIn(tween(150))+expandVertically(tween(200),expandFrom=Alignment.Top),
         exit=fadeOut(tween(100))+shrinkVertically(tween(180),shrinkTowards=Alignment.Top),
-    ) {LoadingIndicator("Поиск…")}
+    ) {LoadingIndicator(appText(R.string.watch_searching))}
     if(s.metadata.isNotEmpty()) {
         Box(if(tv) Modifier else Modifier.softEntrance("search-tabs",offset=0.dp)) {
-            WatchTabs(listOf("Каталог","Раздачи"),resultTab,tv) {
-                if(it!=resultTab) {
-                    resultTab=it
+            WatchTabs(listOf(catalogTabLabel,releasesTabLabel),if(releasesTab) releasesTabLabel else catalogTabLabel,tv) {
+                if((it==releasesTabLabel)!=releasesTab) {
+                    releasesTab=it==releasesTabLabel
                     if(tv) listState.requestScrollToItem(0)
                 }
             }
@@ -1091,18 +1097,18 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     }
     LazyColumn(Modifier.weight(1f).then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup() else Modifier),
         state=listState,verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
-        if(s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text("Не ответили источники: ${s.failures.joinToString("; ")}",color=MaterialTheme.colorScheme.error); Action("Повторить недоступные источники",tv) {model.loadMore(true)} }
+        if(s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
         if(!s.busy&&s.query.length>=2&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
-            val noResults = s.message.startsWith("Ничего")
-            val title = if (noResults) "Ничего не найдено" else "Поиск недоступен"
-            val hint = if (noResults) "Попробуйте более короткое название или другой вариант написания."
-            else s.message.ifBlank { "Попробуйте другое название или проверьте подключение поиска." }
-            Empty(title,hint,tv,"Изменить запрос") {model.search("");fieldFocus.requestFocus();keyboard?.show()}
+            val noResults = s.message==appText(R.string.watch_no_results_change_your_search_query)
+            val title = if (noResults) appText(R.string.watch_no_results) else appText(R.string.watch_search_unavailable)
+            val hint = if (noResults) appText(R.string.watch_try_a_shorter_title_or_a_different)
+            else s.message.ifBlank { appText(R.string.watch_try_another_title_or_check_the_search) }
+            Empty(title,hint,tv,appText(R.string.watch_change_query)) {model.search("");fieldFocus.requestFocus();keyboard?.show()}
         }
         else if(s.message.isNotEmpty()&&s.metadata.isEmpty()) item {Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})}
-        if(s.query.length<2) item { Text("Введите не менее двух символов. Поиск раздач работает без каталога.",color=MaterialTheme.colorScheme.onSurfaceVariant) }
-        if(s.metadata.isNotEmpty()) item {SectionTitle("Результаты поиска");if(s.metadataCached) Text("Данные из кеша")}
-        if(resultTab=="Каталог") items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220)),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        if(s.query.length<2) item { Text(appText(R.string.watch_enter_at_least_two_characters_release_search),color=MaterialTheme.colorScheme.onSurfaceVariant) }
+        if(s.metadata.isNotEmpty()) item {SectionTitle(appText(R.string.watch_search_results));if(s.metadataCached) Text(appText(R.string.watch_cached_results))}
+        if(!releasesTab) items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220)),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             row.forEach {m -> Column(Modifier.weight(1f)) {MetadataCard(m,s.config,tv,restoreResult&&s.focusKey==m.id) {keyboard?.hide();model.metadata(m)}}}
             repeat(posterColumns-row.size) {Spacer(Modifier.weight(1f))}
         }}
@@ -1142,7 +1148,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         score,
         modifier.background(Color(0xE6161B24), RoundedCornerShape(8.dp))
             .padding(horizontal = 7.dp, vertical = 4.dp)
-            .clearAndSetSemantics { contentDescription = "Рейтинг TMDB $score из 10" },
+            .clearAndSetSemantics { contentDescription = appText(R.string.watch_tmdb_rating_1_out_of_10, score) },
         color = Color.White,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
@@ -1248,7 +1254,7 @@ private class ReleaseOptions(
     val sources:List<String>,
     val collectionIds:Set<String>,
 )
-private data class ReleaseListFilters(val criteria:ReleaseFilter,val source:String,val seeds:String,val language:String)
+private data class ReleaseListFilters(val criteria:ReleaseFilter,val source:String?,val seeds:Int,val language:Int)
 private data class VisibleReleaseList(val options:ReleaseOptions,val filters:ReleaseListFilters,val releases:List<Release>)
 
 @Composable internal fun ReleasesScreen(
@@ -1266,9 +1272,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val strictSearch=s.config.releaseSearchMode==ReleaseSearchMode.Strict
     var filter by rememberSaveable(rawSearch) {mutableStateOf(if(rawSearch) "Все" else preferences.getString("quality","Все") ?: "Все")}
     var selectedId by rememberSaveable {mutableStateOf(s.selected?.id)}
-    var source by rememberSaveable {mutableStateOf("Все источники")}
-    var seeds by rememberSaveable {mutableStateOf("Любые сиды")}
-    var language by rememberSaveable {mutableStateOf("Любой язык")}
+    var source by rememberSaveable {mutableStateOf<String?>(null)}
+    var seeds by rememberSaveable {mutableIntStateOf(R.string.watch_any_seeder_count)}
+    var language by rememberSaveable {mutableIntStateOf(R.string.watch_any_language)}
     var season by rememberSaveable(rawSearch) {mutableStateOf(s.releaseSeason.takeUnless {rawSearch})}
     val playbackSeason=season ?: s.releaseSeason.takeIf {rawSearch}
     var voice by rememberSaveable {mutableStateOf<String?>(null)}
@@ -1288,8 +1294,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val releaseScroll=rememberLazyListState()
     if(s.busy) {
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            LoadingIndicator("Ищем раздачи…")
-            Action("Отменить",tv,secondary=true) {model.back()}
+            LoadingIndicator(appText(R.string.watch_finding_releases))
+            Action(appText(R.string.watch_cancel),tv,secondary=true) {model.back()}
         }
         return
     }
@@ -1324,9 +1330,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             (criteria.quality=="Все"||row.quality==criteria.quality)&&
                 (criteria.season==null||criteria.season in row.seasons)&&
                 (criteria.voice==null||criteria.voice in row.voices)&&
-                (selectedSource=="Все источники"||r.source==selectedSource)&&
-                when(selectedSeeds) {"Есть сиды" -> (r.seeds ?: 0)>0;"0 сидов" -> r.seeds==0;"Сиды не указаны" -> r.seeds==null;else -> true}&&
-                when(selectedLanguage) {"Русский (название)" -> row.russian;"Русский не указан" -> !row.russian;else -> true}
+                (selectedSource==null||r.source==selectedSource)&&
+                when(selectedSeeds) {R.string.watch_has_seeders -> (r.seeds ?: 0)>0;R.string.watch_0_seeders -> r.seeds==0;R.string.watch_seeder_count_unknown_2 -> r.seeds==null;else -> true}&&
+                when(selectedLanguage) {R.string.watch_russian_in_title -> row.russian;R.string.watch_russian_not_listed -> !row.russian;else -> true}
         }.map {it.release}}
         displayed=VisibleReleaseList(options,currentFilters,filtered)
     }
@@ -1342,50 +1348,53 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         !filtering&&options===indexedOptions&&!s.loadingMore&&s.failures.isEmpty(),onLoadMore)
     val seasons=options?.seasons.orEmpty()
     val voices=options?.voices.orEmpty()
-    val activeFilters=listOf(filter!="Все",season!=null,voice!=null,source!="Все источники",seeds!="Любые сиды",language!="Любой язык").count {it}
+    val sourceChoices=listOf(appText(R.string.watch_all_sources))+options?.sources.orEmpty()
+    val seedChoices=listOf(R.string.watch_any_seeder_count,R.string.watch_has_seeders,
+        R.string.watch_0_seeders,R.string.watch_seeder_count_unknown_2)
+    val languageChoices=listOf(R.string.watch_any_language,R.string.watch_russian_in_title,R.string.watch_russian_not_listed)
+    val activeFilters=listOf(filter!="Все",season!=null,voice!=null,source!=null,seeds!=R.string.watch_any_seeder_count,language!=R.string.watch_any_language).count {it}
     fun resetFilters() {
         focusInitialRelease=false
-        filter="Все";season=null;voice=null;source="Все источники";seeds="Любые сиды";language="Любой язык"
+        filter="Все";season=null;voice=null;source=null;seeds=R.string.watch_any_seeder_count;language=R.string.watch_any_language
         releaseScroll.requestScrollToItem(if(detailHeader==null) 0 else 1)
     }
     if(filters) ReleaseFiltersDialog(tv,allReleases.size.takeUnless {filtering},filterDialogFocus,onReset={resetFilters()},onDismiss={
         restoreFilterFocus=tv
         filters=false
     }) {
-        ReleaseFilterChoices("Качество",Icons.Outlined.HighQuality,listOf("Все")+(options?.qualities.orEmpty()+filter).filterNot {it=="Все"}.distinct().sorted(),
+        ReleaseFilterChoices(appText(R.string.watch_quality),Icons.Outlined.HighQuality,listOf("Все")+(options?.qualities.orEmpty()+filter).filterNot {it=="Все"}.distinct().sorted(),
             filter,tv,selectedFocus=filterDialogFocus) {filter=it}
-        if(seasons.isNotEmpty())ReleaseFilterChoices("Сезон",Icons.Outlined.Layers,listOf("Все сезоны")+seasons.map {"Сезон $it"},season?.let {"Сезон $it"} ?: "Все сезоны",tv){label->season=seasons.firstOrNull {"Сезон $it"==label}}
-        if(voices.isNotEmpty())ReleaseFilterChoices("Озвучка",Icons.Outlined.RecordVoiceOver,listOf("Любая озвучка")+voices,voice ?: "Любая озвучка",tv,hint="Определена по названию раздачи. Точные дорожки доступны в плеере."){voice=it.takeUnless {it=="Любая озвучка"}}
-        ReleaseFilterChoices("Источник",Icons.Outlined.Storage,listOf("Все источники")+options?.sources.orEmpty(),source,tv){source=it}
-        ReleaseFilterChoices("Сиды",Icons.Outlined.PeopleOutline,listOf("Любые сиды","Есть сиды","0 сидов","Сиды не указаны"),seeds,tv){seeds=it}
-        ReleaseFilterChoices("Язык",Icons.Outlined.Translate,listOf("Любой язык","Русский (название)","Русский не указан"),language,tv,hint="Язык указан по названию раздачи. Проверьте аудиодорожки в плеере."){language=it}
+        if(seasons.isNotEmpty())ReleaseFilterChoices(appText(R.string.watch_season),Icons.Outlined.Layers,listOf(appText(R.string.watch_all_seasons))+seasons.map {appText(R.string.watch_season_1, it)},season?.let {appText(R.string.watch_season_1, it)} ?: appText(R.string.watch_all_seasons),tv){label->season=seasons.firstOrNull {appText(R.string.watch_season_1, it)==label}}
+        if(voices.isNotEmpty())ReleaseFilterChoices(appText(R.string.watch_voice_tracks),Icons.Outlined.RecordVoiceOver,listOf(appText(R.string.watch_any_voice_track))+voices,voice ?: appText(R.string.watch_any_voice_track),tv,hint=appText(R.string.watch_inferred_from_the_release_title_check_the)){voice=it.takeUnless {it==appText(R.string.watch_any_voice_track)}}
+        ReleaseFilterChoices(appText(R.string.watch_source),Icons.Outlined.Storage,sourceChoices,source ?: sourceChoices.first(),tv){source=it.takeUnless {it==sourceChoices.first()}}
+        ReleaseFilterChoices(appText(R.string.watch_seeders),Icons.Outlined.PeopleOutline,seedChoices.map {appText(it)},appText(seeds),tv){label->seeds=seedChoices.first {appText(it)==label}}
+        ReleaseFilterChoices(appText(R.string.watch_language),Icons.Outlined.Translate,languageChoices.map {appText(it)},appText(language),tv,hint=appText(R.string.watch_language_is_inferred_from_the_release_title)){label->language=languageChoices.first {appText(it)==label}}
     }
     val header:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        if(!tv&&detailHeader==null&&LocalConfiguration.current.screenWidthDp<840) Heading("Выберите раздачу")
+        if(!tv&&detailHeader==null&&LocalConfiguration.current.screenWidthDp<840) Heading(appText(R.string.watch_choose_a_release))
         Row(Modifier.then(if(tv) Modifier.focusRestorer() else Modifier).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
             val quickQualities=listOf("Все","1080p","2160p","720p",if(tv)"Не указано" else filter).distinct()
             quickQualities.forEach {label->
-                Pill(if(label=="2160p") "4K" else label,filter==label,tv) {focusInitialRelease=false;filter=label}
+                Pill(if(label=="2160p") "4K" else releaseFacetLabel(label),filter==label,tv) {focusInitialRelease=false;filter=label}
             }
         }
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-            Action(if(activeFilters==0)"Фильтры" else "Фильтры · $activeFilters",tv,
+            Action(if(activeFilters==0)appText(R.string.watch_filters) else appText(R.string.watch_filters_1, activeFilters),tv,
                 modifier=if(tv) Modifier.focusRequester(filterButtonFocus) else Modifier,
                 secondary=true,icon=Icons.Outlined.Tune) {focusInitialRelease=false;filters=true}
-            if(activeFilters>0)TextButton(onClick={resetFilters()},modifier=Modifier.tvFocusRing(tv)){Text("Сбросить всё")}
+            if(activeFilters>0)TextButton(onClick={resetFilters()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_clear_all))}
         }
         if(seasons.isNotEmpty()) LazyRow(modifier=if(tv) Modifier.focusRestorer() else Modifier,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            item {Pill("Все сезоны",season==null,tv){focusInitialRelease=false;season=null}}
-            items(seasons,key={it}) {number->Pill("Сезон $number",season==number,tv){focusInitialRelease=false;season=number}}
+            item {Pill(appText(R.string.watch_all_seasons),season==null,tv){focusInitialRelease=false;season=null}}
+            items(seasons,key={it}) {number->Pill(appText(R.string.watch_season_1, number),season==number,tv){focusInitialRelease=false;season=number}}
         }
-        if(voice!=null||source!="Все источники"||seeds!="Любые сиды"||language!="Любой язык")FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            listOfNotNull(voice,source.takeUnless {it=="Все источники"},seeds.takeUnless {it=="Любые сиды"},language.takeUnless {it=="Любой язык"}).forEach {Badge(it,accent=true)}
+        if(voice!=null||source!=null||seeds!=R.string.watch_any_seeder_count||language!=R.string.watch_any_language)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            listOfNotNull(voice?.let(::releaseFacetLabel),source,seeds.takeUnless {it==R.string.watch_any_seeder_count}?.let {appText(it)},language.takeUnless {it==R.string.watch_any_language}?.let {appText(it)}).forEach {Badge(it,accent=true)}
         }
-        if(filtering) LoadingIndicator("Применяем фильтры…")
+        if(filtering) LoadingIndicator(appText(R.string.watch_applying_filters))
         else {
-            val resourceContext=LocalContext.current
-            val countText=remember(resourceContext,allReleases.size) {releaseCountText(resourceContext,allReleases.size)}
-            Text(if(tv) "$countText · свойства указаны источником" else countText,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            val countText=appQuantityText(R.plurals.release_count,allReleases.size,allReleases.size)
+            Text(if(tv) appText(R.string.watch_1_metadata_from_source, countText) else countText,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }}
     val scrollingHeader=!tv||detailHeader!=null
@@ -1412,7 +1421,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             items(individual,key={it.id}) {releaseRow(it)}
             if(collections.isNotEmpty()) item(key="release-collections") {
                 Box(Modifier.padding(horizontal=detailInset)) {
-                    Action("Коллекции · ${collections.size}",tv,secondary=true,
+                    Action(appText(R.string.watch_collections_1, collections.size),tv,secondary=true,
                         icon=if(collectionsExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore) {
                         focusInitialRelease=false
                         collectionsExpanded=!collectionsExpanded
@@ -1429,15 +1438,15 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
                         if(s.failures.isNotEmpty()) Text(s.failures.joinToString("\n"),color=MaterialTheme.colorScheme.error)
-                        Action("Повторить поиск",tv,secondary=true) {
+                        Action(appText(R.string.watch_retry_search),tv,secondary=true) {
                             val seasonNumber=s.releaseSeason
                             val episodeNumber=s.releaseEpisode
                             if(seasonNumber!=null) model.findSeriesReleases(s.selectedMetadata,seasonNumber,episodeNumber,s.episodeTargetId,s.episodeDownload)
                             else model.findReleases()
                         }
-                        if(s.failures.isNotEmpty()) Action("Настроить источник",tv,secondary=true) {model.page("settings-search")}
+                        if(s.failures.isNotEmpty()) Action(appText(R.string.watch_configure_source),tv,secondary=true) {model.page("settings-search")}
                     }
-                } else Empty("Нет раздач с этими фильтрами","Попробуйте другой источник или качество.",tv,"Сбросить фильтры") {resetFilters()}
+                } else Empty(appText(R.string.watch_no_releases_match_these_filters),appText(R.string.watch_try_another_source_or_quality),tv,appText(R.string.watch_clear_filters)) {resetFilters()}
             }}
         }
         val selected=if(filtering) null else releases.firstOrNull {it.id==selectedId}
@@ -1451,7 +1460,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if (s.episodeDownload || s.episodeTargetId != null) {
                 val download = s.episodeDownload
                 val available = if (download) !s.config.demo else target?.id == s.episodeTargetId && remote.canLaunch
-                Action(if (download && s.releaseEpisode == null) "Скачать сезон" else if (download) "Скачать" else "Смотреть на ТВ", false, Modifier.fillMaxWidth().testTag("source-continue"),
+                Action(if (download && s.releaseEpisode == null) appText(R.string.watch_download_season) else if (download) appText(R.string.watch_download) else appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth().testTag("source-continue"),
                     enabled=selected!=null && available, icon=if (download) Icons.Outlined.FileDownload else Icons.Outlined.Cast) {
                     val current = model.remote.value
                     if (selected!=null && (download || current.canLaunch && current.profileKey==s.config.profileKey && current.target?.id==s.episodeTargetId))
@@ -1463,9 +1472,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             FlowRow(horizontalArrangement=Arrangement.spacedBy(gap),verticalArrangement=Arrangement.spacedBy(gap)) {
                 Box {
                     val watchButton=Modifier.width(buttonWidth).testTag("source-continue").semantics {
-                        if(target!=null)stateDescription="Выбор экрана"
+                        if(target!=null)stateDescription=appText(R.string.watch_choose_screen)
                     }
-                    Action("Смотреть",false,watchButton,enabled=selected!=null,
+                    Action(appText(R.string.watch_watch),false,watchButton,enabled=selected!=null,
                         icon=Icons.Outlined.PlayArrow,
                         trailingIcon=if(target!=null) Icons.Outlined.ExpandMore else null) {
                         if(selected!=null) {
@@ -1473,12 +1482,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         }
                     }
                     if(target!=null&&selected!=null) DropdownMenu(expanded=chooseDevice,onDismissRequest={chooseDevice=false}) {
-                        DropdownMenuItem(text={Text("На этом устройстве")},leadingIcon={Icon(Icons.Outlined.Devices,null)},
+                        DropdownMenuItem(text={Text(appText(R.string.watch_on_this_device))},leadingIcon={Icon(Icons.Outlined.Devices,null)},
                             modifier=Modifier.heightIn(min=48.dp).testTag("source-continue-local"),onClick={
                                 chooseDevice=false
                                 model.playRelease(selected,playbackSeason,fromDetailTab=detailHeader!=null)
                             })
-                        DropdownMenuItem(text={Text("На ТВ · ${target.name}")},leadingIcon={Icon(Icons.Outlined.Tv,null)},
+                        DropdownMenuItem(text={Text(appText(R.string.watch_on_tv_1, target.name))},leadingIcon={Icon(Icons.Outlined.Tv,null)},
                             modifier=Modifier.heightIn(min=48.dp).testTag("source-continue-tv"),enabled=remote.canLaunch,onClick={
                                 chooseDevice=false
                                 val current=model.remote.value.target
@@ -1486,7 +1495,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                             })
                     }
                 }
-                Action("Скачать",false,Modifier.width(buttonWidth).heightIn(min=52.dp).testTag("source-download"),enabled=selected!=null&&!s.config.demo,secondary=true,icon=Icons.Outlined.FileDownload) {
+                Action(appText(R.string.watch_download),false,Modifier.width(buttonWidth).heightIn(min=52.dp).testTag("source-download"),enabled=selected!=null&&!s.config.demo,secondary=true,icon=Icons.Outlined.FileDownload) {
                     selected?.let {model.playRelease(it,playbackSeason,download=true,fromDetailTab=detailHeader!=null)}
                 }
             }
@@ -1574,7 +1583,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 } catch(e:kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch(e:Exception) {
-                    launchError="Не удалось открыть видео. ${safeError(e)}"
+                    launchError=appText(R.string.watch_could_not_open_video_1, safeError(e))
                 } finally {
                     launching=false
                 }
@@ -1620,7 +1629,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     launched=true
                 }
             } catch(e:CancellationException) {throw e}
-            catch(e:Exception) {launchError="Не удалось открыть видео. ${safeError(e)}"}
+            catch(e:Exception) {launchError=appText(R.string.watch_could_not_open_video_1, safeError(e))}
             finally {
                 if(!launched) withContext(NonCancellable+Dispatchers.IO) {queue.delete()}
                 launching=false
@@ -1683,74 +1692,74 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         val missing = expected.orEmpty().count { it.number !in found }
         AlertDialog(
             onDismissRequest = { confirmSeason = false },
-            title = { Text(if (seasonToDownload == 0) "Скачать спецвыпуски?" else "Скачать сезон $seasonToDownload?") },
+            title = { Text(if (seasonToDownload == 0) appText(R.string.watch_download_specials) else appText(R.string.watch_download_season_1, seasonToDownload)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Файлов из выбранной раздачи: ${seasonFiles.size} · ${sizeLabel(seasonFiles.sumOf { it.size })}")
-                    if (missing > 0) Text("Серий из каталога, которые не удалось сопоставить: $missing")
+                    Text(appText(R.string.watch_files_from_this_release_1_2, seasonFiles.size, sizeLabel(seasonFiles.sumOf { it.size })))
+                    if (missing > 0) Text(appText(R.string.watch_catalog_episodes_without_a_matching_file_1, missing))
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSeason = false
                     enqueue { it.enqueueSeason(s.config, release, handle, seasonToDownload, s.selectedMetadata) }
-                }, modifier = Modifier.testTag("confirm-season-download")) { Text("Скачать") }
+                }, modifier = Modifier.testTag("confirm-season-download")) { Text(appText(R.string.watch_download)) }
             },
-            dismissButton = { TextButton(onClick = { confirmSeason = false }) { Text("Отмена") } }
+            dismissButton = { TextButton(onClick = { confirmSeason = false }) { Text(appText(R.string.watch_cancel_2)) } }
         )
     }
     detailsPath?.let { path ->
         AlertDialog(
             onDismissRequest = { detailsPath = null },
-            title = { Text("Файл серии") },
+            title = { Text(appText(R.string.watch_episode_file)) },
             text = { Text(path, Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { detailsPath = null },
-                    modifier = Modifier.tvDialogStartFocus(tv).tvFocusRing(tv)) { Text("Закрыть") }
+                    modifier = Modifier.tvDialogStartFocus(tv).tvFocusRing(tv)) { Text(appText(R.string.watch_close)) }
             },
         )
     }
     val controls:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         if(tv) {
-            if(additionalFiles) SettingsGroup(true) {SettingsCheckbox("Другие файлы",showAll) {showAll=it}}
+            if(additionalFiles) SettingsGroup(true) {SettingsCheckbox(appText(R.string.watch_other_files),showAll) {showAll=it}}
             Artwork(s.selectedMetadata,s.config,Modifier.fillMaxWidth().aspectRatio(1.3f).clip(RoundedCornerShape(18.dp)),backdrop=true,demo=s.selected?.id?.startsWith("demo:")==true)
             Text(file?.let { selectedFile ->
                 val number = episodeNumber(selectedFile.path)
-                number.episode?.takeIf { selectingEpisodes && !selectedFile.sample }?.let { "Серия $it" }
+                number.episode?.takeIf { selectingEpisodes && !selectedFile.sample }?.let { appText(R.string.watch_episode_1, it) }
                     ?: fileLabel(selectedFile.path)
-            } ?: if(selectingEpisodes) "Серия не выбрана" else "Выберите видеофайл",fontSize=20.sp,fontWeight=FontWeight.Bold)
+            } ?: if(selectingEpisodes) appText(R.string.watch_no_episode_selected) else appText(R.string.watch_choose_a_video_file),fontSize=20.sp,fontWeight=FontWeight.Bold)
         }
         if(!tv&&s.downloadSelection&&release!=null&&handle!=null) {
             val count=downloadFiles.size
-            Action(if(count>1)"Скачать ($count)" else "Скачать",false,Modifier.fillMaxWidth().testTag("file-download"),
+            Action(if(count>1)appText(R.string.watch_download_1, count) else appText(R.string.watch_download),false,Modifier.fillMaxWidth().testTag("file-download"),
                 enabled=!s.config.demo&&!queueing&&count>0,icon=Icons.Outlined.FileDownload) {
                 enqueue { it.enqueueFiles(s.config,release,handle,downloadFiles,s.selectedMetadata,implicitSeason,
                     episode.takeIf {count==1}) }
             }
         } else if(file!=null) {
             val p=positionByPath[file.path]
-            if(p!=null&&tv) Text("Сохранено ${time(p.positionMs)}${if(p.completed) " · завершено" else ""}")
+            if(p!=null&&tv) Text(appText(R.string.watch_saved_at_1_2, time(p.positionMs), if(p.completed) appText(R.string.watch_completed) else ""))
             if(!s.downloadSelection) {
                 val onTv=!tv&&s.remotePlayback
-                val label=if(onTv) remote.target?.name?.let {"Смотреть на ТВ · $it"} ?: "Смотреть на ТВ" else "Смотреть"
-                Action(if(launching) "Открываем видео…" else label+if(p!=null&&!p.completed) " с ${time(p.positionMs)}" else "",
+                val label=if(onTv) remote.target?.name?.let {appText(R.string.watch_watch_on_tv_1, it)} ?: appText(R.string.watch_watch_on_tv) else appText(R.string.watch_watch)
+                Action(if(launching) appText(R.string.watch_opening_video) else label+if(p!=null&&!p.completed) appText(R.string.watch_from_1, time(p.positionMs)) else "",
                     tv,Modifier.fillMaxWidth().testTag("file-continue"),enabled=!onTv||remote.canLaunch&&remote.profileKey==s.config.profileKey,
                     icon=Icons.Outlined.PlayArrow,loading=launching) {launch(file)}
             }
-        } else Text(if(s.downloadSelection)"Выберите файл для загрузки" else "Выберите файл для просмотра",color=MaterialTheme.colorScheme.onSurfaceVariant)
+        } else Text(if(s.downloadSelection)appText(R.string.watch_choose_a_file_to_download) else appText(R.string.watch_choose_a_file_to_watch),color=MaterialTheme.colorScheme.onSurfaceVariant)
     }}
     val header:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         val error=launchError.ifBlank {downloadError.ifBlank {s.message}}
         if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
-        if(s.downloadSelection&&s.config.demo) Text("Загрузки недоступны в деморежиме",color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(s.downloadSelection&&s.config.demo) Text(appText(R.string.watch_downloads_are_unavailable_in_demo_mode),color=MaterialTheme.colorScheme.onSurfaceVariant)
         Text(s.selectedMetadata?.title ?: s.selected?.displayTitle().orEmpty(),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=if(tv)2 else Int.MAX_VALUE,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         if(seasons.isNotEmpty()||season!=null||episode!=null) {
             val seasonChoices:@Composable ()->Unit={
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    item {Pill("Все сезоны",season==null,tv){season=null;episode=null;selection=null}}
-                    items(seasons,key={it}) {number->Pill("Сезон $number",season==number,tv){season=number;episode=null;selection=null}}
+                    item {Pill(appText(R.string.watch_all_seasons),season==null,tv){season=null;episode=null;selection=null}}
+                    items(seasons,key={it}) {number->Pill(appText(R.string.watch_season_1, number),season==number,tv){season=number;episode=null;selection=null}}
                 }
-                if(episode!=null)Pill("Серия $episode · показать все серии",true,tv){episode=null;selection=null}
+                if(episode!=null)Pill(appText(R.string.watch_episode_1_show_all_episodes, episode),true,tv){episode=null;selection=null}
             }
             if(tv)SettingsGroup(true) {
                 Column(Modifier.padding(12.dp).focusProperties {
@@ -1760,11 +1769,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             else seasonChoices()
         }
         if (seasonFiles.isNotEmpty() && seasonToDownload != null && !s.config.demo) {
-            Action(if (seasonToDownload == 0) "Скачать спецвыпуски" else "Скачать сезон $seasonToDownload",
+            Action(if (seasonToDownload == 0) appText(R.string.watch_download_specials_2) else appText(R.string.watch_download_season_1_2, seasonToDownload),
                 false, Modifier.fillMaxWidth().testTag("file-download-season"),
                 enabled = !queueing, icon = Icons.Outlined.FileDownload) { confirmSeason = true }
         } else if (!tv && s.downloadSelection && indexed != null && seasonToDownload != null && !s.config.demo) {
-            Text("В раздаче не удалось определить файлы сезона. Отметьте нужные файлы в списке.",
+            Text(appText(R.string.watch_could_not_identify_the_season_s_files),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(!tv && additionalFiles) {
@@ -1772,19 +1781,19 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 onClick = { showAll = !showAll },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
                 modifier = Modifier.heightIn(min = 48.dp).semantics {
-                    stateDescription = if (showAll) "Показаны" else "Скрыты"
+                    stateDescription = if (showAll) appText(R.string.watch_shown) else appText(R.string.watch_hidden)
                 },
             ) {
                 Icon(if (showAll) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Другие файлы")
+                Text(appText(R.string.watch_other_files))
             }
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text(if(selectingEpisodes)"Серии" else "Видеофайлы",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).semantics{heading()})
+            Text(if(selectingEpisodes)appText(R.string.watch_episodes) else appText(R.string.watch_video_files),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).semantics{heading()})
             if(indexed!=null) Badge(videos.size.toString())
         }
-        if(tv)Text("OK — выбрать серию · повторный OK — смотреть",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(tv)Text(appText(R.string.watch_press_ok_to_select_an_episode_press),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }}
     Row(Modifier.fillMaxSize().padding(bottom=20.dp),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -1792,8 +1801,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             LazyColumn(Modifier.weight(1f).testTag("file-list")
                 .then(if(tv) Modifier.focusRequester(fileListFocus).focusGroup() else Modifier),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp)) {
                 if(!tv)item {header()}
-                if(indexed==null) item {LoadingIndicator("Готовим список файлов…")}
-                else if(visibleFiles.isEmpty())item {Empty("Нет файлов для выбранного сезона или серии","Попробуйте другой сезон или покажите все серии.",tv,"Показать все серии"){season=null;episode=null;selection=null}}
+                if(indexed==null) item {LoadingIndicator(appText(R.string.watch_preparing_file_list))}
+                else if(visibleFiles.isEmpty())item {Empty(appText(R.string.watch_no_files_for_the_selected_season_or),appText(R.string.watch_try_another_season_or_show_all_episodes),tv,appText(R.string.watch_show_all_episodes)){season=null;episode=null;selection=null}}
                 items(visibleFiles,key={it.serverFileId}) {f->
                     Box(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220))) {
                         val selected=if(s.downloadSelection)f.serverFileId in downloadSelection.orEmpty() else selection==f.serverFileId
@@ -1824,7 +1833,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val e=item.entry
     var menu by remember {mutableStateOf(false)}
     if(menu) {
-        AlertDialog(onDismissRequest={menu=false},title={Text(e.title)},text={Text(if(bookmarkOnly) "Убрать из подборки?" else "Позиция просмотра будет удалена. Фильм останется доступен в каталоге.")},confirmButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),onClick={model.remove(item.records,bookmarkOnly);menu=false}) {Icon(Icons.Outlined.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text("Удалить")}},dismissButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvDialogStartFocus(tv).tvFocusRing(tv),onClick={menu=false}) {Text("Отмена")}})
+        AlertDialog(onDismissRequest={menu=false},title={Text(e.title)},text={Text(if(bookmarkOnly) appText(R.string.watch_remove_from_the_list) else appText(R.string.watch_your_viewing_progress_will_be_removed_the))},confirmButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),onClick={model.remove(item.records,bookmarkOnly);menu=false}) {Icon(Icons.Outlined.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text(appText(R.string.watch_delete))}},dismissButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvDialogStartFocus(tv).tvFocusRing(tv),onClick={menu=false}) {Text(appText(R.string.watch_cancel_2))}})
     }
     val p=remember(item,progress) {item.progress(progress)}
     val config=state.config
@@ -1840,9 +1849,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if(compact) android.text.format.DateUtils.formatElapsedTime(watched/1000) else time(watched)
     }
     val number=p?.let {episodeNumber(it.path)}
-    val episode=number?.episode?.let {index->listOfNotNull(number.season?.let {"С$it"},"Серия $index").joinToString(" · ")}
+    val episode=number?.episode?.let {index->listOfNotNull(number.season?.let {appText(R.string.watch_e_1, it)},appText(R.string.watch_episode_1, index)).joinToString(" · ")}
     val progressText=if(compact&&episode==null&&elapsed!=null&&duration!=null) {
-        "$elapsed из ${android.text.format.DateUtils.formatElapsedTime(duration/1000)}"
+        appText(R.string.watch_1_of_2, elapsed, android.text.format.DateUtils.formatElapsedTime(duration/1000))
     } else elapsed
     val subtitle=listOfNotNull(episode,progressText).joinToString(" · ").ifEmpty {
         metadata?.let(::titleSubtitle) ?: e.source
@@ -1883,7 +1892,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     compactCaption=compact,
                     progress=playbackProgress,action=if(showMenu&&!tv) {{
                         IconButton(onClick={menu=true},modifier=Modifier.align(Alignment.TopEnd)) {
-                            Icon(Icons.Outlined.MoreVert,"Действия с «${e.title}»",
+                            Icon(Icons.Outlined.MoreVert,appText(R.string.watch_actions_for_1, e.title),
                                 Modifier.background(Color(0xCC161B24),CircleShape).padding(4.dp),tint=Color.White)
                         }
                     }} else null)
@@ -1909,7 +1918,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     maxLines=if(alignResumeGrid) 1 else Int.MAX_VALUE,overflow=if(alignResumeGrid) TextOverflow.Ellipsis else TextOverflow.Clip)
                 playbackProgress?.invoke()
             }
-            if(showMenu&&!tv) IconButton(onClick={menu=true}) {Icon(Icons.Outlined.MoreVert,"Действия с «${e.title}»")}
+            if(showMenu&&!tv) IconButton(onClick={menu=true}) {Icon(Icons.Outlined.MoreVert,appText(R.string.watch_actions_for_1, e.title))}
             else Icon(Icons.Outlined.PlayCircle,null,
                 modifier=Modifier.padding(end=if(tv) tvUnit(24f) else 18.dp).size(if(tv) tvUnit(32f) else 24.dp),
                 tint=colors.primary)
@@ -1919,7 +1928,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 
 @Composable private fun LibraryHeaderActions(model: WatchModel, showLabels: Boolean, tv: Boolean, onHistoryFocus: (Boolean) -> Unit) {
     if (tv) {
-        TvActionButton("История", Modifier.testTag("open-library-history").onFocusChanged { onHistoryFocus(it.isFocused) },
+        TvActionButton(appText(R.string.watch_history), Modifier.testTag("open-library-history").onFocusChanged { onHistoryFocus(it.isFocused) },
             secondary = true, icon = Icons.Outlined.History) {
             model.page(LibrarySection.History.route)
         }
@@ -1980,14 +1989,14 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         LibraryOverviewHeading(section, model, tv, restore == section.route, onOpen = { opened = section.route })
     }
     val continueHint: @Composable () -> Unit = {
-        if (library == null) LoadingIndicator("Загружаем библиотеку…")
-        else LibraryOverviewHint(if (state.config.managed) "Здесь появятся фильмы и сериалы, которые вы начали смотреть."
-            else "В прямом режиме позиции просмотра не сохраняются.")
+        if (library == null) LoadingIndicator(appText(R.string.watch_loading_library))
+        else LibraryOverviewHint(if (state.config.managed) appText(R.string.watch_movies_and_series_you_start_watching_will)
+            else appText(R.string.watch_direct_connection_does_not_save_viewing_progress))
     }
     val watchLaterCards: @Composable (Modifier, Dp) -> Unit = { modifier, spacing ->
         if (watchLater.isNotEmpty()) LibraryPreviewRow(watchLater, columns = 3, gap = spacing, modifier = modifier) {
             key(it.key) { preview(it, LibrarySection.WatchLater, null) }
-        } else if (library != null) LibraryOverviewHint("Сохраняйте фильмы и сериалы, чтобы вернуться к ним позже.")
+        } else if (library != null) LibraryOverviewHint(appText(R.string.watch_save_movies_and_series_to_watch_later))
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val expanded = !tv && maxWidth >= 760.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -2031,9 +2040,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 
             item { Box(Modifier.padding(top = sectionGap)) { heading(LibrarySection.Top) } }
             when {
-                ratings == null -> item { LoadingIndicator("Загружаем оценки…") }
-                ratings?.isFailure == true -> item { OperationMessage("Не удалось загрузить оценки", error = true) }
-                top.isEmpty() -> item { LibraryOverviewHint("Здесь появятся фильмы и сериалы, которые вы оценили.") }
+                ratings == null -> item { LoadingIndicator(appText(R.string.watch_loading_ratings)) }
+                ratings?.isFailure == true -> item { OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true) }
+                top.isEmpty() -> item { LibraryOverviewHint(appText(R.string.watch_movies_and_series_you_rate_will_appear)) }
             }
             if ((tv || expanded) && top.isNotEmpty()) item {
                 LibraryPreviewRow(top, columns = 2, gap = if(expanded) 12.dp else gap) { rated(it) }
@@ -2056,10 +2065,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (restoreFocus) { withFrameNanos {}; focus.requestFocus() } }
-    val label = if (section == LibrarySection.Top) "Весь топ" else "Весь список"
+    val label = if (section == LibrarySection.Top) appText(R.string.watch_all_ratings) else appText(R.string.watch_full_list)
     val open = { onOpen(); model.page(section.route) }
     val button = Modifier.testTag("open-${section.route}").focusRequester(focus).semantics {
-        contentDescription = "Открыть раздел «${section.title}»"
+        contentDescription = appText(R.string.watch_open_1, section.title)
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(section.title, Modifier.weight(1f).semantics { heading() },
@@ -2097,8 +2106,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 PersonalTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
             }
         } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            if(library==null) item {LoadingIndicator("Загружаем библиотеку…")}
-            else if(filtered.isEmpty()) item { Empty("Пока пусто",if(bookmarkOnly) "Сохраните фильм или сериал на потом" else if(!libraryState.config.managed) "В direct история и позиции не сохраняются. Избранное доступно отдельно." else "Здесь появится то, что вы смотрели",tv,onClick={model.page("search")}) }
+            if(library==null) item {LoadingIndicator(appText(R.string.watch_loading_library))}
+            else if(filtered.isEmpty()) item { Empty(appText(R.string.watch_nothing_here_yet),if(bookmarkOnly) appText(R.string.watch_save_a_movie_or_series_for_later) else if(!libraryState.config.managed) appText(R.string.watch_direct_connection_does_not_save_viewing_history) else appText(R.string.watch_what_you_watch_will_appear_here),tv,onClick={model.page("search")}) }
             items(cards,key={it.first().key}) {row ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     row.forEach {e ->
@@ -2124,13 +2133,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if(c.torrServer!=s.config.torrServer&&PlaybackActivity.hasActivePlayback()) stopConfirmation=true
         else model.save(c,key,user,password,metadataToken,section)
     }
-    if(stopConfirmation) AlertDialog(onDismissRequest={stopConfirmation=false},title={Text("Остановить просмотр и применить?")},text={Text("Адрес TorrServer меняется. Позиция текущего просмотра будет сохранена.")},confirmButton={TextButton(onClick={stopConfirmation=false;PlaybackActivity.stopActivePlayback();model.save(c,key,user,password,metadataToken,section)}) {Text("Остановить и применить")}},dismissButton={TextButton(onClick={stopConfirmation=false}) {Text("Отмена")}})
+    if(stopConfirmation) AlertDialog(onDismissRequest={stopConfirmation=false},title={Text(appText(R.string.watch_stop_playback_and_apply_settings))},text={Text(appText(R.string.watch_the_torrserver_address_is_changing_your_viewing))},confirmButton={TextButton(onClick={stopConfirmation=false;PlaybackActivity.stopActivePlayback();model.save(c,key,user,password,metadataToken,section)}) {Text(appText(R.string.watch_stop_and_apply))}},dismissButton={TextButton(onClick={stopConfirmation=false}) {Text(appText(R.string.watch_cancel_2))}})
     var leave by remember {mutableStateOf(false)}
     var baseline by remember {mutableStateOf(listOf("","","",""))}
     var preview by remember { mutableStateOf<Config?>(null) }; var importError by remember { mutableStateOf("") }
     if(importError.isNotBlank()) {
-        AlertDialog(onDismissRequest={importError=""},title={Text("Импорт и экспорт")},text={Text(importError)},
-            confirmButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={importError=""}) {Text("Понятно")}})
+        AlertDialog(onDismissRequest={importError=""},title={Text(appText(R.string.watch_import_and_export))},text={Text(importError)},
+            confirmButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={importError=""}) {Text(appText(R.string.watch_got_it))}})
     }
     LaunchedEffect(Unit) { if(model.draftConfig==null) { metadataToken=model.secrets.get("tmdb"); key=model.secrets.get("jackett:${s.config.jackett}");user=model.secrets.get("torrUser:${s.config.torrServer}");password=model.secrets.get("torrPassword:${s.config.torrServer}") }; baseline=listOf(model.secrets.get("jackett:${s.config.jackett}"),model.secrets.get("torrUser:${s.config.torrServer}"),model.secrets.get("torrPassword:${s.config.torrServer}"),model.secrets.get("tmdb")) }
     LaunchedEffect(c,key,user,password,metadataToken) {
@@ -2142,11 +2151,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val requestBack=rememberUpdatedState<()->Unit>({if(dirty) leave=true else {model.discardDraft();model.back()}})
     DisposableEffect(Unit) {registerBack?.invoke {requestBack.value()};onDispose {registerBack?.invoke(null)}}
     BackHandler((tv||dirty)&&!editorImeVisible) {requestBack.value()}
-    if(leave) AlertDialog(onDismissRequest={leave=false},title={Text("Сохранить изменения?")},text={Text("Введённые параметры ещё не применены")},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=false;applySettings()}) {Text("Сохранить")}},dismissButton={Row {TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=false;model.discardDraft();model.back()}) {Text("Не сохранять")};TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=false}) {Text("Отмена")}}})
+    if(leave) AlertDialog(onDismissRequest={leave=false},title={Text(appText(R.string.watch_save_changes))},text={Text(appText(R.string.watch_your_changes_haven_t_been_applied_yet))},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=false;applySettings()}) {Text(appText(R.string.watch_save))}},dismissButton={Row {TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=false;model.discardDraft();model.back()}) {Text(appText(R.string.watch_discard))};TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=false}) {Text(appText(R.string.watch_cancel_2))}}})
     val export=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> val uri=result.data?.data?.takeIf {result.resultCode==android.app.Activity.RESULT_OK}; if(uri!=null) context.contentResolver.openOutputStream(uri)?.use { it.write(encodeConfig(c.copy(torrServer=normalizeDirectAddress(c.torrServer)),includeAccount=false).toByteArray()) } }
     val importer=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> val uri=result.data?.data?.takeIf {result.resultCode==android.app.Activity.RESULT_OK}; if(uri!=null) try {
         val raw=context.contentResolver.openInputStream(uri)!!.use { String(it.readBytes().also { b -> require(b.size<65536) }) }; preview=decodeConfig(raw)
-    } catch(_:Exception) {importError="Не удалось импортировать конфигурацию"} }
+    } catch(_:Exception) {importError=appText(R.string.watch_could_not_import_configuration)} }
     fun urlError(raw:String)=raw.isNotBlank()&&runCatching {endpoint(raw)}.isFailure
     fun changed(new:Config) { c=new; model.invalidateChecks() }
     var setupStep by rememberSaveable {mutableIntStateOf(1)}
@@ -2167,155 +2176,159 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     Row(Modifier.fillMaxSize().then(if(tv&&!s.configured) Modifier.padding(horizontal=tvUnit(80f)) else Modifier),
         horizontalArrangement=if(searchSettings) Arrangement.Center else Arrangement.spacedBy(32.dp)) {
     if(tv&&showIntro) Column(Modifier.weight(.8f).padding(top=32.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
-        Wordmark();Spacer(Modifier.height(24.dp));Text(if(s.configured) "Настройте\nсвои источники." else "Ваше кино.\nВаши источники.",fontSize=36.sp,lineHeight=44.sp,fontWeight=FontWeight.Bold)
-        Text("Jackett найдёт раздачи.\nTorrServer подготовит поток.\nMJWatch начнёт просмотр.",fontSize=18.sp,lineHeight=28.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Badge("Подключения",true)
+        Wordmark();Spacer(Modifier.height(24.dp));Text(if(s.configured) appText(R.string.watch_set_up_nyour_sources) else appText(R.string.watch_your_movies_nyour_sources),fontSize=36.sp,lineHeight=44.sp,fontWeight=FontWeight.Bold)
+        Text(appText(R.string.watch_jackett_finds_releases_ntorrserver_prepares_the_stream),fontSize=18.sp,lineHeight=28.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Badge(appText(R.string.watch_connections),true)
     }
     LazyColumn(Modifier.weight(1f,fill=!searchSettings).then(if(searchSettings) Modifier.widthIn(max=760.dp).fillMaxWidth() else Modifier).testTag("settings-list"),
         state=editorScroll,verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(horizontal=if(!tv&&!s.configured)20.dp else 0.dp,vertical=24.dp)) {
         if(setup)item {Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text("ШАГ $setupStep ИЗ 2",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-            Heading(if(setupStep==1)"Добавьте источник раздач" else "Подключите TorrServer")
-        }} else if(section==null)item{Heading("Подключения")}
+            Text(appText(R.string.watch_step_1_of_2, setupStep),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+            Heading(if(setupStep==1)appText(R.string.watch_add_a_release_source) else appText(R.string.watch_connect_torrserver))
+        }} else if(section==null)item{Heading(appText(R.string.watch_connections))}
         if(searchSettings) {
             item {ReleaseSearchModeSettings(c,tv,searchModeFocus,::changed)}
             item {ReleaseSearchProviderSettings(c,tv,::changed)}
         }
-        if((!setup||setupStep==1)&&(section==null||searchSettings))item {SettingsCard(if(searchSettings) "Подключение" else "Источник раздач",Icons.Outlined.Search,tv){
+        if((!setup||setupStep==1)&&(section==null||searchSettings))item {SettingsCard(if(searchSettings) appText(R.string.watch_connection) else appText(R.string.watch_release_source),Icons.Outlined.Search,tv){
             if(c.managed) {
                 val account by model.managed.state.collectAsStateWithLifecycle()
-                SettingsHint("Доступные поисковики настраивает администратор сервера MJWatch.")
+                SettingsHint(appText(R.string.watch_the_mjwatch_server_administrator_configures_the_available))
                 if(account.scope==c.scope&&account.me?.optString("role")=="admin") {
-                    Action("Управление поиском",tv,secondary=true,icon=Icons.Outlined.Tune){model.page("server-jacred")}
+                    Action(appText(R.string.watch_manage_search),tv,secondary=true,icon=Icons.Outlined.Tune){model.page("server-jacred")}
                 }
             } else {
-            if(!searchSettings) Text("Jackett / JacRed находит раздачи для просмотра.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(!searchSettings) Text(appText(R.string.watch_jackett_jacred_finds_releases_to_watch),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             val addressLabel=when {
-                !searchSettings -> "Адрес Jackett / JacRed"
-                c.releaseApi=="prowlarr" -> "Адрес Prowlarr"
-                else -> "Адрес поисковика"
+                !searchSettings -> appText(R.string.watch_jackett_jacred_address)
+                c.releaseApi=="prowlarr" -> appText(R.string.watch_prowlarr_address)
+                else -> appText(R.string.watch_search_provider_address)
             }
             NavigationTextField(c.jackett,{key="";changed(c.copy(jackett=it))},label={Text(addressLabel)},isError=urlError(c.jackett),supportingText={Text(when {
-                urlError(c.jackett) -> "Введите адрес HTTP или HTTPS без логина и параметров"
-                c.releaseApi=="prowlarr" -> "Укажите базовый адрес вашего Prowlarr"
-                c.releaseApi=="torznab" -> "Укажите базовый адрес Jackett"
-                else -> "Например, https://jac.red"
+                urlError(c.jackett) -> appText(R.string.watch_enter_an_http_or_https_address_without)
+                c.releaseApi=="prowlarr" -> appText(R.string.watch_enter_your_prowlarr_base_url)
+                c.releaseApi=="torznab" -> appText(R.string.watch_enter_your_jackett_base_url)
+                else -> appText(R.string.watch_for_example_https_jac_red)
             })},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SecretField(key,{key=it;model.invalidateChecks()},"API-ключ (если требуется)")
+            SecretField(key,{key=it;model.invalidateChecks()},appText(R.string.watch_api_key_if_required))
             if(searchSettings&&c.releaseApi=="prowlarr") {
-                NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text("ID индексаторов Prowlarr")},
-                    isError=c.indexers.isNotBlank()&&!c.hasSearchIndexerIds(),supportingText={Text("Укажите числовые ID через запятую, например 2, 7")},
+                NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_prowlarr_indexer_ids))},
+                    isError=c.indexers.isNotBlank()&&!c.hasSearchIndexerIds(),supportingText={Text(appText(R.string.watch_enter_numeric_ids_separated_by_commas_for))},
                     modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
             }
             }
-            Action("Проверить поиск",tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,enabled=canCheckSearch,loading=s.checkingJackett){model.check(true,c,key,user,password)}
+            Action(appText(R.string.watch_test_search),tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,enabled=canCheckSearch,loading=s.checkingJackett){model.check(true,c,key,user,password)}
             OperationMessage(s.checkJackett)
         }}
-        if((!setup||setupStep==2)&&(section==null||section=="server"))item {SettingsCard("Сервер видео",Icons.Outlined.Dns,tv){
-            NavigationTextField(c.torrServer,{user="";password="";changed(c.copy(torrServer=it))},label={Text("Адрес TorrServer")},isError=runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank(),supportingText={Text(if(runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank())"Введите http/https URL без логина, query и fragment" else runCatching{"Итоговый адрес: ${normalizeDirectAddress(c.torrServer)}"}.getOrDefault("Введите IP или полный URL"))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SettingsHint("Для IP без порта используется 8090. В прямом подключении открытия и позиции просмотра не сохраняются.")
-            SettingsToggle("Разрешить локальный HTTP",c.localHttp,{changed(c.copy(localHttp=it))},description="Для сервера в вашей локальной сети")
-            Action("Проверить TorrServer",tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,loading=s.checkingTorr){model.check(false,c,key,user,password)}
+        if((!setup||setupStep==2)&&(section==null||section=="server"))item {SettingsCard(appText(R.string.watch_video_server),Icons.Outlined.Dns,tv){
+            NavigationTextField(c.torrServer,{user="";password="";changed(c.copy(torrServer=it))},label={Text(appText(R.string.watch_torrserver_address))},isError=runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank(),supportingText={Text(if(runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank())appText(R.string.watch_enter_an_http_or_https_url_without) else runCatching{appText(R.string.watch_resulting_address_1, normalizeDirectAddress(c.torrServer))}.getOrDefault(appText(R.string.watch_enter_an_ip_address_or_full_url)))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
+            SettingsHint(appText(R.string.watch_ip_addresses_without_a_port_use_8090))
+            SettingsToggle(appText(R.string.watch_allow_local_http),c.localHttp,{changed(c.copy(localHttp=it))},description=appText(R.string.watch_for_a_server_on_your_local_network))
+            Action(appText(R.string.watch_test_torrserver),tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,loading=s.checkingTorr){model.check(false,c,key,user,password)}
             OperationMessage(s.checkTorr)
         }}
-        if(searchSettings&&!c.managed)item {SettingsDisclosure("Дополнительные параметры",if(c.releaseApi=="prowlarr") "Локальный HTTP" else "Индексаторы и локальный HTTP",Icons.Outlined.Tune,tv){
-            if(c.releaseApi!="prowlarr") NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text("Индексаторы (необязательно)")},supportingText={Text("Пусто — все источники")},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
-            SettingsToggle("Разрешить локальный HTTP",c.localHttp,{changed(c.copy(localHttp=it))},description="Для источника в вашей локальной сети")
+        if(searchSettings&&!c.managed)item {SettingsDisclosure(appText(R.string.watch_advanced_options),if(c.releaseApi=="prowlarr") appText(R.string.watch_local_http) else appText(R.string.watch_indexers_and_local_http),Icons.Outlined.Tune,tv){
+            if(c.releaseApi!="prowlarr") NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_indexers_optional))},supportingText={Text(appText(R.string.watch_leave_blank_to_use_all_sources))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
+            SettingsToggle(appText(R.string.watch_allow_local_http),c.localHttp,{changed(c.copy(localHttp=it))},description=appText(R.string.watch_for_a_source_on_your_local_network))
         }}
-        if(section=="server")item {SettingsDisclosure("Авторизация сервера",if(user.isNotBlank()||password.isNotBlank())"Авторизация настроена" else "Логин и пароль Basic Auth",Icons.Outlined.Lock,tv,initiallyOpen=user.isNotBlank()||password.isNotBlank()){
-            NavigationTextField(user,{user=it;model.invalidateChecks()},label={Text("Basic Auth: логин (необязательно)")},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SecretField(password,{password=it;model.invalidateChecks()},"Пароль TorrServer")
-            SettingsHint("Оставьте поля пустыми, если TorrServer не запрашивает логин и пароль.")
+        if(section=="server")item {SettingsDisclosure(appText(R.string.watch_server_authentication),if(user.isNotBlank()||password.isNotBlank())appText(R.string.watch_authentication_configured) else appText(R.string.watch_basic_auth_credentials),Icons.Outlined.Lock,tv,initiallyOpen=user.isNotBlank()||password.isNotBlank()){
+            NavigationTextField(user,{user=it;model.invalidateChecks()},label={Text(appText(R.string.watch_basic_auth_username_optional))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
+            SecretField(password,{password=it;model.invalidateChecks()},appText(R.string.watch_torrserver_password))
+            SettingsHint(appText(R.string.watch_leave_the_fields_blank_if_torrserver_does))
         }}
-        if(section=="catalog")item {SettingsCard("Каталог и обложки",Icons.Outlined.Movie,tv){
-            SettingsToggle("Каталог TMDB",c.metadataProvider=="tmdb",{changed(c.copy(metadataProvider=if(it)"tmdb" else "none"))},description="Фильмы, сериалы, описания и постеры")
+        if(section=="catalog")item {SettingsCard(appText(R.string.watch_catalog_and_artwork),Icons.Outlined.Movie,tv){
+            SettingsToggle(appText(R.string.watch_tmdb_catalog),c.metadataProvider=="tmdb",{changed(c.copy(metadataProvider=if(it)"tmdb" else "none"))},description=appText(R.string.watch_movies_series_descriptions_and_posters))
             if(c.metadataProvider=="tmdb")SecretField(metadataToken,{metadataToken=it},"TMDB Read Access Token")
-            SettingsHint("Поиск раздач работает и без каталога. Токен хранится в зашифрованном хранилище устройства.")
+            SettingsHint(appText(R.string.watch_release_search_works_without_the_catalog_the))
         }}
-        if(section==null)item {SettingsCard("Режим просмотра",Icons.Outlined.PlayCircleOutline,tv){
-            SettingsToggle("Демонстрация с локальным видео",c.demo,{changed(c.copy(demo=it))},description="Проверить интерфейс и плеер без подключения источников")
+        if(section==null)item {SettingsCard(appText(R.string.watch_playback_mode),Icons.Outlined.PlayCircleOutline,tv){
+            SettingsToggle(appText(R.string.watch_demo_with_local_video),c.demo,{changed(c.copy(demo=it))},description=appText(R.string.watch_try_the_interface_and_player_without_connecting))
         }}
-        if(setup&&setupStep==1&&!c.demo)item {Action("Далее · TorrServer",false,Modifier.fillMaxWidth(),enabled=!urlError(c.jackett),icon=Icons.Outlined.ArrowForward){setupStep=2}}
-        if(section==null)item {SettingsDisclosure("Дополнительные настройки","Протокол, авторизация, каталог и тема",Icons.Outlined.Tune,tv){
-            Text("Протокол поиска",style=MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("auto" to "Авто","torznab" to "Torznab","jacred" to "JacRed JSON").forEach{(id,label)->Pill(label,c.releaseApi==id,tv){changed(c.copy(releaseApi=id))}}}
-            NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text("Индексаторы (необязательно)")},supportingText={Text("Пусто — все источники")},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
-            NavigationTextField(user,{user=it;model.invalidateChecks()},label={Text("Basic Auth: логин (необязательно)")},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SecretField(password,{password=it;model.invalidateChecks()},"Пароль TorrServer")
-            SettingsToggle("Каталог TMDB",c.metadataProvider=="tmdb",{changed(c.copy(metadataProvider=if(it)"tmdb" else "none"))})
+        if(setup&&setupStep==1&&!c.demo)item {Action(appText(R.string.watch_next_torrserver),false,Modifier.fillMaxWidth(),enabled=!urlError(c.jackett),icon=Icons.Outlined.ArrowForward){setupStep=2}}
+        if(section==null)item {SettingsDisclosure(appText(R.string.watch_advanced_settings),appText(R.string.watch_protocol_authentication_catalog_and_theme),Icons.Outlined.Tune,tv){
+            Text(appText(R.string.watch_search_protocol),style=MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("auto" to appText(R.string.watch_auto),"torznab" to "Torznab","jacred" to "JacRed JSON").forEach{(id,label)->Pill(label,c.releaseApi==id,tv){changed(c.copy(releaseApi=id))}}}
+            NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_indexers_optional))},supportingText={Text(appText(R.string.watch_leave_blank_to_use_all_sources))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
+            NavigationTextField(user,{user=it;model.invalidateChecks()},label={Text(appText(R.string.watch_basic_auth_username_optional))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
+            SecretField(password,{password=it;model.invalidateChecks()},appText(R.string.watch_torrserver_password))
+            SettingsToggle(appText(R.string.watch_tmdb_catalog),c.metadataProvider=="tmdb",{changed(c.copy(metadataProvider=if(it)"tmdb" else "none"))})
             if(c.metadataProvider=="tmdb")SecretField(metadataToken,{metadataToken=it},"TMDB Read Access Token")
-            Text("Оформление",style=MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("system" to "Системная","dark" to "Тёмная","light" to "Светлая").forEach{(id,label)->Pill(label,c.theme==id,tv){c=c.copy(theme=id)}}}
+            Text(appText(R.string.watch_appearance),style=MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("system" to appText(R.string.watch_system_default),"dark" to appText(R.string.watch_dark),"light" to appText(R.string.watch_light)).forEach{(id,label)->Pill(label,c.theme==id,tv){c=c.copy(theme=id)}}}
         }}
-        if(section!=null||!setup||setupStep==2||c.demo)item {Action(if(s.busy)"Сохранение…" else if(section==null)"Сохранить и продолжить" else "Сохранить",tv,Modifier.fillMaxWidth(),enabled=!s.busy&&(!searchSettings||canCheckSearch),icon=Icons.Outlined.Check,loading=s.busy){applySettings()}}
+        if(section!=null||!setup||setupStep==2||c.demo)item {Action(if(s.busy)appText(R.string.watch_saving) else if(section==null)appText(R.string.watch_save_and_continue) else appText(R.string.watch_save),tv,Modifier.fillMaxWidth(),enabled=!s.busy&&(!searchSettings||canCheckSearch),icon=Icons.Outlined.Check,loading=s.busy){applySettings()}}
         if(s.message.isNotBlank())item {OperationMessage(s.message,error=true)}
-        if(section==null)item {SettingsCard("Перенос настроек",Icons.Outlined.ImportExport,tv){
-            Action("Импорт конфигурации",tv,secondary=true,icon=Icons.Outlined.FileDownload) {try {val request=filePickerIntent(context,ActivityResultContracts.OpenDocument().createIntent(context,arrayOf("application/json")));if(request==null) importError="На устройстве нет приложения для выбора файлов. Подключитесь по QR или введите настройки вручную." else importer.launch(request)} catch(_:android.content.ActivityNotFoundException) {importError="На устройстве нет приложения для выбора файлов. Подключитесь по QR или введите настройки вручную."}}
-            TextButton(onClick={if(!urlError(c.jackett)&&(c.torrServer.isBlank()||runCatching {endpoint(normalizeDirectAddress(c.torrServer))}.isSuccess)) try {val request=filePickerIntent(context,ActivityResultContracts.CreateDocument("application/json").createIntent(context,"mjwatch-config.json"));if(request==null) importError="На устройстве нет приложения для сохранения файлов. Используйте QR или настройте подключение вручную." else export.launch(request)} catch(_:android.content.ActivityNotFoundException) {importError="На устройстве нет приложения для сохранения файлов. Используйте QR или настройте подключение вручную."} else importError="Исправьте адреса перед экспортом"}) {Text("Экспорт конфигурации")}
-            SettingsHint("Экспорт не содержит ключей и паролей. Подключения можно сохранить без проверки.")
+        if(section==null)item {SettingsCard(appText(R.string.watch_transfer_settings),Icons.Outlined.ImportExport,tv){
+            Action(appText(R.string.watch_import_configuration),tv,secondary=true,icon=Icons.Outlined.FileDownload) {try {val request=filePickerIntent(context,ActivityResultContracts.OpenDocument().createIntent(context,arrayOf("application/json")));if(request==null) importError=appText(R.string.watch_no_file_picker_is_available_connect_by) else importer.launch(request)} catch(_:android.content.ActivityNotFoundException) {importError=appText(R.string.watch_no_file_picker_is_available_connect_by)}}
+            TextButton(onClick={if(!urlError(c.jackett)&&(c.torrServer.isBlank()||runCatching {endpoint(normalizeDirectAddress(c.torrServer))}.isSuccess)) try {val request=filePickerIntent(context,ActivityResultContracts.CreateDocument("application/json").createIntent(context,"mjwatch-config.json"));if(request==null) importError=appText(R.string.watch_no_app_can_save_this_file_use) else export.launch(request)} catch(_:android.content.ActivityNotFoundException) {importError=appText(R.string.watch_no_app_can_save_this_file_use)} else importError=appText(R.string.watch_correct_the_addresses_before_exporting)}) {Text(appText(R.string.watch_export_configuration))}
+            SettingsHint(appText(R.string.watch_the_export_excludes_keys_and_passwords_you))
         }}
-        if(section==null)item {Text("MJWatch ${model.updates.versionName} · TMDB: необязательный каталог. This product uses the TMDB API but is not endorsed or certified by TMDB.\nТестовое видео: Android Emulator virtual scene, Apache 2.0",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        if(section==null)item {Text(appText(R.string.watch_mjwatch_1_optional_tmdb_catalog_this_product, model.updates.versionName),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
     }
-    preview?.let { imported -> AlertDialog(onDismissRequest={preview=null},title={Text("Применить конфигурацию?")},text={Text("Jackett: ${imported.jackett}\nИндексаторы: ${imported.indexers}\nTorrServer: ${imported.torrServer}\nКлючи потребуется ввести заново. Сетевые запросы не выполнялись.")},confirmButton={TextButton(onClick={c=imported.copy(serverId="",userId="");key="";user="";password="";preview=null;model.invalidateChecks()}) {Text("Применить к форме")}},dismissButton={TextButton(onClick={preview=null}) {Text("Отмена")}}) }
+    preview?.let { imported -> AlertDialog(onDismissRequest={preview=null},title={Text(appText(R.string.watch_apply_configuration))},text={Text(appText(R.string.watch_jackett_1_nindexers_2_ntorrserver_3_nenter, imported.jackett, imported.indexers, imported.torrServer))},confirmButton={TextButton(onClick={c=imported.copy(serverId="",userId="");key="";user="";password="";preview=null;model.invalidateChecks()}) {Text(appText(R.string.watch_fill_in_settings))}},dismissButton={TextButton(onClick={preview=null}) {Text(appText(R.string.watch_cancel_2))}}) }
 }
 @Composable private fun SecretField(value:String,onChange:(String)->Unit,label:String) =
     ServerSecret(value,onChange,label,modifier=Modifier)
 internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
 
 @Composable private fun SettingsOverview(s:WatchState,model:WatchModel,tv:Boolean,sectionFocus:FocusRequester,onExit:()->Unit) {
-    var selectedSection by rememberSaveable {mutableStateOf("Подключения")}
+    var selectedSection by rememberSaveable {mutableIntStateOf(R.string.watch_connections)}
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     var themes by remember {mutableStateOf(false)}
-    if(themes) AlertDialog(onDismissRequest={themes=false},title={Text("Тема")},text={Column {listOf("system" to "Как в системе","dark" to "Тёмная","light" to "Светлая").forEach {(id,label)->PreferenceChoice(label,s.config.theme==id) {scope.launch {Settings(context).save(s.config.copy(theme=id))};themes=false}}}},confirmButton={TextButton(onClick={themes=false}) {Text("Закрыть")}})
-    val appearance:@Composable ()->Unit={SettingsCard("Тема приложения",Icons.Outlined.Palette,tv) {
-        Text("Выберите оформление для этого устройства.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        listOf("system" to "Как в системе","dark" to "Тёмная","light" to "Светлая").forEach {(id,label)->PreferenceChoice(label,s.config.theme==id,tv) {scope.launch {Settings(context).save(s.config.copy(theme=id))}}}
+    if(themes) AlertDialog(onDismissRequest={themes=false},title={Text(appText(R.string.watch_theme))},text={Column {listOf("system" to appText(R.string.watch_system_default_2),"dark" to appText(R.string.watch_dark),"light" to appText(R.string.watch_light)).forEach {(id,label)->PreferenceChoice(label,s.config.theme==id) {scope.launch {Settings(context).save(s.config.copy(theme=id))};themes=false}}}},confirmButton={TextButton(onClick={themes=false}) {Text(appText(R.string.watch_close))}})
+    val appearance:@Composable ()->Unit={SettingsCard(appText(R.string.watch_app_theme),Icons.Outlined.Palette,tv) {
+        Text(appText(R.string.watch_choose_the_appearance_for_this_device),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        listOf("system" to appText(R.string.watch_system_default_2),"dark" to appText(R.string.watch_dark),"light" to appText(R.string.watch_light)).forEach {(id,label)->PreferenceChoice(label,s.config.theme==id,tv) {scope.launch {Settings(context).save(s.config.copy(theme=id))}}}
+        SettingsDivider()
+        AppLanguageSetting(tv)
     }}
     if(tv) {
-        val sections = listOfNotNull("Подключения", "Аккаунт".takeIf { s.config.managed },
-            "Воспроизведение", "Оформление", "О приложении")
+        val sections = listOfNotNull(R.string.watch_connections, R.string.watch_account.takeIf { s.config.managed },
+            R.string.watch_playback, R.string.watch_appearance, R.string.watch_about)
         val section = selectedSection.takeIf { it in sections } ?: sections.first()
         val panelFocus=remember {FocusRequester()}
         Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
             Column(Modifier.width(tvUnit(320f)).verticalScroll(rememberScrollState()).focusProperties {
                 onEnter={if(requestedFocusDirection==FocusDirection.Left) sectionFocus.requestFocus()}
             }.focusGroup(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                sections.forEach {label->
-                    val active=section==label
-                    Action(label,true,Modifier.fillMaxWidth().then(if(active) Modifier.focusRequester(sectionFocus) else Modifier)
+                sections.forEach {id->
+                    val active=section==id
+                    Action(appText(id),true,Modifier.fillMaxWidth().then(if(active) Modifier.focusRequester(sectionFocus) else Modifier)
                         .focusProperties {right=panelFocus}
-                        .onFocusChanged {if(it.isFocused) selectedSection=label}
-                        .semantics {selected=active;role=Role.Tab},secondary=!active) {selectedSection=label}
+                        .onFocusChanged {if(it.isFocused) selectedSection=id}
+                        .semantics {selected=active;role=Role.Tab},secondary=!active) {selectedSection=id}
                 }
-                Action("Выйти из приложения",true,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)
+                Action(appText(R.string.watch_exit_app),true,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)
             }
             val sectionScroll=key(section) {rememberScrollState()}
             Column(Modifier.weight(1f).verticalScroll(sectionScroll).padding(vertical=4.dp)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
-                "Подключения"->SettingsCard("Источники и сервер",Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
-                "Аккаунт"->AccountLinks(s,model,true)
-                "Воспроизведение"->PlaybackPreferences(true,model)
-                "Оформление"->appearance()
-                else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text("TMDB: необязательный каталог. This product uses the TMDB API but is not endorsed or certified by TMDB.")}
+                R.string.watch_connections->SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
+                R.string.watch_account->AccountLinks(s,model,true)
+                R.string.watch_playback->PlaybackPreferences(true,model)
+                R.string.watch_appearance->appearance()
+                else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text(appText(R.string.watch_optional_tmdb_catalog_this_product_uses_the))}
             }}
         }
         return
     }
     LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
-        item {SettingsCard("Источники и сервер",Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
-        if(s.config.managed)item {SettingsCard("Аккаунт",Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
+        item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
+        if(s.config.managed)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
         item {PlaybackPreferences(false,model)}
-        item {SettingsCard("Оформление",Icons.Outlined.Contrast,false) {
-            SettingsActionRow(Icons.Outlined.Palette,"Тема",when(s.config.theme) {"dark"->"Тёмная";"light"->"Светлая";else->"Как в системе"},false) {themes=true}
+        item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
+            SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
+            SettingsDivider()
+            AppLanguageSetting(false)
         }}
-        item {SettingsCard("Приложение",Icons.Outlined.Info,false) {
-            SettingsActionRow(Icons.Outlined.Storage,"Хранилище и кеш","Размеры и очистка",false){model.page("settings-storage")}
+        item {SettingsCard(appText(R.string.watch_app),Icons.Outlined.Info,false) {
+            SettingsActionRow(Icons.Outlined.Storage,appText(R.string.watch_storage_and_cache),appText(R.string.watch_usage_and_cleanup),false){model.page("settings-storage")}
             UpdateLink(model,false)
             if(!s.config.managed)DeviceSettingsLink(model,false)
         }}
-        item {Action("Выйти из приложения",false,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)}
-        item {Text("MJWatch ${model.updates.versionName}\nTMDB: необязательный каталог. This product uses the TMDB API but is not endorsed or certified by TMDB.\nТестовое видео: Android Emulator virtual scene, Apache 2.0",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}
+        item {Action(appText(R.string.watch_exit_app),false,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)}
+        item {Text(appText(R.string.watch_mjwatch_1_noptional_tmdb_catalog_this_product, model.updates.versionName),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}
     }
 }
 @Composable private fun PlaybackPreferences(tv:Boolean,model:WatchModel) {
@@ -2325,34 +2338,34 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     var subtitlesOff by remember {mutableStateOf(prefs.getBoolean("subtitles-off",false))}
     var quality by remember {mutableStateOf(prefs.getString("quality","Все") ?: "Все")}
     var qualityDialog by remember {mutableStateOf(false)}
-    if(qualityDialog) AlertDialog(onDismissRequest={qualityDialog=false},title={Text("Качество раздач")},text={Column {listOf("Все","720p","1080p","2160p").forEach {label->PreferenceChoice(label,quality==label,tv) {quality=label;prefs.edit().putString("quality",label).apply();model.preferencesChanged();qualityDialog=false}}}},confirmButton={TextButton(onClick={qualityDialog=false}) {Text("Закрыть")}})
+    if(qualityDialog) AlertDialog(onDismissRequest={qualityDialog=false},title={Text(appText(R.string.watch_release_quality))},text={Column {listOf("Все","720p","1080p","2160p").forEach {label->PreferenceChoice(releaseFacetLabel(label),quality==label,tv) {quality=label;prefs.edit().putString("quality",label).apply();model.preferencesChanged();qualityDialog=false}}}},confirmButton={TextButton(onClick={qualityDialog=false}) {Text(appText(R.string.watch_close))}})
     var dialog by remember {mutableStateOf(false)}
-    if(dialog) AlertDialog(onDismissRequest={dialog=false},title={Text("Язык аудио")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {listOf(null to "Авто","ru" to "Русский","en" to "Английский","ja" to "Японский").forEach {(id,label)->PreferenceChoice(label,audio==id,tv) {audio=id;prefs.edit().putString("audio-language",id).apply();model.preferencesChanged();dialog=false}}}},confirmButton={TextButton(onClick={dialog=false}) {Text("Закрыть")}})
+    if(dialog) AlertDialog(onDismissRequest={dialog=false},title={Text(appText(R.string.watch_audio_language))},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {listOf(null to appText(R.string.watch_auto),"ru" to appText(R.string.watch_russian),"en" to appText(R.string.watch_english),"ja" to appText(R.string.watch_japanese)).forEach {(id,label)->PreferenceChoice(label,audio==id,tv) {audio=id;prefs.edit().putString("audio-language",id).apply();model.preferencesChanged();dialog=false}}}},confirmButton={TextButton(onClick={dialog=false}) {Text(appText(R.string.watch_close))}})
     var subtitles by remember {mutableStateOf(prefs.getString("subtitle-language",null))}
     var subtitleDialog by remember {mutableStateOf(false)}
-    val subtitleLabel=if(subtitlesOff) "Выключены" else when(subtitles) {"ru"->"Русский";"en"->"Английский";else->"Автоматически"}
-    if(subtitleDialog) AlertDialog(onDismissRequest={subtitleDialog=false},title={Text("Субтитры")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf("auto" to "Автоматически","off" to "Выключены","ru" to "Русский","en" to "Английский").forEach {(id,label)->PreferenceChoice(label,if(id=="off") subtitlesOff else !subtitlesOff&&(subtitles ?: "auto")==id,tv) {
+    val subtitleLabel=if(subtitlesOff) appText(R.string.watch_off) else when(subtitles) {"ru"->appText(R.string.watch_russian);"en"->appText(R.string.watch_english);else->appText(R.string.watch_automatic)}
+    if(subtitleDialog) AlertDialog(onDismissRequest={subtitleDialog=false},title={Text(appText(R.string.watch_subtitles))},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        listOf("auto" to appText(R.string.watch_automatic),"off" to appText(R.string.watch_off),"ru" to appText(R.string.watch_russian),"en" to appText(R.string.watch_english)).forEach {(id,label)->PreferenceChoice(label,if(id=="off") subtitlesOff else !subtitlesOff&&(subtitles ?: "auto")==id,tv) {
             subtitlesOff=id=="off";subtitles=id.takeIf {it!="auto"&&it!="off"};prefs.edit().putBoolean("subtitles-off",subtitlesOff).putString("subtitle-language",subtitles).apply();model.preferencesChanged();subtitleDialog=false
         }}
-    }},confirmButton={TextButton(onClick={subtitleDialog=false}) {Text("Закрыть")}})
-    SettingsCard("Воспроизведение",Icons.Outlined.PlayCircleOutline,tv) {
-        Text("Предпочтения для следующих просмотров. Дорожки можно менять и в самом плеере.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    }},confirmButton={TextButton(onClick={subtitleDialog=false}) {Text(appText(R.string.watch_close))}})
+    SettingsCard(appText(R.string.watch_playback),Icons.Outlined.PlayCircleOutline,tv) {
+        Text(appText(R.string.watch_these_preferences_apply_to_future_playback_you),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         SettingsGroup(tv) {
-        SettingsActionRow(Icons.Outlined.HighQuality,"Предпочтительное качество",if(quality=="Все") "Любое" else quality,tv) {qualityDialog=true}
+        SettingsActionRow(Icons.Outlined.HighQuality,appText(R.string.watch_preferred_quality),if(quality=="Все") appText(R.string.watch_any) else quality,tv) {qualityDialog=true}
         SettingsDivider()
-        SettingsActionRow(Icons.Outlined.Translate,"Язык аудио",when(audio) {"ru"->"Русский";"en"->"Английский";"ja"->"Японский";else->"Авто"},tv) {dialog=true}
+        SettingsActionRow(Icons.Outlined.Translate,appText(R.string.watch_audio_language),when(audio) {"ru"->appText(R.string.watch_russian);"en"->appText(R.string.watch_english);"ja"->appText(R.string.watch_japanese);else->appText(R.string.watch_auto)},tv) {dialog=true}
         SettingsDivider()
-        SettingsActionRow(Icons.Outlined.Subtitles,"Субтитры",subtitleLabel,tv) {subtitleDialog=true}
+        SettingsActionRow(Icons.Outlined.Subtitles,appText(R.string.watch_subtitles),subtitleLabel,tv) {subtitleDialog=true}
         SettingsDivider()
         MovieRatingToggle(tv, model.titleRatings)
         if (!tv) {
             val suggestTv by model.tvSuggestions.collectAsStateWithLifecycle()
             SettingsDivider()
             SettingsToggle(
-                "Предлагать подключение к ТВ", suggestTv, model::setTvSuggestions,
+                appText(R.string.watch_suggest_connecting_to_a_tv), suggestTv, model::setTvSuggestions,
                 modifier = Modifier.testTag("settings-tv-suggestions"),
-                description = "Показывать доступные экраны и управление просмотром в приложении.",
+                description = appText(R.string.watch_show_available_screens_and_playback_controls_in),
                 icon = Icons.Outlined.Tv,
             )
         }
@@ -2363,33 +2376,33 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
 @Composable internal fun SettingsRow(icon:ImageVector,title:String,value:String,modifier:Modifier=Modifier,chevron:Boolean=true,expanded:Boolean?=null) {
     Row(modifier.fillMaxWidth().heightIn(min=48.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {
         Icon(icon,null,tint=MaterialTheme.colorScheme.onSurface)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {Text(title,fontWeight=FontWeight.Medium,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurface);Text(value.ifBlank {"Не настроен"},fontSize=13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2)}
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {Text(title,fontWeight=FontWeight.Medium,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurface);Text(value.ifBlank {appText(R.string.watch_not_configured)},fontSize=13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2)}
         if(chevron) Icon(if(expanded==true)Icons.Outlined.ExpandLess else if(expanded==false)Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 @Composable private fun PreparingScreen(s:WatchState,model:WatchModel,tv:Boolean) {
     val recoveryFocus=remember {FocusRequester()}
-    val canRetry=!s.busy&&!s.message.contains("Нет magnet",ignoreCase=true)&&model.canStartPlayback
+    val canRetry=!s.busy&&!s.message.contains(appText(dev.mjwatch.core.R.string.core_no_magnet_link_or_torrent_file),ignoreCase=true)&&model.canStartPlayback
     LaunchedEffect(s.busy,canRetry) {if(tv){withFrameNanos {};recoveryFocus.requestFocus()}}
     var elapsed by remember {mutableIntStateOf(0)}
     LaunchedEffect(s.busy) {while(s.busy) {delay(1000);elapsed++}}
     val artwork:@Composable ()->Unit={Artwork(s.selectedMetadata,s.config,Modifier.fillMaxWidth().aspectRatio(if(tv) 1.4f else 2f).clip(RoundedCornerShape(20.dp)),backdrop=true,demo=s.selected?.id?.startsWith("demo:")==true)}
     val content:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(if(tv) 12.dp else 20.dp)) {
         Text(s.selectedMetadata?.title ?: s.selected?.displayTitle().orEmpty(),fontSize=12.sp,letterSpacing=1.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Heading(if(s.busy) "Готовим к просмотру" else "Не удалось подготовить поток")
+        Heading(if(s.busy) appText(R.string.watch_preparing_playback) else appText(R.string.watch_could_not_prepare_stream))
         if(s.busy) {
             Column(Modifier.fillMaxWidth().background(featureSurfaceGradient(),MaterialTheme.shapes.large).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                PreparationStep(Icons.Outlined.CheckCircle,"Раздача выбрана",s.selected?.resolution.orEmpty(),true)
+                PreparationStep(Icons.Outlined.CheckCircle,appText(R.string.watch_release_selected),s.selected?.resolution?.let(::releaseFacetLabel).orEmpty(),true)
                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.15f))
-                Row(horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp);Column {Text("Получаем информацию о файлах",fontWeight=FontWeight.Medium);Text("Ожидаем ответ TorrServer",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
+                Row(horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp);Column {Text(appText(R.string.watch_getting_file_information),fontWeight=FontWeight.Medium);Text(appText(R.string.watch_waiting_for_torrserver),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
                 HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.15f))
-                PreparationStep(Icons.Outlined.PlayCircle,"Затем — выбор файла","Видео откроется в плеере",false)
+                PreparationStep(Icons.Outlined.PlayCircle,appText(R.string.watch_next_choose_a_file),appText(R.string.watch_the_video_will_open_in_the_player),false)
             }
-            Text("Прошло $elapsed с. Подготовку можно отменить.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(appText(R.string.watch_1_s_elapsed_you_can_cancel_at, elapsed),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(!s.busy&&s.message.isNotBlank()) Text(s.message,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
-        if(!s.busy) {Icon(Icons.Outlined.CloudOff,null,Modifier.size(48.dp),tint=MaterialTheme.colorScheme.error);if(canRetry)Action("Повторить",tv,Modifier.focusRequester(recoveryFocus),icon=Icons.Outlined.Refresh) {model.prepare()};Action("Подключения",tv,secondary=true,icon=Icons.Outlined.Settings) {model.page("connections")}}
-        Action(if(s.busy) "Отменить" else "К раздачам",tv,(if(tv&&!canRetry) Modifier.focusRequester(recoveryFocus) else Modifier).then(if(tv) Modifier else Modifier.fillMaxWidth()),secondary=true,icon=Icons.Outlined.Close) {model.back()}
+        if(!s.busy) {Icon(Icons.Outlined.CloudOff,null,Modifier.size(48.dp),tint=MaterialTheme.colorScheme.error);if(canRetry)Action(appText(R.string.watch_retry),tv,Modifier.focusRequester(recoveryFocus),icon=Icons.Outlined.Refresh) {model.prepare()};Action(appText(R.string.watch_connections),tv,secondary=true,icon=Icons.Outlined.Settings) {model.page("connections")}}
+        Action(if(s.busy) appText(R.string.watch_cancel) else appText(R.string.watch_back_to_releases),tv,(if(tv&&!canRetry) Modifier.focusRequester(recoveryFocus) else Modifier).then(if(tv) Modifier else Modifier.fillMaxWidth()),secondary=true,icon=Icons.Outlined.Close) {model.back()}
     }}
     if(tv) Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=24.dp),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
         if(s.busy) {Box(Modifier.weight(1.1f)) {content()};Box(Modifier.weight(.9f)) {artwork()}} else {Box(Modifier.weight(.8f)) {artwork()};Box(Modifier.weight(1.2f)) {content()}}
@@ -2419,19 +2432,19 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     val managed=account.takeIf {it.scope==s.config.scope}
     val admin=managed?.me?.optString("role")=="admin"
     SettingsGroup(tv) {
-        SettingsActionRow(Icons.Outlined.Search,"Поиск раздач",when {
-            s.config.demo -> "Демонстрационный режим"
-            s.config.managed -> "Сервер MJWatch"
+        SettingsActionRow(Icons.Outlined.Search,appText(R.string.watch_release_search),when {
+            s.config.demo -> appText(R.string.watch_demo_mode)
+            s.config.managed -> appText(R.string.watch_mjwatch_server)
             else -> s.config.jackett
         },tv) {model.page("settings-search")}
         if(!s.config.managed) {
             SettingsDivider()
-            SettingsActionRow(Icons.Outlined.Dns,"TorrServer",if(s.config.demo) "Локальное тестовое видео" else s.config.torrServer,tv) {model.page("settings-server")}
+            SettingsActionRow(Icons.Outlined.Dns,"TorrServer",if(s.config.demo) appText(R.string.watch_local_demo_video) else s.config.torrServer,tv) {model.page("settings-server")}
             SettingsDivider()
-            SettingsActionRow(Icons.Outlined.Movie,"Каталог",if(s.config.metadataProvider=="tmdb") "TMDB" else "Метаданные и обложки",tv) {model.page("settings-catalog")}
+            SettingsActionRow(Icons.Outlined.Movie,appText(R.string.watch_catalog),if(s.config.metadataProvider=="tmdb") "TMDB" else appText(R.string.watch_metadata_and_artwork),tv) {model.page("settings-catalog")}
         }
         SettingsDivider()
-        SettingsActionRow(Icons.Outlined.Cloud,"Способ подключения",if(s.config.managed) "Сервер MJWatch" else "TorrServer · Без истории",tv){model.page("connection-choice")}
+        SettingsActionRow(Icons.Outlined.Cloud,appText(R.string.watch_connection_method),if(s.config.managed) appText(R.string.watch_mjwatch_server) else appText(R.string.watch_torrserver_no_history),tv){model.page("connection-choice")}
 
     }
 }
@@ -2440,7 +2453,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     val requester=remember {FocusRequester()}
     var restoreFocus by rememberSaveable {mutableStateOf(false)}
     LaunchedEffect(Unit) {if(tv&&restoreFocus) {withFrameNanos {};requester.requestFocus()}}
-    SettingsGroup(tv) {Box(Modifier.focusRequester(requester).focusGroup()) {SettingsActionRow(Icons.Outlined.SystemUpdate,"Обновления",update.available?.let {"Доступна ${it.versionName} · сборка ${it.versionCode}"} ?: "Версия ${model.updates.versionName} · сборка ${model.updates.versionCode}",tv) {restoreFocus=true;model.page("settings-updates")}}}
+    SettingsGroup(tv) {Box(Modifier.focusRequester(requester).focusGroup()) {SettingsActionRow(Icons.Outlined.SystemUpdate,appText(R.string.watch_updates),update.available?.let {appText(R.string.watch_1_available_build_2, it.versionName, it.versionCode)} ?: appText(R.string.watch_version_1_build_2, model.updates.versionName, model.updates.versionCode),tv) {restoreFocus=true;model.page("settings-updates")}}}
 }
 @Composable private fun RailButton(tv:Boolean,icon:ImageVector,label:String,selected:Boolean,modifier:Modifier,previewOnFocus:Boolean,onClick:()->Unit) {
     val colors=MaterialTheme.colorScheme;val shape=RoundedCornerShape(12.dp)

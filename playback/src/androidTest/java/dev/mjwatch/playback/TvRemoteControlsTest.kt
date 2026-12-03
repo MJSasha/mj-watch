@@ -19,6 +19,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.activity.ComponentActivity
 import androidx.media3.common.Player
+import dev.mjwatch.core.SegmentKind
+import dev.mjwatch.core.appText
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -122,7 +124,7 @@ class TvRemoteControlsTest {
     @Test fun disabledPreviousIsSkippedAndModalsRestoreFocusAndBlockTimeout() {
         start(true);focus("player-play")
         key(Key.DirectionLeft);key(Key.DirectionLeft)
-        compose.onNodeWithContentDescription("Назад на 10 секунд").assertIsFocused()
+        compose.onNodeWithContentDescription(appText(R.string.player_seek_back_ten)).assertIsFocused()
         focus("player-tracks");key(Key.DirectionCenter);assertTrue(panel)
         compose.runOnIdle {clock+=8000};compose.mainClock.advanceTimeBy(8000);assertTrue(visible)
         compose.runOnIdle {panel=false};compose.mainClock.advanceTimeBy(300)
@@ -170,8 +172,8 @@ class TvRemoteControlsTest {
         focus("player-play")
         compose.onNodeWithTag("player-play").assertIsFocused()
         val prompt=compose.onNodeWithTag("player-prompt")
-            .assert(hasContentDescription("Следующая серия"))
-        compose.onNodeWithText("Следующая серия", substring=true).assertDoesNotExist()
+            .assert(hasContentDescription(appText(R.string.player_next_episode)))
+        compose.onNodeWithText(appText(R.string.player_next_episode), substring=true).assertDoesNotExist()
         compose.onNodeWithText("10").assertIsDisplayed()
         val normal=prompt.captureToImage().toPixelMap()
         prompt.performMouseInput { moveTo(center) }
@@ -201,7 +203,7 @@ class TvRemoteControlsTest {
         compose.runOnIdle {playing=false;clock+=15_000}
         compose.mainClock.advanceTimeBy(15_000);assertEquals(0,transitions)
         key(Key.DirectionRight)
-        compose.onNodeWithContentDescription("Остаться").assertIsFocused()
+        compose.onNodeWithContentDescription(appText(R.string.player_stay)).assertIsFocused()
         key(Key.DirectionCenter)
         compose.onNodeWithTag("player-prompt").assertDoesNotExist()
         compose.onNodeWithTag("player-play").assertIsFocused()
@@ -224,21 +226,21 @@ class TvRemoteControlsTest {
         key(Key.DirectionCenter);assertEquals(90_000L,position)
         compose.runOnIdle {status=PlaybackStatus("Ошибка","Повторите загрузку",retry=true,diagnostic="Код: 4005")}
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText("Повторить").assertIsFocused()
+        compose.onNodeWithText(appText(R.string.player_retry)).assertIsFocused()
         captureBuffering("tv-error-focus")
-        key(Key.DirectionRight);compose.onNodeWithText("Выйти из плеера").assertIsFocused()
+        key(Key.DirectionRight);compose.onNodeWithText(appText(R.string.player_exit)).assertIsFocused()
         compose.onAllNodes(isFocused()).assertCountEquals(1)
         captureBuffering("tv-error-secondary-focus")
         compose.onNodeWithText("Код: 4005").assertDoesNotExist()
-        key(Key.DirectionRight);compose.onNodeWithText("Подробности").assertIsFocused()
+        key(Key.DirectionRight);compose.onNodeWithText(appText(R.string.player_details)).assertIsFocused()
         key(Key.DirectionCenter)
         compose.waitUntil(5000) {compose.onAllNodesWithText("Код: 4005").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Код: 4005").assertIsDisplayed()
-        compose.waitUntil(5000) {compose.onAllNodes(hasText("Закрыть") and isFocused()).fetchSemanticsNodes().isNotEmpty()}
-        compose.onNodeWithText("Закрыть").performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitUntil(5000) {compose.onAllNodes(hasText("Подробности") and isFocused()).fetchSemanticsNodes().isNotEmpty()}
-        key(Key.DirectionLeft);compose.onNodeWithText("Выйти из плеера").assertIsFocused()
-        key(Key.DirectionLeft);compose.onNodeWithText("Повторить").assertIsFocused()
+        compose.waitUntil(5000) {compose.onAllNodes(hasText(appText(R.string.player_close)) and isFocused()).fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText(appText(R.string.player_close)).performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.waitUntil(5000) {compose.onAllNodes(hasText(appText(R.string.player_details)) and isFocused()).fetchSemanticsNodes().isNotEmpty()}
+        key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_exit)).assertIsFocused()
+        key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_retry)).assertIsFocused()
         key(Key.DirectionCenter);assertEquals(1,retries)
         pressBack();assertEquals(1,exits)
     }
@@ -253,7 +255,7 @@ class TvRemoteControlsTest {
     @Test fun automaticSkipOffersAnOpeningThenSeeksAfterTheCountdown() {
         queue=listOf(queue.first().copy(openingStartMs=40_000,openingEndMs=90_000),queue.last())
         start(true)
-        compose.onNodeWithContentDescription("Пропустить опенинг").assertIsDisplayed()
+        compose.onNodeWithContentDescription(SegmentKind.INTRO.action).assertIsDisplayed()
         compose.onNodeWithText("5").assertIsDisplayed()
         repeat(19) {
             compose.runOnIdle {clock+=250}
@@ -286,9 +288,9 @@ class TvRemoteControlsTest {
 
     @Test fun loadingCompletionRestoresFocusToAVisiblePlaybackAction() {
         startsWithSplash=true
-        status=PlaybackStatus("Готовим видео",loading=true)
+        status=PlaybackStatus(appText(R.string.player_preparing_video),loading=true)
         start(true)
-        compose.onNodeWithText("Отменить").assertDoesNotExist()
+        compose.onNodeWithTag("player-skip-cancel").assertDoesNotExist()
         compose.runOnIdle {status=null}
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("player-play").assertIsFocused()
@@ -313,7 +315,7 @@ class TvRemoteControlsTest {
         status = playbackFailureStatus(4003, "audio/mp4a-latm")
         startsWithSplash = true
         start()
-        compose.onNodeWithText("Аудиодорожки").assertIsFocused()
+        compose.onNodeWithText(appText(R.string.player_audio_tracks)).assertIsFocused()
         key(Key.DirectionCenter)
         assertTrue(panel)
         assertEquals(0, exits)
@@ -324,7 +326,7 @@ class TvRemoteControlsTest {
         compose.runOnIdle {status=bufferingStatus(firstFrame=true,elapsedMs=30_000)}
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithTag("playback-buffering").assertIsDisplayed()
-        compose.onNodeWithText("Отменить").assertDoesNotExist()
+        compose.onNodeWithTag("player-skip-cancel").assertDoesNotExist()
         compose.onNodeWithTag("player-tracks").assertIsFocused()
         captureBuffering("tv-prolonged-buffering-focus")
         pressBack();assertEquals(1,exits)
@@ -351,8 +353,8 @@ class TvRemoteControlsTest {
         captureBuffering("tv-white-frame")
         compose.runOnIdle {frame=Color.Black}
         captureBuffering("tv-black-frame")
-        compose.onNodeWithContentDescription("Пауза").assertExists()
-        compose.onAllNodesWithText("Пауза",useUnmergedTree=true).assertCountEquals(0)
+        compose.onNodeWithContentDescription(appText(R.string.player_pause)).assertExists()
+        compose.onAllNodesWithText(appText(R.string.player_pause),useUnmergedTree=true).assertCountEquals(0)
     }
 
 }

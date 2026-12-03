@@ -141,8 +141,8 @@ class Settings(private val context: Context) {
     }
 }
 fun encodeConfig(c: Config,includeAccount:Boolean=true): String {
-    require(c.releaseApi in setOf("auto","torznab","jacred","prowlarr")) {"Неизвестный API поиска"}
-    require(c.managed||c.hasSearchIndexerIds()) {"Укажите числовые ID индексаторов Prowlarr"}
+    require(c.releaseApi in setOf("auto","torznab","jacred","prowlarr")) {appTextOr(R.string.core_unknown_search_api, "Неизвестный API поиска")}
+    require(c.managed||c.hasSearchIndexerIds()) {appTextOr(R.string.core_enter_numeric_prowlarr_indexer_ids, "Укажите числовые ID индексаторов Prowlarr")}
     listOf(c.jackett,c.torrServer).filter {it.isNotBlank()}.forEach {endpoint(it)}
     val indexers=org.json.JSONArray()
     c.indexers.split(',').map {it.trim()}.filter {it.isNotBlank()}.forEach {id ->
@@ -151,7 +151,7 @@ fun encodeConfig(c: Config,includeAccount:Boolean=true): String {
         indexers.put(JSONObject().put("id",id).put("torznabPath",path).put("enabled",true))
     }
     require(c.connectionMode in setOf("direct","managed"))
-    if(c.managedUrl.isNotBlank()) require(endpoint(c.managedUrl).scheme=="https") {"MJWatch требует HTTPS"}
+    if(c.managedUrl.isNotBlank()) require(endpoint(c.managedUrl).scheme=="https") {appTextOr(R.string.core_mjwatch_requires_https, "MJWatch требует HTTPS")}
     return JSONObject().put("schemaVersion",2).put("connectionMode",c.connectionMode).put("managedUrl",c.managedUrl).put("serverId",if(includeAccount)c.serverId else "").put("userId",if(includeAccount)c.userId else "").put("demo",c.demo)
         .put("jackett",JSONObject().put("baseUrl",c.jackett).put("api",c.releaseApi).put("credentialRef","jackett-api-key").put("indexers",indexers))
         .put("releaseSearch",JSONObject().put("mode",c.releaseSearchMode.id).put("managedProvider",c.managedSearchProvider.id))
@@ -161,10 +161,10 @@ fun encodeConfig(c: Config,includeAccount:Boolean=true): String {
         .put("appearance",JSONObject().put("theme",c.theme).put("motion","system")).toString(2)
 }
 fun decodeConfig(raw: String): Config {
-    val j=JSONObject(raw);require(j.optInt("schemaVersion",1) in 1..2) {"Неизвестная версия конфигурации"}
+    val j=JSONObject(raw);require(j.optInt("schemaVersion",1) in 1..2) {appTextOr(R.string.core_unknown_configuration_version, "Неизвестная версия конфигурации")}
     val jackett=j.optJSONObject("jackett");val server=j.optJSONObject("torrServer")
     val api=jackett?.optString("api","auto") ?: j.optString("releaseApi","auto")
-    require(api in setOf("auto","torznab","jacred","prowlarr")) {"Неизвестный API поиска"}
+    require(api in setOf("auto","torznab","jacred","prowlarr")) {appTextOr(R.string.core_unknown_search_api, "Неизвестный API поиска")}
     val search=j.optJSONObject("releaseSearch")
     val sources=jackett?.optJSONArray("indexers") ?: org.json.JSONArray();val paths=mutableMapOf<String,String>()
     for(i in 0 until sources.length()) {val source=sources.getJSONObject(i);if(source.optBoolean("enabled",true)) {
@@ -210,7 +210,7 @@ class SecretStore(context: Context) {
             val c=Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE,secret)
             editor.putString(name,Base64.encodeToString(c.iv+c.doFinal(value.toByteArray()),Base64.NO_WRAP))
         }
-        check(editor.commit()) {"Не удалось сохранить секрет"}
+        check(editor.commit()) {appTextOr(R.string.core_the_secret_could_not_be_saved, "Не удалось сохранить секрет")}
     }
     fun get(name: String): String = runCatching {prefs.getString(name, null)?.let {
         val bytes=Base64.decode(it, Base64.NO_WRAP); val c=Cipher.getInstance("AES/GCM/NoPadding")

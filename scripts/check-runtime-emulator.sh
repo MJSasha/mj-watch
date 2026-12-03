@@ -11,6 +11,13 @@ if [ "$module" = core ]; then
     ./gradlew --profile --build-cache :core:connectedDebugAndroidTest :app-mobile:assembleDebug :app-mobile:assembleDebugAndroidTest
     bash scripts/check-offline-emulator.sh
 else
+    case "$module" in
+        app-mobile|app-tv)
+            # The existing UI assertions use the Russian copy on both AVDs.
+            ./gradlew --build-cache ":${module}:installDebug"
+            adb shell cmd locale set-app-locales "dev.mjwatch.${module#app-}" --locales ru
+            ;;
+    esac
     ./gradlew --profile --build-cache ":${module}:connectedDebugAndroidTest" \
         "-Pandroid.testInstrumentationRunnerArguments.numShards=$shards" \
         "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$shard"

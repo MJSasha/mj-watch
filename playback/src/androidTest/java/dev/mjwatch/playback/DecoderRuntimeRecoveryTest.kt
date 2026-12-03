@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.*
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.*
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.mjwatch.core.appText
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -56,7 +57,7 @@ class DecoderRuntimeRecoveryTest {
                 PlaybackActivity::class.java.getDeclaredMethod("showPlaybackFailure", PlaybackException::class.java, String::class.java)
                     .apply { isAccessible = true }.invoke(activity, failure, null)
             }
-            compose.onNodeWithText("Аудиодорожки").performClick()
+            compose.onNodeWithText(appText(R.string.player_audio_tracks)).performClick()
             scenario.onActivity { activity ->
                 val panel = PlaybackActivity::class.java.getDeclaredField("panel").apply { isAccessible = true }
                     .get(activity) as android.app.AlertDialog

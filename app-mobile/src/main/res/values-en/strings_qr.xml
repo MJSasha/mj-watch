@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qr_scanner_prompt">Point the camera at the QR code on the new device</string>
+</resources>

@@ -190,6 +190,9 @@ class PlaybackActivity : ComponentActivity() {
     private var startupExpectedBytes = startupByteTarget(0, 0, INITIAL_BUFFER_MS)
 
     private lateinit var db: WatchDatabase
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         diagnostics = Diagnostics.get(this)
@@ -277,7 +280,7 @@ class PlaybackActivity : ComponentActivity() {
                 dataSource=DataSource.Factory {FileDataSource()}
             } else {
                 if(!validStreamUri(uri,config)) {
-                    status=PlaybackStatus("Подключение изменено","Вернитесь к карточке и выберите раздачу заново.");return@launch
+                    status=PlaybackStatus(appText(R.string.player_connection_changed),appText(R.string.player_select_release_again));return@launch
                 }
                 val managedApi=if(config.managed&&!uri.startsWith("asset:")) {
                     try {
@@ -285,7 +288,7 @@ class PlaybackActivity : ComponentActivity() {
                     } catch(e:CancellationException) {throw e}
                     catch(e:Exception) {
                         diagnostics.failure(Diagnostics.Event.PLAYBACK_PREPARATION,e)
-                        status=PlaybackStatus("Сессия недоступна","Вернитесь в аккаунт и проверьте подключение.")
+                        status=PlaybackStatus(appText(R.string.player_session_unavailable),appText(R.string.player_check_account_connection))
                         return@launch
                     }
                 } else null
@@ -390,7 +393,7 @@ class PlaybackActivity : ComponentActivity() {
                                 ) advanceAfterCredits(automatic = true)
                             }
                         }
-                        status=PlaybackStatus("Просмотр завершён")
+                        status=PlaybackStatus(appText(R.string.player_playback_finished))
                     }
                 }
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -426,7 +429,7 @@ class PlaybackActivity : ComponentActivity() {
                     if(streamStopped){showPlaybackFailure(error);return}
                     if(recovered) {
                         terminalError=false;startedAt=System.currentTimeMillis()
-                        status=PlaybackStatus("Восстанавливаем декодер","Пробуем совместимый режим или другой декодер.",loading=true,compact=firstFrame)
+                        status=PlaybackStatus(appText(R.string.player_decoder_recovery),appText(R.string.player_try_compatible_decoder),loading=true,compact=firstFrame)
                         return
                     }
                     val http=generateSequence<Throwable>(error) {it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
@@ -452,7 +455,7 @@ class PlaybackActivity : ComponentActivity() {
                             "ms=$elapsed offline=$offline first_frame=$firstFrame recovery=$decoderRecoveryPending"
                         }
                         decoderRecoveryPending=null
-                        terminalError=true;recoveryJob?.cancel();if(firstFrame)frozenFrame.hold(waitForFirstFrame=true);player.stop();status=if(offline) localFailureStatus(retry=true) else PlaybackStatus("Не удалось загрузить видео","Повторите попытку или выберите другую раздачу.",retry=true)
+                        terminalError=true;recoveryJob?.cancel();if(firstFrame)frozenFrame.hold(waitForFirstFrame=true);player.stop();status=if(offline) localFailureStatus(retry=true) else PlaybackStatus(appText(R.string.player_video_load_failed),appText(R.string.player_retry_or_use_different_release),retry=true)
                     }
                     else if(!offline&&elapsed>=30_000) status=bufferingStatus(firstFrame,elapsed)
                 }
@@ -648,7 +651,7 @@ class PlaybackActivity : ComponentActivity() {
         intent.putExtra("uri",episode.uri).putExtra("path",path).putExtra("fileId",fileId).putExtra("contentKey",contentIdentity)
         intent.removeExtra("segmentSeason")
         intent.removeExtra("segmentEpisode")
-        controlsVisible=true;status=PlaybackStatus("Готовим видео","Загружаем серию",loading=true)
+        controlsVisible=true;status=PlaybackStatus(appText(R.string.player_preparing_video),appText(R.string.player_episode_loading),loading=true)
         episodeLoad=scope.launch {
             previousWrite?.join()
             val progress=if(config.historyEnabled)withContext(Dispatchers.IO) {db.syncDao().resumeProgress(config.scope,releaseId,contentIdentity.ifBlank {"$releaseId|$path"})} else null
@@ -724,8 +727,8 @@ class PlaybackActivity : ComponentActivity() {
         } else {
             terminalError=true
             status=if(offline) localFailureStatus() else PlaybackStatus(
-                "Не удалось запустить видео",
-                "Поток закончился до первого кадра. Повторите попытку или выберите другую раздачу.",
+                appText(R.string.player_video_start_failed),
+                appText(R.string.player_ended_before_first_frame),
                 retry=true,
             )
         }
@@ -743,8 +746,8 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun localFailureStatus(error:PlaybackException?=null,retry:Boolean=false):PlaybackStatus {
-        val diagnostic=error?.let {"Код: ${it.errorCode}"}.orEmpty()
-        return PlaybackStatus("Не удалось открыть загрузку","Проверьте файл в загрузках и скачайте его заново при необходимости.",
+        val diagnostic=error?.let {appText(R.string.player_error_code, it.errorCode)}.orEmpty()
+        return PlaybackStatus(appText(R.string.player_download_open_failed),appText(R.string.player_check_download_file),
             retry=retry,diagnostic=diagnostic)
     }
     private fun showPlaybackFailure(error:PlaybackException?=null,limitScope:String?=null) {
@@ -754,12 +757,12 @@ class PlaybackActivity : ComponentActivity() {
             return
         }
         if(streamWasStopped(error)) {
-            status=PlaybackStatus("Просмотр остановлен","Владелец сервера остановил этот просмотр. Нажмите «Повторить», чтобы открыть видео снова.",retry=true)
+            status=PlaybackStatus(appText(R.string.player_playback_stopped),appText(R.string.player_playback_stopped_by_owner),retry=true)
             return
         }
         (limitScope ?: streamLimitScope(error))?.let {status=streamLimitStatus(it);return}
         val format=(error as? ExoPlaybackException)?.rendererFormat
-        val details=format?.let {f->listOfNotNull(f.codecs,if(f.width>0&&f.height>0) "${f.width}×${f.height}" else null,if(f.channelCount>0) "Каналов: ${f.channelCount}" else null,error?.failedMediaCodec()?.name?.let {"Декодер: $it"}).joinToString(" · ")}.orEmpty()
+        val details=format?.let {f->listOfNotNull(f.codecs,if(f.width>0&&f.height>0) "${f.width}×${f.height}" else null,if(f.channelCount>0) appText(R.string.player_channel_count, f.channelCount) else null,error?.failedMediaCodec()?.name?.let {appText(R.string.player_decoder_name, it)}).joinToString(" · ")}.orEmpty()
         status=playbackFailureStatus(error?.errorCode,format?.sampleMimeType,details,offline)
     }
     private fun recoverPlayback(automatic:Boolean,restartFromBeginning:Boolean=false) {
@@ -775,7 +778,7 @@ class PlaybackActivity : ComponentActivity() {
         resetLoadingProgress()
         recoveryJob=scope.launch {
             while(isActive&&!released) {
-                status=PlaybackStatus("Восстанавливаем соединение",if(automatic)"Попытка ${retries+1} из 3" else "Подключаемся к потоку",loading=true,compact=firstFrame)
+                status=PlaybackStatus(appText(R.string.player_reconnecting),if(automatic)appText(R.string.player_reconnection_attempt, retries + 1) else appText(R.string.player_connecting_to_stream),loading=true,compact=firstFrame)
                 if(automatic||retries>0)delay(listOf(1000L,3000L,8000L)[retries.coerceAtMost(2)])
                 retries++
                 try {
@@ -785,7 +788,7 @@ class PlaybackActivity : ComponentActivity() {
                     val previousHandle=intent.getStringExtra("torrentHandle")
                     val source=withContext(Dispatchers.IO) {
                         val secrets=SecretStore(applicationContext)
-                        if(Settings(applicationContext).config.first().profileKey!=config.profileKey)error("Подключение изменено")
+                        if(Settings(applicationContext).config.first().profileKey!=config.profileKey)error(appText(R.string.player_connection_changed))
                         val managedApi=if(config.managed)ManagedApi(config,secrets).also {it.authorized("me")} else null
                         if(raw==null)null else {
                             val json=org.json.JSONObject(raw)
@@ -920,21 +923,21 @@ class PlaybackActivity : ComponentActivity() {
         val seasons = episodes.indices.groupBy { identities[it].season }
         if (seasons.isEmpty()) return
 
-        fun seasonLabel(season: Int?) = season?.let { "Сезон $it" } ?: "Сезон неизвестен"
+        fun seasonLabel(season: Int?) = season?.let { appText(R.string.player_season, it) } ?: appText(R.string.player_season_unknown)
         fun showSeason(season: Int?, focusSeasonPicker: Boolean = false) {
             val indices = seasons.getValue(season)
             val rows = indices.map { index ->
                 PlaybackMenuRow(episodes[index].episodeDisplayName(identities[index].episode),
-                    value = "Сейчас".takeIf { index == episodeIndex }, selected = index == episodeIndex)
+                    value = appText(R.string.player_currently_playing).takeIf { index == episodeIndex }, selected = index == episodeIndex)
             }
             val chooseSeason = if (seasons.size <= 1) null else seasonLabel(season) to {
                 val choices = seasons.keys.toList()
-                showPlaybackMenu("Сезоны", choices.map { PlaybackMenuRow(seasonLabel(it), opensMenu = true, selected = it == season) },
+                showPlaybackMenu(appText(R.string.player_seasons), choices.map { PlaybackMenuRow(seasonLabel(it), opensMenu = true, selected = it == season) },
                     selection = choices.indexOf(season), parent = { showSeason(season, focusSeasonPicker = true) }) { choice, _ ->
                     showSeason(choices[choice])
                 }
             }
-            showPlaybackMenu("Выбор серии", rows, selection = indices.indexOf(episodeIndex).coerceAtLeast(0),
+            showPlaybackMenu(appText(R.string.player_choose_episode), rows, selection = indices.indexOf(episodeIndex).coerceAtLeast(0),
                 headerAction = chooseSeason, focusHeaderAction = focusSeasonPicker) { row, _ -> switchEpisode(indices[row]) }
         }
         val currentSeason = identities.getOrNull(episodeIndex)?.season
@@ -953,8 +956,8 @@ class PlaybackActivity : ComponentActivity() {
         val labels = visibleChoices.map { (_, track) ->
             val (group, index) = track
             val format = group.getTrackFormat(index)
-            val kind = if (group.type == C.TRACK_TYPE_AUDIO) "Аудио" else "Субтитры"
-            "$kind: ${trackName(format.label, format.language)}"
+            val kind = if (group.type == C.TRACK_TYPE_AUDIO) appText(R.string.player_audio) else appText(R.string.player_subtitles)
+            appText(R.string.player_track_name, kind, trackName(format.label, format.language, AppLanguage.locale))
         }
         val labelCounts = labels.groupingBy { it }.eachCount()
         val trackRows = visibleChoices.mapIndexed { position, (_, track) ->
@@ -964,10 +967,10 @@ class PlaybackActivity : ComponentActivity() {
             val number = (position + 1).toString().takeIf { labelCounts.getValue(label) > 1 }
             PlaybackMenuRow(label, icon, value = number, selected = group.isTrackSelected(index))
         }
-        val rows = if (audioRecovery) trackRows + PlaybackMenuRow("Продолжить без звука", Icons.Outlined.VolumeOff)
-            else listOf(PlaybackMenuRow("Субтитры выключены", Icons.Outlined.SubtitlesOff,
+        val rows = if (audioRecovery) trackRows + PlaybackMenuRow(appText(R.string.player_continue_without_audio), Icons.Outlined.VolumeOff)
+            else listOf(PlaybackMenuRow(appText(R.string.player_subtitles_off), Icons.Outlined.SubtitlesOff,
                 selected=choices.none {(group,index)->group.type==C.TRACK_TYPE_TEXT&&group.isTrackSelected(index)})) + trackRows
-        showPlaybackMenu(if (audioRecovery) "Аудиодорожки" else "Аудио и субтитры",rows) {which,_ ->
+        showPlaybackMenu(if (audioRecovery) appText(R.string.player_audio_tracks) else appText(R.string.player_audio_and_subtitles),rows) {which,_ ->
             val builder=player.trackSelectionParameters.buildUpon()
             val selected=visibleChoices.getOrNull(if (audioRecovery) which else which-1)
             val preferences=getSharedPreferences("playback-preferences",MODE_PRIVATE)
@@ -1038,24 +1041,24 @@ class PlaybackActivity : ComponentActivity() {
         }.filter {it>0}.distinct().sortedDescending()
         val fitModes=listOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL)
-        val fitLabels=listOf("Вписать","Заполнить","Растянуть")
+        val fitLabels=listOf(appText(R.string.player_fit),appText(R.string.player_fill),appText(R.string.player_stretch))
         val autoNext=preferences.getBoolean("auto-next",true)
         val heightLimit=preferences.getInt("max-video-height",Int.MAX_VALUE)
         val rows=buildList {
-            add(PlaybackMenuRow("Скорость",Icons.Outlined.Speed,formatPlaybackSpeed(player.playbackParameters.speed),opensMenu=true))
-            add(PlaybackMenuRow("Масштаб",Icons.Outlined.AspectRatio,fitLabels.getOrNull(fitModes.indexOf(view.resizeMode)),opensMenu=true))
-            add(PlaybackMenuRow("Автопереход",Icons.Outlined.SkipNext,if(autoNext)"Вкл" else "Выкл",selected=autoNext))
-            add(PlaybackMenuRow("Пропуск фрагментов",Icons.Outlined.FastForward,opensMenu=true))
-            add(PlaybackMenuRow("Буфер",Icons.Outlined.Storage,preferences.getInt("buffer-mib", 0).let { if (it == 0) "Авто" else "$it МиБ" },opensMenu=true))
-            if(heights.size>1)add(PlaybackMenuRow("Качество",Icons.Outlined.HighQuality,
-                if(heightLimit==Int.MAX_VALUE)"Авто" else "До ${heightLimit}p",opensMenu=true))
+            add(PlaybackMenuRow(appText(R.string.player_speed),Icons.Outlined.Speed,formatPlaybackSpeed(player.playbackParameters.speed),opensMenu=true))
+            add(PlaybackMenuRow(appText(R.string.player_scaling),Icons.Outlined.AspectRatio,fitLabels.getOrNull(fitModes.indexOf(view.resizeMode)),opensMenu=true))
+            add(PlaybackMenuRow(appText(R.string.player_autoplay_next_episode),Icons.Outlined.SkipNext,if(autoNext)appText(R.string.player_on_short) else appText(R.string.player_off_short),selected=autoNext))
+            add(PlaybackMenuRow(appText(R.string.player_skip_segments),Icons.Outlined.FastForward,opensMenu=true))
+            add(PlaybackMenuRow(appText(R.string.player_buffer),Icons.Outlined.Storage,preferences.getInt("buffer-mib", 0).let { if (it == 0) appText(R.string.player_auto) else appText(R.string.player_buffer_mib, it) },opensMenu=true))
+            if(heights.size>1)add(PlaybackMenuRow(appText(R.string.player_quality),Icons.Outlined.HighQuality,
+                if(heightLimit==Int.MAX_VALUE)appText(R.string.player_auto) else appText(R.string.player_maximum_resolution, heightLimit),opensMenu=true))
         }
-        showPlaybackMenu("Параметры видео",rows,selection=selection) {which,_ ->
+        showPlaybackMenu(appText(R.string.player_video_settings),rows,selection=selection) {which,_ ->
             val returnToVideo = { videoSettings(which) }
             when(which) {
             0 -> {
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
-                showPlaybackMenu("Скорость",speeds.map {
+                showPlaybackMenu(appText(R.string.player_speed),speeds.map {
                     PlaybackMenuRow(formatPlaybackSpeed(it),selected=player.playbackParameters.speed==it)
                 }, parent = returnToVideo) {selection,_ ->
                     val speed=speeds[selection]
@@ -1063,7 +1066,7 @@ class PlaybackActivity : ComponentActivity() {
                     preferences.edit().putFloat("speed",speed).apply()
                 }
             }
-            1 -> showPlaybackMenu("Масштаб",fitLabels.mapIndexed {index,label->
+            1 -> showPlaybackMenu(appText(R.string.player_scaling),fitLabels.mapIndexed {index,label->
                 PlaybackMenuRow(label,selected=view.resizeMode==fitModes[index])
             }, parent = returnToVideo) {selection,_ ->
                 view.resizeMode=fitModes[selection]
@@ -1075,19 +1078,19 @@ class PlaybackActivity : ComponentActivity() {
                 val maximum=bufferPlan.maximumBytes/1048576
                 val choices=(listOf(16,32,64,128).filter{it<=maximum}+maximum).distinct().sorted()
                 val saved=preferences.getInt("buffer-mib",0)
-                val options=listOf(PlaybackMenuRow("Авто",value="${bufferPlan.recommendedBytes/1048576} МиБ",selected=saved==0))+
-                    choices.map {PlaybackMenuRow("$it МиБ",value=if(it==maximum)"Максимум" else null,selected=it==saved)}
+                val options=listOf(PlaybackMenuRow(appText(R.string.player_auto),value=appText(R.string.player_buffer_mib, bufferPlan.recommendedBytes / 1048576),selected=saved==0))+
+                    choices.map {PlaybackMenuRow(appText(R.string.player_buffer_mib, it),value=if(it==maximum)appText(R.string.player_maximum) else null,selected=it==saved)}
                 val buffered=((player.bufferedPosition-player.currentPosition).coerceAtLeast(0)/1000)
-                showPlaybackMenu("Буфер",options, parent = returnToVideo,
-                    subtitle="Загружено $buffered с. Размер применяется при следующем запуске видео.") {selection,_ ->
+                showPlaybackMenu(appText(R.string.player_buffer),options, parent = returnToVideo,
+                    subtitle=appText(R.string.player_buffer_next_playback, buffered)) {selection,_ ->
                     preferences.edit().putInt("buffer-mib",if(selection==0)0 else choices[selection-1]).apply()
-                    Toast.makeText(this,"Буфер сохранён для следующего запуска видео",Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this,appText(R.string.player_buffer_saved),Toast.LENGTH_SHORT).show()
                 }
             }
             5 -> {
-                val options=listOf(PlaybackMenuRow("Авто",selected=heightLimit==Int.MAX_VALUE))+
-                    heights.map {PlaybackMenuRow("До ${it}p",selected=heightLimit==it)}
-                showPlaybackMenu("Качество",options,parent=returnToVideo) {selection,_ ->
+                val options=listOf(PlaybackMenuRow(appText(R.string.player_auto),selected=heightLimit==Int.MAX_VALUE))+
+                    heights.map {PlaybackMenuRow(appText(R.string.player_maximum_resolution, it),selected=heightLimit==it)}
+                showPlaybackMenu(appText(R.string.player_quality),options,parent=returnToVideo) {selection,_ ->
                     val limit=if(selection==0)Int.MAX_VALUE else heights[selection-1]
                     save()
                     player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(Int.MAX_VALUE,limit).build()
@@ -1101,14 +1104,14 @@ class PlaybackActivity : ComponentActivity() {
         val kinds=SegmentKind.entries
         val icons=listOf(Icons.Outlined.Movie,Icons.Outlined.History,Icons.Outlined.Subtitles,Icons.Outlined.SkipNext)
         val timing=preferences.autoSkip()
-        val startTitle="Начало автопропуска"
-        val durationTitle="Время отсчёта"
+        val startTitle=appText(R.string.player_auto_skip_start)
+        val durationTitle=appText(R.string.player_auto_skip_countdown)
         val options=listOf(
             PlaybackMenuRow(startTitle,Icons.Outlined.Timer,value=timing.start.label,opensMenu=true),
             PlaybackMenuRow(durationTitle,Icons.Outlined.Timer,value=autoSkipDurationLabel(timing.seconds),opensMenu=true),
         )+
             kinds.mapIndexed {index,kind->PlaybackMenuRow(kind.label,icons[index],selected=preferences.segmentEnabled(kind))}
-        showPlaybackMenu("Пропуск фрагментов",options,toggleRows=true,selection=selection,parent={videoSettings(3)},onCredits={
+        showPlaybackMenu(appText(R.string.player_skip_segments),options,toggleRows=true,selection=selection,parent={videoSettings(3)},onCredits={
             runCatching {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://skipdb.tv/license")))}
         }) {index,checked->
             when(index) {
@@ -1332,7 +1335,7 @@ private data class RememberedAudio(val language:String?,val label:String?,val or
     }
 }
 
-internal fun trackName(label:String?,language:String?):String {
-    val name=language?.takeIf {it.isNotBlank()&&it!="und"}?.let {java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.forLanguageTag("ru"))}?.takeIf {it.isNotBlank()}
-    return listOfNotNull(label?.takeIf {it.isNotBlank()&&it!="und"},name).distinct().joinToString(" · ").ifBlank {"язык не указан"}
+internal fun trackName(label:String?,language:String?,locale:java.util.Locale):String {
+    val name=language?.takeIf {it.isNotBlank()&&it!="und"}?.let {java.util.Locale.forLanguageTag(it).getDisplayLanguage(locale)}?.takeIf {it.isNotBlank()}
+    return listOfNotNull(label?.takeIf {it.isNotBlank()&&it!="und"},name).distinct().joinToString(" · ").ifBlank {appText(R.string.player_language_unknown)}
 }

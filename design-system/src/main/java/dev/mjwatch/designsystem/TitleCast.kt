@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -56,11 +58,11 @@ internal fun TitleCast(
                 Box(Modifier.padding(horizontal = inset, vertical = 16.dp)) {
                     val error = cast?.exceptionOrNull()
                     val message = if (config.managed && error is HttpFailure && error.status == 404) {
-                        "Для просмотра актёрского состава обновите сервер MJWatch."
+                        appText(R.string.watch_update_the_mjwatch_server_to_see_the)
                     } else {
-                        "Не удалось загрузить актёрский состав."
+                        appText(R.string.watch_could_not_load_cast)
                     }
-                    CreditsStatus(cast, "Загрузка актёрского состава…", "Актёрский состав пока недоступен.",
+                    CreditsStatus(cast, appText(R.string.watch_loading_cast), appText(R.string.watch_cast_is_unavailable),
                         message, tv) { attempt++ }
                 }
             } else {
@@ -130,18 +132,18 @@ private fun ActorFilmography(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(actor.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-                        Text("Фильмография", style = MaterialTheme.typography.titleMedium,
+                        Text(appText(R.string.watch_filmography), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = onClose, modifier = Modifier.focusRequester(closeFocus)
                         .tvFocusRing(tv, RoundedCornerShape(24.dp))) {
-                        Icon(Icons.Outlined.Close, "Закрыть фильмографию")
+                        Icon(Icons.Outlined.Close, appText(R.string.watch_close_filmography))
                     }
                 }
                 val titles = filmography?.getOrNull().orEmpty()
                 if (titles.isEmpty()) {
-                    CreditsStatus(filmography, "Загрузка фильмографии…", "Фильмография пока недоступна.",
-                        "Не удалось загрузить фильмографию.", tv) { attempt++ }
+                    CreditsStatus(filmography, appText(R.string.watch_loading_filmography), appText(R.string.watch_filmography_is_unavailable),
+                        appText(R.string.watch_could_not_load_filmography), tv) { attempt++ }
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(if (tv) 160.dp else 110.dp),
@@ -191,7 +193,7 @@ private fun CreditsStatus(
         result == null -> LoadingIndicator(loading)
         result.isFailure -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Action("Повторить загрузку", tv, secondary = true, onClick = retry)
+            Action(appText(R.string.watch_retry_loading), tv, secondary = true, onClick = retry)
         }
         else -> Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

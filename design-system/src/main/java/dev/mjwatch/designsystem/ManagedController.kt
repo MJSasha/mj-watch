@@ -80,20 +80,20 @@ class ManagedController(private val context:android.content.Context,private val 
   }
  }
  fun login(url:String,name:String,password:String,invite:String="")=run {
-  check(!PlaybackActivity.hasActivePlayback()) {"Остановите воспроизведение перед сменой аккаунта"}
+  check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_switching_accounts)}
   val c=config().copy(connectionMode="managed",managedUrl=url.trim(),demo=false,serverId="",userId="")
   val api=api(c);val result=if(invite.isBlank()) api.request("auth/login","POST",JSONObject().put("name",name).put("password",password).put("device",android.os.Build.MODEL)) else api.request("auth/accept-invite","POST",JSONObject().put("invite",invite).put("password",password).put("device",android.os.Build.MODEL))
   connected(c,result)
  }
  suspend fun connected(c:Config,result:JSONObject,expectedServerId:String="",expectedUserId:String="",expectedName:String="",caOverride:String?=null) {
-  check(!PlaybackActivity.hasActivePlayback()){ "Остановите воспроизведение перед сменой подключения" }
+  check(!PlaybackActivity.hasActivePlayback()){ appText(R.string.management_stop_playback_before_changing_the_connection) }
   val api=ManagedApi(c,secrets,caOverride)
   val me=api.request("me",headers=mapOf("Authorization" to "Bearer ${result.getString("accessToken")}"))
-  if((expectedServerId.isNotBlank()&&me.getString("serverId")!=expectedServerId)||(expectedUserId.isNotBlank()&&me.getString("userId")!=expectedUserId)||(expectedName.isNotBlank()&&me.getString("name")!=expectedName))throw java.io.IOException("Телефон подтвердил другой аккаунт. Обновите QR и повторите вход.")
+  if((expectedServerId.isNotBlank()&&me.getString("serverId")!=expectedServerId)||(expectedUserId.isNotBlank()&&me.getString("userId")!=expectedUserId)||(expectedName.isNotBlank()&&me.getString("name")!=expectedName))throw java.io.IOException(appText(R.string.management_the_phone_confirmed_a_different_account))
   val current=config()
   if(state.value.reauthRequired&&current.historyEnabled) {
    check(me.getString("serverId")==current.serverId&&me.getString("userId")==current.userId) {
-    "Войдите в тот же аккаунт, чтобы восстановить синхронизацию."
+    appText(R.string.management_sign_in_to_the_same_account)
    }
   }
   val saved=c.copy(serverId=me.getString("serverId"),userId=me.getString("userId"),metadataProvider="tmdb")
@@ -106,7 +106,7 @@ class ManagedController(private val context:android.content.Context,private val 
   if(caOverride!=null)secrets.put("ca:${api.base.origin()}",caOverride)
   settings.save(saved)
   settings.destination("home")
-  mutable.update {it.copy(scope=saved.scope,me=me,data=null,message="Подключение проверено",reauthRequired=false)}
+  mutable.update {it.copy(scope=saved.scope,me=me,data=null,message=appText(R.string.management_connection_verified),reauthRequired=false)}
  }
  fun load(path:String)=run {
   val api=api();val me=api.authorized("me")
@@ -116,7 +116,7 @@ class ManagedController(private val context:android.content.Context,private val 
   val data=try {api.authorized(path)} catch(e:HttpFailure) {
    if(jacred&&e.status==404&&config().scope==api.config.scope) {
     mutable.update {it.copy(me=me,data=null)}
-    throw java.io.IOException("Для диагностики JacRed обновите сервер MJWatch до 0.1.15 или новее.",e)
+    throw java.io.IOException(appText(R.string.management_for_jacred_diagnostics_update_the_mjwatch),e)
    }
    throw e
   }
@@ -134,17 +134,17 @@ class ManagedController(private val context:android.content.Context,private val 
    mutable.update {it.copy(data=fresh)}
    return@run
   }
-  mutable.update {it.copy(data=data,message="Операция подтверждена сервером")}
+  mutable.update {it.copy(data=data,message=appText(R.string.management_operation_confirmed_by_the_server))}
   if(reload!=null){val fresh=api.authorized(reload);mutable.update {it.copy(data=fresh)}}
  }
  fun logout(clearCache:Boolean,onComplete:()->Unit={})=run {
-  check(!PlaybackActivity.hasActivePlayback()) {"Остановите воспроизведение перед выходом"}
+  check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_signing_out)}
   val c=config();syncJob?.cancel();observer?.cancel();runCatching {api(c).authorized("auth/logout","POST")};val origin=endpoint(c.managedUrl).origin();secrets.put("access:$origin:${c.scope}","");secrets.put("refresh:$origin:${c.scope}","")
   if(clearCache) SyncEngine(api(c),db.syncDao()).clearCache()
-  settings.save(c.copy(connectionMode="direct",serverId="",userId=""));mutable.value=ManagedState(message="Вы вышли из аккаунта")
+  settings.save(c.copy(connectionMode="direct",serverId="",userId=""));mutable.value=ManagedState(message=appText(R.string.management_you_signed_out))
   withContext(Dispatchers.Main.immediate) {onComplete()}
  }
- fun direct(deleteHistory:Boolean)=run {check(!PlaybackActivity.hasActivePlayback()) {"Остановите воспроизведение перед сменой режима"};val c=config();if(c.managed){syncJob?.cancel();val origin=endpoint(c.managedUrl).origin();runCatching {api(c).authorized("auth/logout","POST")};secrets.put("access:$origin:${c.scope}","");secrets.put("refresh:$origin:${c.scope}","")};if(deleteHistory)db.dao().clearLegacyHistory();settings.handleLegacyHistory();val provider=if(c.managed)JSONObject(context.getSharedPreferences("profile-playback-preferences",0).getString("direct","{}") ?: "{}").optString("metadataProvider","none") else c.metadataProvider;settings.save(c.copy(connectionMode="direct",serverId="",userId="",metadataProvider=provider));mutable.value=ManagedState()}
+ fun direct(deleteHistory:Boolean)=run {check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_changing_the_mode)};val c=config();if(c.managed){syncJob?.cancel();val origin=endpoint(c.managedUrl).origin();runCatching {api(c).authorized("auth/logout","POST")};secrets.put("access:$origin:${c.scope}","");secrets.put("refresh:$origin:${c.scope}","")};if(deleteHistory)db.dao().clearLegacyHistory();settings.handleLegacyHistory();val provider=if(c.managed)JSONObject(context.getSharedPreferences("profile-playback-preferences",0).getString("direct","{}") ?: "{}").optString("metadataProvider","none") else c.metadataProvider;settings.save(c.copy(connectionMode="direct",serverId="",userId="",metadataProvider=provider));mutable.value=ManagedState()}
  suspend fun record(c:Config,kind:String,key:String,json:JSONObject,operation:String="put") {
   if(!c.historyEnabled||config().scope!=c.scope)return
   try {SyncEngine(api(c),db.syncDao()).enqueue(kind,key,json,operation)}
@@ -181,7 +181,7 @@ class ManagedController(private val context:android.content.Context,private val 
     if(settings.config.first().let {it.scope!=c.scope||it.managedUrl!=c.managedUrl})return@withLock false
    }
    restorePreferences(c)
-   mutable.update {it.copy(me=me,syncedAt=System.currentTimeMillis(),syncMessage=if(it.pending.any {p->p.conflict.isNotBlank()}) "Есть конфликт" else if(it.pending.isEmpty()) "Синхронизировано" else "Сохранено на устройстве",moveStatus=it.moveStatus?.let {ServerMoveStatus.CONNECTED},reauthRequired=false)}
+   mutable.update {it.copy(me=me,syncedAt=System.currentTimeMillis(),syncMessage=if(it.pending.any {p->p.conflict.isNotBlank()}) appText(R.string.management_conflict_detected) else if(it.pending.isEmpty()) appText(R.string.management_synced) else appText(R.string.management_saved_on_this_device),moveStatus=it.moveStatus?.let {ServerMoveStatus.CONNECTED},reauthRequired=false)}
    true
   } catch(e:ServerMove) {
    mutable.update {it.copy(moveStatus=ServerMoveStatus.CHECKING,syncedAt=0,syncMessage="")}
@@ -204,25 +204,25 @@ class ManagedController(private val context:android.content.Context,private val 
   if(state.value.busy) {
    scope.launch(Dispatchers.IO) {
     val deleted=deleteBackupDocument(uri)
-    mutable.update {it.copy(message=if(deleted) "Дождитесь завершения операции и повторите скачивание" else "Скачивание не началось. Удалите пустой файл резервной копии")}
+    mutable.update {it.copy(message=if(deleted) appText(R.string.management_wait_for_the_operation_to_finish) else appText(R.string.management_the_download_did_not_start_delete))}
    }
    return
   }
   run {
    try {
-    val out=context.contentResolver.openOutputStream(uri,"wt") ?: throw IOException("Не удалось открыть файл резервной копии")
+    val out=context.contentResolver.openOutputStream(uri,"wt") ?: throw IOException(appText(R.string.management_could_not_open_the_backup_file))
     out.use {api().downloadBackup(id,password,expectedSize,it)}
    } catch(e:Exception) {
     val deleted=deleteBackupDocument(uri)
     if(e is CancellationException||deleted) throw e
-    throw IOException("${safeError(e)}. Удалите неполный файл резервной копии",e)
+    throw IOException(appText(R.string.management_delete_the_incomplete_backup_file, (safeError(e)).toString()),e)
    }
-   mutable.update {it.copy(message="Зашифрованный архив скачан")}
+   mutable.update {it.copy(message=appText(R.string.management_encrypted_archive_downloaded))}
   }
  }
  fun syncNow()=run {sync(config())}
  fun resolve(p:OutboxEntry,useLocal:Boolean)=run {SyncEngine(api(),db.syncDao()).resolve(p,useLocal);sync(config())}
- fun importLegacy()=run {val c=config();require(c.historyEnabled);val engine=SyncEngine(api(c),db.syncDao());db.dao().library().first().filter {it.openedAt>0}.forEach {engine.enqueue("opening",it.id,it.syncJson())};db.dao().library().first().filter {it.bookmarked}.forEach {engine.enqueue("favorite",it.id,it.syncJson())};db.dao().progress().first().forEach {engine.enqueue("progress",it.key,it.syncJson())};engine.sync();mutable.update {it.copy(message="Импорт завершён")}}
+ fun importLegacy()=run {val c=config();require(c.historyEnabled);val engine=SyncEngine(api(c),db.syncDao());db.dao().library().first().filter {it.openedAt>0}.forEach {engine.enqueue("opening",it.id,it.syncJson())};db.dao().library().first().filter {it.bookmarked}.forEach {engine.enqueue("favorite",it.id,it.syncJson())};db.dao().progress().first().forEach {engine.enqueue("progress",it.key,it.syncJson())};engine.sync();mutable.update {it.copy(message=appText(R.string.management_import_complete))}}
  private var pairingJob:Job?=null
  private var pairingGeneration=0
  fun importTvSetup(uri:android.net.Uri) {
@@ -233,10 +233,10 @@ class ManagedController(private val context:android.content.Context,private val 
   pairingJob=scope.launch(Dispatchers.IO) {try {
   val raw=context.contentResolver.openInputStream(uri)?.use {input->
    val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(4096)
-   while(true){val n=input.read(buffer);if(n<0)break;require(out.size()+n<=65536){"Файл слишком большой"};out.write(buffer,0,n)}
+   while(true){val n=input.read(buffer);if(n<0)break;require(out.size()+n<=65536){appText(R.string.management_file_is_too_large)};out.write(buffer,0,n)}
    out.toString("UTF-8")
-  } ?: error("Не удалось открыть файл настроек")
-  val setup=try{decodeManagedTvSetup(raw)}catch(e:Exception){throw java.io.IOException("Файл настроек TV не распознан. Сохраните его заново на телефоне.")}
+  } ?: error(appText(R.string.management_could_not_open_the_settings_file))
+  val setup=try{decodeManagedTvSetup(raw)}catch(e:Exception){throw java.io.IOException(appText(R.string.management_tv_settings_file_not_recognized_save))}
   ensureActive()
   mutable.update {it.copy(pairingSetup=setup)}
   }catch(e:CancellationException){throw e}
@@ -252,8 +252,8 @@ class ManagedController(private val context:android.content.Context,private val 
  fun exportTvSetup(uri:android.net.Uri)=run {
   val c=config();require(c.managed)
   val raw=encodeManagedTvSetup(c.managedUrl,secrets.get("ca:${endpoint(c.managedUrl).origin()}"))
-  context.contentResolver.openOutputStream(uri)?.use {it.write(raw.toByteArray(Charsets.UTF_8))} ?: error("Не удалось сохранить файл")
-  mutable.update {it.copy(message="Настройки TV сохранены. Перенесите файл на телевизор и выберите «Импортировать настройки».")}
+  context.contentResolver.openOutputStream(uri)?.use {it.write(raw.toByteArray(Charsets.UTF_8))} ?: error(appText(R.string.management_could_not_save_the_file))
+  mutable.update {it.copy(message=appText(R.string.management_tv_settings_saved_transfer_the_file))}
  }
  fun startPairing(url:String,expectedServerId:String="",expectedUserId:String="",expectedName:String="") {
   if(state.value.busy)return
@@ -262,7 +262,7 @@ class ManagedController(private val context:android.content.Context,private val 
   mutable.update {it.copy(busy=true,message="",pairing=null)}
   pairingJob=scope.launch(Dispatchers.IO) {
    try {
-    check(!PlaybackActivity.hasActivePlayback()) {"Остановите воспроизведение перед сменой подключения"}
+    check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_changing_the_connection)}
     val c=config().copy(connectionMode="managed",managedUrl=url.trim(),demo=false,serverId="",userId="")
     val api=api(c)
     val result=api.request("pairing","POST",JSONObject().put("device",android.os.Build.MODEL))
@@ -278,9 +278,9 @@ class ManagedController(private val context:android.content.Context,private val 
       return@launch
      }
     }
-    mutable.update {it.copy(message="Код истёк. Получите новый код и введите его на телефоне.")}
+    mutable.update {it.copy(message=appText(R.string.management_the_code_expired_get_a_new))}
    }catch(e:CancellationException){throw e}
-   catch(e:Exception){if(generation==pairingGeneration)mutable.update {it.copy(message=if(e.message?.contains("TLS")==true) "Не удалось проверить сертификат сервера. Проверьте адрес сервера на телефоне и обновите QR на TV." else safeError(e))}}
+   catch(e:Exception){if(generation==pairingGeneration)mutable.update {it.copy(message=if(e.message?.contains("TLS")==true) appText(R.string.management_could_not_verify_the_server_certificate) else safeError(e))}}
    finally {if(generation==pairingGeneration)mutable.update {it.copy(pairing=null,busy=false)}}
   }
  }

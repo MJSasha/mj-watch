@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -61,7 +63,7 @@ internal val TvPosterClearance=8.dp
             }
         }.semantics {
             if(blocked) disabled()
-            if(loading) {stateDescription="Выполняется";progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate}
+            if(loading) {stateDescription=appText(R.string.watch_in_progress);progressBarRangeInfo=ProgressBarRangeInfo.Indeterminate}
         },
         shape=ButtonDefaults.shape(shape=shape),
         scale=ButtonDefaults.scale(focusedScale=1f,pressedScale=1f,disabledScale=1f,focusedDisabledScale=1f),

@@ -1,5 +1,6 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -74,8 +75,8 @@ internal fun ServerResourcesScreen(config: Config, secrets: SecretStore, tv: Boo
                     history = emptyList()
                 }
                 error = when (status) {
-                    404 -> "Для мониторинга обновите сервер MJWatch до 0.1.16."
-                    403 -> "Ресурсы сервера доступны администратору."
+                    404 -> appText(R.string.management_update_the_mjwatch_server_to_0)
+                    403 -> appText(R.string.management_server_resources_are_available_to_administrators)
                     else -> safeError(failure)
                 }
                 if (status in setOf(401, 403, 404)) break
@@ -91,7 +92,7 @@ internal fun ServerResourcesScreen(config: Config, secrets: SecretStore, tv: Boo
 
 @Composable
 private fun ClientDiagnosticsHistory(config: Config, secrets: SecretStore, tv: Boolean) {
-    SettingsDisclosure("Диагностика устройств", "События телефона, планшета и ТВ", Icons.Outlined.Info, tv) {
+    SettingsDisclosure(appText(R.string.management_device_diagnostics), appText(R.string.management_phone_tablet_and_tv_events), Icons.Outlined.Info, tv) {
         val scope = rememberCoroutineScope()
         var events by remember { mutableStateOf<JSONArray?>(null) }
         var before by remember { mutableLongStateOf(0) }
@@ -114,20 +115,20 @@ private fun ClientDiagnosticsHistory(config: Config, secrets: SecretStore, tv: B
                     when ((failure as? HttpFailure)?.status) {
                         401, 403 -> { events = null; before = 0 }
                     }
-                    error = if ((failure as? HttpFailure)?.status == 404) "Обновите сервер для просмотра журнала" else safeError(failure)
+                    error = if ((failure as? HttpFailure)?.status == 404) appText(R.string.management_update_the_server_to_view_the) else safeError(failure)
                 } finally {
                     loading = false
                 }
             }
         }
-        Action("Последние события", tv, secondary = true, enabled = !loading, loading = loading) { load(0) }
+        Action(appText(R.string.management_recent_events), tv, secondary = true, enabled = !loading, loading = loading) { load(0) }
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
         val page = events
-        if (page != null && page.length() == 0) SettingsHint("На сервере пока нет событий")
+        if (page != null && page.length() == 0) SettingsHint(appText(R.string.management_no_server_events_yet))
         val format = remember { DateTimeFormatter.ofPattern("dd.MM HH:mm:ss").withZone(ZoneId.systemDefault()) }
         if (page != null) for (index in 0 until page.length()) {
             val row = page.getJSONObject(index)
-            val device = when (row.optString("deviceType")) { "tv" -> "ТВ"; "tablet" -> "Планшет"; else -> "Телефон" }
+            val device = when (row.optString("deviceType")) { "tv" -> appText(R.string.management_tv); "tablet" -> appText(R.string.management_tablet); else -> appText(R.string.management_phone) }
             val time = format.format(Instant.ofEpochSecond(row.optLong("at")))
             Text("$time · $device · ${row.optString("event")}", style = MaterialTheme.typography.titleSmall)
             val fields = row.optJSONObject("fields")
@@ -137,7 +138,7 @@ private fun ClientDiagnosticsHistory(config: Config, secrets: SecretStore, tv: B
             if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall)
             HorizontalDivider()
         }
-        if (before > 0) Action("Более ранние события", tv, secondary = true, enabled = !loading) { load(before) }
+        if (before > 0) Action(appText(R.string.management_earlier_events), tv, secondary = true, enabled = !loading) { load(before) }
     }
 }
 
@@ -145,14 +146,14 @@ private fun ClientDiagnosticsHistory(config: Config, secrets: SecretStore, tv: B
 internal fun ServerResourcesPanel(
     data: JSONObject?, history: List<Float>, error: String, loading: Boolean, tv: Boolean, onRefresh: () -> Unit,
 ) {
-    SettingsCard("Состояние сервера", Icons.Outlined.Dns, tv) {
+    SettingsCard(appText(R.string.management_server_status), Icons.Outlined.Dns, tv) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     when {
-                        error.isNotBlank() -> "Не удалось обновить"
-                        data != null -> "Сервер отвечает"
-                        else -> "Подключаемся к серверу"
+                        error.isNotBlank() -> appText(R.string.management_could_not_refresh)
+                        data != null -> appText(R.string.management_server_is_responding)
+                        else -> appText(R.string.management_connecting_to_the_server)
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = when {
@@ -165,7 +166,7 @@ internal fun ServerResourcesPanel(
                     val time = Instant.ofEpochSecond(seconds).atZone(ZoneId.systemDefault())
                     DateTimeFormatter.ofPattern("HH:mm:ss").format(time)
                 }
-                Text(updated?.let { "Последнее обновление · $it" } ?: "Ожидаем первый замер",
+                Text(updated?.let { appText(R.string.management_last_updated, it.toString()) } ?: appText(R.string.management_waiting_for_the_first_measurement),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -173,7 +174,7 @@ internal fun ServerResourcesPanel(
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
                     IconButton(onClick = onRefresh, enabled = !loading || data != null, modifier = Modifier.tvFocusRing(tv)) {
-                        Icon(Icons.Outlined.Refresh, "Обновить ресурсы")
+                        Icon(Icons.Outlined.Refresh, appText(R.string.management_refresh_resources))
                     }
                 }
             }
@@ -189,15 +190,15 @@ internal fun ServerResourcesPanel(
     val ramAvailable = memory?.optLong("availableBytes", -1)?.takeIf { ramTotal != null && it in 0..ramTotal }
     val ramUsed = if (ramTotal != null && ramAvailable != null) ramTotal - ramAvailable else null
     val cpuCard: @Composable (Modifier) -> Unit = { modifier ->
-        ResourceCard(modifier, "Процессор", Icons.Outlined.Speed, cpuPercent, cpuPercent?.asPercent() ?: "—",
-            cores?.let { "Логических ядер: $it" } ?: "Данные процессора пока недоступны") {
+        ResourceCard(modifier, appText(R.string.management_cpu), Icons.Outlined.Speed, cpuPercent, cpuPercent?.asPercent() ?: "—",
+            cores?.let { appText(R.string.management_logical_cores, it.toString()) } ?: appText(R.string.management_cpu_data_is_not_available_yet)) {
             if (history.isNotEmpty()) CpuTrend(history)
         }
     }
     val ramCard: @Composable (Modifier) -> Unit = { modifier ->
         val value = if (ramUsed != null) "${sizeLabel(ramUsed)} / ${sizeLabel(ramTotal)}" else "—"
-        ResourceCard(modifier, "Оперативная память", Icons.Outlined.Memory, usedPercent(ramUsed, ramTotal), value,
-            ramAvailable?.let { "Доступно ${sizeLabel(it)}" } ?: "Данные памяти пока недоступны")
+        ResourceCard(modifier, appText(R.string.management_memory), Icons.Outlined.Memory, usedPercent(ramUsed, ramTotal), value,
+            ramAvailable?.let { appText(R.string.management_available, (sizeLabel(it)).toString()) } ?: appText(R.string.management_memory_data_is_not_available_yet))
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= 570.dp) {
@@ -215,7 +216,7 @@ internal fun ServerResourcesPanel(
 
     val disks = data?.optJSONArray("disks")
     if (disks == null || disks.length() == 0) {
-        ResourceCard(Modifier.fillMaxWidth(), "Диск", Icons.Outlined.Storage, null, "—", "Данные диска пока недоступны")
+        ResourceCard(Modifier.fillMaxWidth(), appText(R.string.management_disk), Icons.Outlined.Storage, null, "—", appText(R.string.management_disk_data_is_not_available_yet))
     } else {
         for (position in 0 until disks.length()) {
             val disk = disks.optJSONObject(position) ?: continue
@@ -224,9 +225,9 @@ internal fun ServerResourcesPanel(
             val available = disk.optLong("availableBytes")
             ResourceCard(
                 Modifier.fillMaxWidth(),
-                if (disk.optString("id") == "data") "Диск данных MJWatch" else "Системный диск",
+                if (disk.optString("id") == "data") appText(R.string.management_mjwatch_data_disk) else appText(R.string.management_system_disk),
                 Icons.Outlined.Storage, usedPercent(used, total),
-                "${sizeLabel(used)} / ${sizeLabel(total)}", "Доступно ${sizeLabel(available)}",
+                "${sizeLabel(used)} / ${sizeLabel(total)}", appText(R.string.management_available, (sizeLabel(available)).toString()),
             )
         }
     }
@@ -267,7 +268,7 @@ private fun CpuTrend(values: List<Float>) {
     val accent = MaterialTheme.colorScheme.primary
     Canvas(
         Modifier.size(width = 96.dp, height = 22.dp)
-            .semantics { contentDescription = "График загрузки процессора" }
+            .semantics { contentDescription = appText(R.string.management_cpu_usage_chart) }
     ) {
         val inset = 2.dp.toPx()
         val width = size.width - 2 * inset

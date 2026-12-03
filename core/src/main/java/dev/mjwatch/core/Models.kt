@@ -53,16 +53,21 @@ data class CastMember(val id: Long, val name: String, val character: String, val
 data class Metadata(val id: String, val title: String, val poster: String?, val overview: String?, val kind:String="movie", val year:Int?=null, val backdrop:String?=null, val animation:Boolean=false, val originalLanguage:String?=null, val genre:String?=null, val runtimeMinutes:Int?=null, val logo:String?=null, val originalTitle:String?=null, val tmdbRating:Double?=null)
 object NoMetadata : MetadataAdapter { override suspend fun search(query: String) = emptyList<Metadata>() }
 object DemoReleases : ReleaseRepository {
-    val items = listOf(Release("demo:orbit", "Тихая орбита • тестовое видео 720p", "Локальный fixture", seeds = 8),
-        Release("demo:series", "Тестовый сериал S01 • 1080p", "Локальный fixture", seeds = 0))
-    override suspend fun check() = "Демонстрация · сеть не используется"
+    val items get(): List<Release> {
+        val source = appTextOr(R.string.core_local_fixture, "Локальный fixture")
+        return listOf(
+            Release("demo:orbit", appTextOr(R.string.core_quiet_orbit_720p_test_video, "Тихая орбита • тестовое видео 720p"), source, seeds = 8),
+            Release("demo:series", appTextOr(R.string.core_test_series_s01_1080p, "Тестовый сериал S01 • 1080p"), source, seeds = 0),
+        )
+    }
+    override suspend fun check() = appTextOr(R.string.core_demo_no_network_connection_required, "Демонстрация · сеть не используется")
     override suspend fun search(query: String): SearchResult {
         kotlinx.coroutines.delay(250)
-        return SearchResult(if (query.isBlank() || query == "тест") items else items.filter { it.title.contains(query, true) })
+        return SearchResult(if (query.isBlank() || query == "тест" || query.equals("test", true)) items else items.filter { it.title.contains(query, true) })
     }
 }
 object DemoGateway : StreamGateway {
-    override suspend fun check() = "Локальный MP4 · сеть не используется"
+    override suspend fun check() = appTextOr(R.string.core_local_mp4_no_network_connection_required, "Локальный MP4 · сеть не используется")
     override suspend fun add(release: Release): TorrentHandle { kotlinx.coroutines.delay(400); return status(release.id) }
     val files = listOf(
         TorrentFile(17, "Сезон 1/Серия 02.mp4", 2_400_000),

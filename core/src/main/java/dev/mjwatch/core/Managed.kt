@@ -188,7 +188,7 @@ private fun JSONObject.syncEntity(scope:String)=SyncEntity(scope,getString("kind
 
 /** The private CA is scoped to the managed origin; other integrations keep system trust. */
 fun managedClient(c:Config,secrets:SecretStore,caOverride:String?=null):OkHttpClient {
- require(c.managed&&endpoint(c.managedUrl).scheme=="https") {"MJWatch требует HTTPS"}
+ require(c.managed&&endpoint(c.managedUrl).scheme=="https") {appTextOr(R.string.core_mjwatch_requires_https, "MJWatch требует HTTPS")}
  val origin=endpoint(c.managedUrl).origin()
  val builder=guardedClient(c.copy(jackett="",torrServer="",metadataProvider="none")).newBuilder()
  val ca=caOverride ?: secrets.get("ca:$origin")
@@ -227,7 +227,7 @@ fun managedImageClient(config: Config, secrets: SecretStore): OkHttpClient {
 }
 
 class ManagedSessionExpired(val scope:String,val url:String,cause:HttpFailure) :
- IOException("Сессия закончилась. Войдите заново.",cause)
+ IOException(appTextOr(R.string.core_your_session_has_expired_sign_in_again, "Сессия закончилась. Войдите заново."),cause)
 
 internal fun HttpFailure.isLoginRequired():Boolean =
  status==401 && runCatching {JSONObject(responseBody.orEmpty()).optString("code")}.getOrNull()=="login_required"
@@ -246,7 +246,7 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
   val builder=Request.Builder().url(url);if(revision!=null) builder.header("If-Match",revision);headers.forEach {builder.header(it.key,it.value)}
   builder.method(method,if(method in setOf("GET","HEAD")) null else (body ?: JSONObject()).toString().toRequestBody("application/json".toMediaType()))
   val requestClient=if(method=="GET"&&path.substringBefore('?')=="search/releases") releaseSearchClient else client
-  return try {JSONObject(String(requestClient.bytes(builder.build(),4L*1024*1024))).also {response->if(path=="me"){require(response.optInt("apiVersion",1)==1&&response.optInt("minClientApiVersion",1)<=1){"Обновите приложение для этой версии сервера"};if(config.scope.isNotBlank())require(response.getString("serverId")==config.serverId&&response.getString("userId")==config.userId){"Аккаунт изменился. Выполните вход заново."}}}} catch(e:HttpFailure) {
+  return try {JSONObject(String(requestClient.bytes(builder.build(),4L*1024*1024))).also {response->if(path=="me"){require(response.optInt("apiVersion",1)==1&&response.optInt("minClientApiVersion",1)<=1){appTextOr(R.string.core_update_the_app_to_use_this_server, "Обновите приложение для этой версии сервера")};if(config.scope.isNotBlank())require(response.getString("serverId")==config.serverId&&response.getString("userId")==config.userId){appTextOr(R.string.core_the_account_has_changed_sign_in_again, "Аккаунт изменился. Выполните вход заново.")}}}} catch(e:HttpFailure) {
    throw serverMove(config,e) ?: e
   }
  }
@@ -273,7 +273,7 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
  }
  suspend fun downloadBackup(id:String,password:String,expectedSize:Long,out:OutputStream)=coroutineScope {
   require(id.matches(Regex("[A-Za-z0-9_-]+\\.mjwb")))
-  if(expectedSize !in 1L..(2L*1024*1024*1024)) throw IOException("Недопустимый размер резервной копии")
+  if(expectedSize !in 1L..(2L*1024*1024*1024)) throw IOException(appTextOr(R.string.core_invalid_backup_size, "Недопустимый размер резервной копии"))
   authorized("me")
   val request=Request.Builder().url(base.child("api/v1/admin/backups/$id/download"))
    .header("Accept-Encoding","identity")
@@ -285,8 +285,8 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
   try {
    call.execute().use {response->
     if(!response.isSuccessful) throw response.toHttpFailure()
-    val body=response.body ?: throw IOException("Пустой архив")
-    if(body.contentLength()>=0&&body.contentLength()!=expectedSize) throw IOException("Размер резервной копии изменился. Обновите список")
+    val body=response.body ?: throw IOException(appTextOr(R.string.core_empty_archive, "Пустой архив"))
+    if(body.contentLength()>=0&&body.contentLength()!=expectedSize) throw IOException(appTextOr(R.string.core_the_backup_size_changed_refresh_the_list, "Размер резервной копии изменился. Обновите список"))
     body.byteStream().use {copyBackup(it,out,expectedSize)}
    }
   } finally {cancelCall.cancel()}
@@ -309,7 +309,7 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
  fun saveTokens(result:JSONObject) {
   val refresh=result.opt("refreshToken") as? String
   val access=result.opt("accessToken") as? String
-  if(refresh.isNullOrBlank()||access.isNullOrBlank()) throw IOException("Сервер вернул неполные данные сессии")
+  if(refresh.isNullOrBlank()||access.isNullOrBlank()) throw IOException(appTextOr(R.string.core_the_server_returned_incomplete_session_data, "Сервер вернул неполные данные сессии"))
   val key="${base.origin()}:${config.scope}"
   val expires=System.currentTimeMillis()+result.optLong("expiresIn",900)*1000
   secrets.putAll(mapOf("refresh:$key" to refresh,"access:$key" to access,"expires:$key" to expires.toString()))
@@ -339,7 +339,7 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
  }
 
  internal suspend fun prowlarrTorrent(token:String):ByteArray {
-  require(token.length<=8192&&token.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) {"Некорректная ссылка на раздачу"}
+  require(token.length<=8192&&token.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) {appTextOr(R.string.core_invalid_release_link, "Некорректная ссылка на раздачу")}
   val url=base.child("api/v1/search/prowlarr-download").newBuilder().addQueryParameter("token",token).build()
   return withAuthorization {access->
    client.bytes(Request.Builder().url(url).header("Authorization","Bearer $access").build())
@@ -361,14 +361,14 @@ internal suspend fun copyBackup(input:InputStream,out:OutputStream,expectedSize:
   currentCoroutineContext().ensureActive()
   val count=input.read(buffer)
   if(count<0) break
-  if(count>remaining) throw IOException("Размер резервной копии не совпадает с ожидаемым")
+  if(count>remaining) throw IOException(appTextOr(R.string.core_the_backup_size_does_not_match_the, "Размер резервной копии не совпадает с ожидаемым"))
   out.write(buffer,0,count)
   remaining-=count
  }
- if(remaining!=0L) throw IOException("Резервная копия скачана не полностью")
+ if(remaining!=0L) throw IOException(appTextOr(R.string.core_the_backup_download_is_incomplete, "Резервная копия скачана не полностью"))
 }
 class ManagedGateway(private val api:ManagedApi,private val releases:TorznabRepository):StreamGateway {
- override suspend fun check():String {api.authorized("me");return "MJWatch: подключение проверено"}
+ override suspend fun check():String {api.authorized("me");return appTextOr(R.string.core_mjwatch_connection_verified, "MJWatch: подключение проверено")}
  private fun parse(j:JSONObject):TorrentHandle {val torrent=j.getJSONObject("torrent");val files=torrent.optJSONArray("file_stats") ?: JSONArray();return TorrentHandle(j.getString("id"),(0 until files.length()).map {val f=files.getJSONObject(it);TorrentFile(f.getInt("id"),f.getString("path"),f.optLong("length"))},j.getString("hash"))}
  override suspend fun add(release:Release):TorrentHandle {val input=release.magnet?.let {validateMagnet(it);TorrentInput.Magnet(it)} ?: releases.resolve(release,api);val json=when(input){is TorrentInput.Magnet->JSONObject().put("magnet",input.link);is TorrentInput.File->JSONObject().put("torrent",android.util.Base64.encodeToString(input.bytes,android.util.Base64.NO_WRAP))};val bytes=when(input){is TorrentInput.Magnet->input.link.toByteArray();is TorrentInput.File->input.bytes};val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)};val key="playbackRequest:${api.config.scope}:${release.id}:$digest";val id=api.secrets.get(key).ifBlank {java.util.UUID.randomUUID().toString().also {api.secrets.put(key,it)}};json.put("requestId",id);val response=try {api.authorized("playback","POST",json)}catch(e:HttpFailure){if(e.status!=404)throw e;val next=UUID.randomUUID().toString();api.secrets.put(key,next);api.authorized("playback","POST",json.put("requestId",next))};return parse(response).also {api.secrets.put("playbackHandle:${api.config.scope}:${it.hash}",key)}}
  override suspend fun status(hash:String):TorrentHandle=try {parse(api.authorized("playback/$hash"))}catch(e:HttpFailure){if(e.status==404){val release=api.secrets.get("playbackHandle:${api.config.scope}:$hash");if(release.startsWith("playbackRequest:${api.config.scope}:"))api.secrets.put(release,"")};throw e}
@@ -395,7 +395,7 @@ class ManagedMetadata(private val api:ManagedApi):MetadataAdapter {
  override suspend fun home()=parse(api.authorized("metadata/home"))
  override suspend fun browse(section:CatalogSection):List<Metadata> {
   val response=api.authorized("metadata/home?category=${section.key}")
-  check(section==CatalogSection.FOR_YOU||response.optString("category")==section.key){"Для разделов каталога обновите сервер MJWatch в разделе «Управление сервером»."}
+  check(section==CatalogSection.FOR_YOU||response.optString("category")==section.key){appTextOr(R.string.core_update_mjwatch_server_under_server_management_to, "Для разделов каталога обновите сервер MJWatch в разделе «Управление сервером».")}
   return parse(response)
  }
  override suspend fun details(id:String)=details(id,withArtwork=false)
@@ -574,12 +574,12 @@ class SyncEngine internal constructor(
    val id=page.optString("snapshotId")
    var offset=0
    while(true) {
-    check(page.syncCursor()==cursor&&page.optString("snapshotId")==id) {"Снимок истории изменился. Повторите синхронизацию"}
+    check(page.syncCursor()==cursor&&page.optString("snapshotId")==id) {appTextOr(R.string.core_the_history_snapshot_changed_sync_again, "Снимок истории изменился. Повторите синхронизацию")}
     val rows=parse(page)
     dao.stageSnapshot(rows.map(::SnapshotEntity))
     if(!page.optBoolean("more")) break
     val next=page.getInt("nextOffset")
-    check(id.isNotBlank()&&next>offset&&next-offset==rows.size) {"Некорректная страница истории"}
+    check(id.isNotBlank()&&next>offset&&next-offset==rows.size) {appTextOr(R.string.core_invalid_history_page, "Некорректная страница истории")}
     offset=next
     page=authorized("snapshot?snapshotId=$id&offset=$offset")
    }

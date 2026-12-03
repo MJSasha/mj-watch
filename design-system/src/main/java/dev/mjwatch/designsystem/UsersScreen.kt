@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.AppLanguage
+import dev.mjwatch.core.appText
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -76,18 +78,18 @@ private data class UserConfirmation(val title:String,val body:String,val button:
     fun confirm(title:String,body:String,button:String,action:()->Unit) {confirmation=UserConfirmation(title,body,button,action)}
     confirmation?.let {dialog->AlertDialog(onDismissRequest={confirmation=null},title={Text(dialog.title)},text={Text(dialog.body)},
         confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirmation=null;dialog.action()}){Text(dialog.button)}},
-        dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirmation=null}){Text("Отмена")}})}
+        dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirmation=null}){Text(appText(R.string.management_cancel))}})}
     val list:@Composable ()->Unit={
         val scroll=rememberLazyListState()
         Column(Modifier.fillMaxHeight().padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                Box(Modifier.weight(1f)){UserHeading("Пользователи")}
+                Box(Modifier.weight(1f)){UserHeading(appText(R.string.management_users))}
                 if(current.loaded)Badge(current.users.size.toString(),accent=true)
             }
-            Text("Доступ, приглашения и устройства",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(appText(R.string.management_access_invitations_and_devices),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-                Action("Добавить пользователя",tv,Modifier.weight(1f),enabled=!current.busy,icon=Icons.Outlined.PersonAdd){controller.clearMessage();model.page("server-user-create")}
-                FilledTonalIconButton(onClick={controller.load()},enabled=!current.busy,modifier=Modifier.size(48.dp).tvFocusRing(tv)){Icon(Icons.Outlined.Refresh,"Обновить список")}
+                Action(appText(R.string.management_add_user),tv,Modifier.weight(1f),enabled=!current.busy,icon=Icons.Outlined.PersonAdd){controller.clearMessage();model.page("server-user-create")}
+                FilledTonalIconButton(onClick={controller.load()},enabled=!current.busy,modifier=Modifier.size(48.dp).tvFocusRing(tv)){Icon(Icons.Outlined.Refresh,appText(R.string.management_refresh_list))}
             }
             if(current.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(s.page=="server-users")OperationMessage(message,current.error)
@@ -98,14 +100,14 @@ private data class UserConfirmation(val title:String,val body:String,val button:
                             UserAvatar(row,40.dp)
                             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
                                 Text(row.name,style=MaterialTheme.typography.titleSmall,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
-                                Text(row.roleLabel+if(row.id==s.config.userId)" · Это вы" else "",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                if(row.blocked)Badge("Заблокирован",warning=true)
+                                Text(row.roleLabel+if(row.id==s.config.userId)appText(R.string.management_you) else "",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                if(row.blocked)Badge(appText(R.string.management_blocked),warning=true)
                             }
                             Icon(Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                if(current.loaded&&current.users.isEmpty())item {Text("Пользователей пока нет")}
+                if(current.loaded&&current.users.isEmpty())item {Text(appText(R.string.management_no_users_yet))}
             }
         }
     }
@@ -113,71 +115,71 @@ private data class UserConfirmation(val title:String,val body:String,val button:
         if(current.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         when(s.page) {
             "server-user-create"->{
-                UserHeading("Новый пользователь")
-                SettingsCard("Аккаунт пользователя",Icons.Outlined.PersonAdd,tv){
-                Text("У каждого пользователя будут отдельные история и избранное.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                NavigationTextField(current.draftName,controller::editName,label={Text("Имя пользователя")},singleLine=true,modifier=Modifier.fillMaxWidth().tvFieldNavigation())
+                UserHeading(appText(R.string.management_new_user))
+                SettingsCard(appText(R.string.management_user_account),Icons.Outlined.PersonAdd,tv){
+                Text(appText(R.string.management_each_user_has_separate_history_and),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                NavigationTextField(current.draftName,controller::editName,label={Text(appText(R.string.management_username))},singleLine=true,modifier=Modifier.fillMaxWidth().tvFieldNavigation())
                 OperationMessage(message,current.error)
-                Action(if(current.busy)"Создаём пользователя…" else "Создать и получить приглашение",tv,enabled=validManagedUserName(current.draftName)&&!current.busy){controller.create {if(model.state.value.page=="server-user-create")model.page("server-user-invite")}}
+                Action(if(current.busy)appText(R.string.management_creating_user) else appText(R.string.management_create_user_and_get_invitation),tv,enabled=validManagedUserName(current.draftName)&&!current.busy){controller.create {if(model.state.value.page=="server-user-create")model.page("server-user-invite")}}
                 }
             }
             "server-user-devices"->{
-                UserHeading("Устройства ${user?.name ?: "пользователя"}")
+                UserHeading(appText(R.string.management_devices_for, (user?.name ?: appText(R.string.management_invited_user)).toString()))
                 OperationMessage(message,current.error)
                 if(user!=null) {
                     LaunchedEffect(user.id) {snapshotFlow {controller.state.value.busy}.first {!it};controller.loadDevices(user.id)}
                     val devices=current.devices[user.id]
-                    if(devices?.isEmpty()==true)SettingsCard("Устройств пока нет",Icons.Outlined.Devices,tv){Text("Устройства появятся после первого входа.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                    if(devices?.isEmpty()==true)SettingsCard(appText(R.string.management_no_devices_yet),Icons.Outlined.Devices,tv){Text(appText(R.string.management_devices_will_appear_after_the_first),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     devices?.forEach {device->SettingsCard(device.name,when(device.type){"tv"->Icons.Outlined.Tv;"web"->Icons.Outlined.Language;else->Icons.Outlined.Devices},tv){
                         Text(device.typeLabel,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         if(device.type != "tv") {
                             val version = if(device.appVersionCode > 0 && device.appVersionName.isNotBlank())
-                                "MJ Watch ${device.appVersionName} · сборка ${device.appVersionCode}"
-                            else "Версия MJ Watch неизвестна"
+                                appText(R.string.management_mj_watch_build, (device.appVersionName).toString(), (device.appVersionCode).toString())
+                            else appText(R.string.management_mj_watch_version_unknown)
                             Text(version, style=MaterialTheme.typography.bodySmall)
                         }
-                        Text(if(device.revoked)"Доступ отозван" else "Последняя активность: ${activityTime(device.lastSeen)}",style=MaterialTheme.typography.bodySmall)
-                        DangerAction("Удалить устройство ${device.name}",tv,enabled=!current.busy,displayText="Удалить устройство",icon=Icons.Outlined.DeleteOutline){confirm("Удалить ${device.name}?","Устройство исчезнет из списка, доступ будет отозван. Пользователю ${user.name} потребуется снова войти.","Удалить устройство"){controller.revokeDevices(user.id,device.id)}}
+                        Text(if(device.revoked)appText(R.string.management_access_revoked) else appText(R.string.management_last_active, (activityTime(device.lastSeen)).toString()),style=MaterialTheme.typography.bodySmall)
+                        DangerAction(appText(R.string.management_remove_device, (device.name).toString()),tv,enabled=!current.busy,displayText=appText(R.string.management_remove_device_2),icon=Icons.Outlined.DeleteOutline){confirm(appText(R.string.management_remove, (device.name).toString()),appText(R.string.management_the_device_will_disappear_from_the, (user.name).toString()),appText(R.string.management_remove_device_2)){controller.revokeDevices(user.id,device.id)}}
                     }}
-                    Action("Обновить устройства",tv,secondary=true,enabled=!current.busy){controller.loadDevices(user.id)}
-                    Action("К пользователю ${user.name}",tv,secondary=true){model.back()}
+                    Action(appText(R.string.management_refresh_devices),tv,secondary=true,enabled=!current.busy){controller.loadDevices(user.id)}
+                    Action(appText(R.string.management_back_to, (user.name).toString()),tv,secondary=true){model.back()}
                 }
             }
             "server-user-invite"->{
-                UserHeading("Приглашение для ${user?.name ?: "пользователя"}")
+                UserHeading(appText(R.string.management_invitation_for, (user?.name ?: appText(R.string.management_invited_user)).toString()))
                 OperationMessage(message,current.error)
                 if(user!=null) {
                     val invitation=current.invitations[user.id]
                     if(invitation!=null) {
-                        SettingsCard("Ссылка для входа",Icons.Outlined.Link,tv){
-                        Text("Действует до ${activityTime(invitation.expiresAt/1000)}",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
-                        Text("Ссылка одноразовая. Она откроет экран регистрации — получателю останется придумать пароль.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        SettingsCard(appText(R.string.management_sign_in_link),Icons.Outlined.Link,tv){
+                        Text(appText(R.string.management_valid_until, (activityTime(invitation.expiresAt/1000)).toString()),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                        Text(appText(R.string.management_the_single_use_link_opens_the),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                         var copied by remember(invitation.token){mutableStateOf(false)}
                         val context=LocalContext.current
                         val link=remember(invitation.token,s.config.managedUrl){invitationLink(s.config.managedUrl,invitation.token,model.secrets.get("ca:${endpoint(s.config.managedUrl).origin()}"))}
-                        Action("Поделиться ссылкой",tv,Modifier.fillMaxWidth(),icon=Icons.Outlined.Share,enabled=invitation.expiresAt>System.currentTimeMillis()&&!current.busy){
-                            val send=android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_SUBJECT,"Приглашение в MJWatch").putExtra(android.content.Intent.EXTRA_TEXT,"Приглашаю вас в MJWatch. Откройте ссылку и придумайте пароль:\n$link")
-                            context.startActivity(android.content.Intent.createChooser(send,"Отправить приглашение ${user.name}"))
+                        Action(appText(R.string.management_share_link),tv,Modifier.fillMaxWidth(),icon=Icons.Outlined.Share,enabled=invitation.expiresAt>System.currentTimeMillis()&&!current.busy){
+                            val send=android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_SUBJECT,appText(R.string.management_mjwatch_invitation)).putExtra(android.content.Intent.EXTRA_TEXT,appText(R.string.management_you_re_invited_to_mjwatch_open, link.toString()))
+                            context.startActivity(android.content.Intent.createChooser(send,appText(R.string.management_send_invitation_to, (user.name).toString())))
                         }
-                        Action(if(copied)"Ссылка скопирована" else "Скопировать ссылку",tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ContentCopy,enabled=invitation.expiresAt>System.currentTimeMillis()&&!current.busy){
-                            val clip=ClipData.newPlainText("Приглашение для ${user.name}",link)
+                        Action(if(copied)appText(R.string.management_link_copied) else appText(R.string.management_copy_link),tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ContentCopy,enabled=invitation.expiresAt>System.currentTimeMillis()&&!current.busy){
+                            val clip=ClipData.newPlainText(appText(R.string.management_invitation_for, (user.name).toString()),link)
                             clip.description.extras=PersistableBundle().apply {putBoolean("android.content.extra.IS_SENSITIVE",true)}
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip);copied=true
                         }
                         }
-                    } else SettingsHint("Приглашение недоступно на этом устройстве. Создайте новое — прежнее перестанет работать.")
-                    SettingsCard("Управление приглашением",Icons.Outlined.MailOutline,tv){
-                    Action("Создать новое приглашение",tv,secondary=true,enabled=!current.busy&&!user.blocked){confirm("Создать новое приглашение для ${user.name}?","Прежнее приглашение перестанет работать.","Создать новое"){controller.invite(user.id)}}
-                    DangerAction("Отозвать приглашение для ${user.name}",tv,enabled=!current.busy,displayText="Отозвать приглашение",icon=Icons.Outlined.LinkOff){confirm("Отозвать приглашение для ${user.name}?","По этому приглашению больше нельзя будет войти.","Отозвать"){controller.revokeInvite(user.id)}}
+                    } else SettingsHint(appText(R.string.management_the_invitation_is_unavailable_on_this))
+                    SettingsCard(appText(R.string.management_manage_invitation),Icons.Outlined.MailOutline,tv){
+                    Action(appText(R.string.management_create_a_new_invitation),tv,secondary=true,enabled=!current.busy&&!user.blocked){confirm(appText(R.string.management_create_a_new_invitation_for, (user.name).toString()),appText(R.string.management_the_previous_invitation_will_stop_working),appText(R.string.management_create_new)){controller.invite(user.id)}}
+                    DangerAction(appText(R.string.management_revoke_invitation_for, (user.name).toString()),tv,enabled=!current.busy,displayText=appText(R.string.management_revoke_invitation),icon=Icons.Outlined.LinkOff){confirm(appText(R.string.management_revoke_the_invitation_for, (user.name).toString()),appText(R.string.management_this_invitation_can_no_longer_be),appText(R.string.management_revoke)){controller.revokeInvite(user.id)}}
                     }
-                    SettingsDisclosure("Проверка сервера","Адрес и отпечаток сертификата",Icons.Outlined.VerifiedUser,tv){
+                    SettingsDisclosure(appText(R.string.management_verify_server_2),appText(R.string.management_address_and_certificate_fingerprint),Icons.Outlined.VerifiedUser,tv){
                         Text(s.config.managedUrl,style=MaterialTheme.typography.bodyMedium)
-                        Text("Получатель сверяет этот отпечаток с вами по доверенному каналу.",style=MaterialTheme.typography.bodySmall)
+                        Text(appText(R.string.management_the_recipient_should_verify_this_fingerprint),style=MaterialTheme.typography.bodySmall)
                         runCatching{managedCaFingerprint(model.secrets.get("ca:${endpoint(s.config.managedUrl).origin()}"))}.getOrNull()?.let{SelectionContainerCompat(it)}
                     }
                 }
             }
-            else->if(user==null) {Text("Выберите пользователя из списка.");if(!current.loaded)Text("Загружаем пользователей…")}
+            else->if(user==null) {Text(appText(R.string.management_select_a_user_from_the_list));if(!current.loaded)Text(appText(R.string.management_loading_users))}
             else {
                 SettingsGroup(tv){Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)){
@@ -188,33 +190,33 @@ private data class UserConfirmation(val title:String,val body:String,val button:
                         }
                     }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Badge(if(user.blocked)"Доступ заблокирован" else "Доступ разрешён",accent=!user.blocked,warning=user.blocked)
-                        if(user.id==s.config.userId)Badge("Это вы")
+                        Badge(if(user.blocked)appText(R.string.management_access_blocked) else appText(R.string.management_access_allowed),accent=!user.blocked,warning=user.blocked)
+                        if(user.id==s.config.userId)Badge(appText(R.string.management_you_2))
                     }
                 }}
                 OperationMessage(message,current.error)
-                SettingsCard("Вход и устройства",Icons.Outlined.Login,tv){
+                SettingsCard(appText(R.string.management_sign_in_and_devices),Icons.Outlined.Login,tv){
                     SettingsGroup(tv){
                         if(user.role=="user"){
-                            SettingsActionRow(Icons.Outlined.Link,"Приглашение","Одноразовая ссылка для входа",tv){controller.clearMessage();model.page("server-user-invite")}
+                            SettingsActionRow(Icons.Outlined.Link,appText(R.string.management_invitation),appText(R.string.management_single_use_sign_in_link),tv){controller.clearMessage();model.page("server-user-invite")}
                             SettingsDivider()
                         }
-                        SettingsActionRow(Icons.Outlined.Devices,"Устройства","Подключения и управление сеансами",tv){controller.clearMessage();model.page("server-user-devices")}
+                        SettingsActionRow(Icons.Outlined.Devices,appText(R.string.management_devices),appText(R.string.management_connections_and_session_management),tv){controller.clearMessage();model.page("server-user-devices")}
                     }
                 }
-                SettingsCard("Управление доступом",Icons.Outlined.ManageAccounts,tv){
+                SettingsCard(appText(R.string.management_manage_access),Icons.Outlined.ManageAccounts,tv){
                 val protected=isLastAdmin(user,current.users)
-                if(protected)SettingsHint("Это последний администратор сервера. Его нельзя заблокировать или удалить.")
+                if(protected)SettingsHint(appText(R.string.management_this_is_the_last_server_administrator))
                 SettingsGroup(tv){
-                DangerAction("Отозвать все устройства ${user.name}",tv,enabled=!current.busy,description="Завершить все сеансы. История сохранится.",displayText="Отключить все устройства",icon=Icons.Outlined.Logout,danger=false){confirm("Отключить все устройства ${user.name}?","Все сеансы будут отозваны. Для просмотра потребуется повторный вход.","Отключить все"){controller.revokeDevices(user.id)}}
+                DangerAction(appText(R.string.management_revoke_access_for_all_of_s, (user.name).toString()),tv,enabled=!current.busy,description=appText(R.string.management_end_all_sessions_history_will_be),displayText=appText(R.string.management_disconnect_all_devices),icon=Icons.Outlined.Logout,danger=false){confirm(appText(R.string.management_disconnect_all_devices_for, (user.name).toString()),appText(R.string.management_all_sessions_will_be_revoked_to),appText(R.string.management_disconnect_all)){controller.revokeDevices(user.id)}}
                 SettingsDivider()
-                DangerAction(if(user.blocked)"Разблокировать ${user.name}" else "Заблокировать ${user.name}",tv,enabled=current.loaded&&!current.busy&&!protected,description=if(user.blocked)"Снова разрешить вход на сервер." else "Временно запретить вход. История сохранится.",displayText=if(user.blocked)"Разблокировать" else "Заблокировать",icon=if(user.blocked)Icons.Outlined.LockOpen else Icons.Outlined.Block,danger=!user.blocked){
-                    confirm(if(user.blocked)"Разблокировать ${user.name}?" else "Заблокировать ${user.name}?",
-                        if(user.blocked)"Пользователь снова сможет войти. Прежние сеансы не восстанавливаются." else "${user.name} не сможет входить на сервер. Доступ устройств будет отозван. История сохранится. После разблокировки понадобится повторный вход.",
-                        if(user.blocked)"Разблокировать" else "Заблокировать"){controller.changeAccess(user)}
+                DangerAction(if(user.blocked)appText(R.string.management_unblock, (user.name).toString()) else appText(R.string.management_block, (user.name).toString()),tv,enabled=current.loaded&&!current.busy&&!protected,description=if(user.blocked)appText(R.string.management_allow_the_user_to_sign_in) else appText(R.string.management_temporarily_block_sign_in_history_will),displayText=if(user.blocked)appText(R.string.management_unblock_2) else appText(R.string.management_block_2),icon=if(user.blocked)Icons.Outlined.LockOpen else Icons.Outlined.Block,danger=!user.blocked){
+                    confirm(if(user.blocked)appText(R.string.management_unblock_3, (user.name).toString()) else appText(R.string.management_block_3, (user.name).toString()),
+                        if(user.blocked)appText(R.string.management_the_user_will_be_able_to) else appText(R.string.management_will_be_unable_to_sign_in, (user.name).toString()),
+                        if(user.blocked)appText(R.string.management_unblock_2) else appText(R.string.management_block_2)){controller.changeAccess(user)}
                 }
                 SettingsDivider()
-                DangerAction("Удалить ${user.name}",tv,enabled=current.loaded&&!current.busy&&!protected,description="Аккаунт и история будут удалены безвозвратно.",displayText="Удалить пользователя",icon=Icons.Outlined.DeleteOutline){confirm("Удалить ${user.name}?","Будут удалены аккаунт и его история, доступ устройств будет отозван. Сохранённые на устройствах офлайн-данные удалённо не стираются. Отменить удаление нельзя.","Удалить ${user.name}"){controller.changeAccess(user,delete=true){model.page("server-users")}}}
+                DangerAction(appText(R.string.management_delete, (user.name).toString()),tv,enabled=current.loaded&&!current.busy&&!protected,description=appText(R.string.management_the_account_and_its_history_will),displayText=appText(R.string.management_delete_user),icon=Icons.Outlined.DeleteOutline){confirm(appText(R.string.management_remove, (user.name).toString()),appText(R.string.management_the_account_and_its_history_will_2),appText(R.string.management_delete, (user.name).toString())){controller.changeAccess(user,delete=true){model.page("server-users")}}}
                 }
                 }
             }
@@ -228,4 +230,4 @@ private data class UserConfirmation(val title:String,val body:String,val button:
     }
 }
 
-internal fun activityTime(seconds:Long):String=if(seconds<=0)"Неизвестно" else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT).format(java.util.Date(seconds*1000))
+internal fun activityTime(seconds:Long):String=if(seconds<=0)appText(R.string.management_unknown_2) else java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT,AppLanguage.locale).format(java.util.Date(seconds*1000))

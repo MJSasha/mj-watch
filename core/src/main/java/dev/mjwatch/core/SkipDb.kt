@@ -161,11 +161,20 @@ private fun trimCreditsBeforePreview(matches: List<SkipSegment>): List<SkipSegme
     }.sortedBy { it.startMs }
 }
 
-enum class SegmentKind(val apiKey: String, val label: String, val action: String) {
-    INTRO("intro", "Опенинг", "Пропустить опенинг"),
-    RECAP("recap", "В предыдущих сериях", "Пропустить «В предыдущих сериях»"),
-    OUTRO("outro", "Титры", "Пропустить титры"),
-    PREVIEW("preview", "Анонс следующей серии", "Пропустить анонс"),
+enum class SegmentKind(
+    val apiKey: String,
+    private val labelId: Int,
+    private val actionId: Int,
+    private val defaultLabel: String,
+    private val defaultAction: String,
+) {
+    INTRO("intro", R.string.core_intro, R.string.core_skip_intro, "Опенинг", "Пропустить опенинг"),
+    RECAP("recap", R.string.core_previously_on, R.string.core_skip_recap, "В предыдущих сериях", "Пропустить «В предыдущих сериях»"),
+    OUTRO("outro", R.string.core_credits, R.string.core_skip_credits, "Титры", "Пропустить титры"),
+    PREVIEW("preview", R.string.core_next_episode_preview, R.string.core_skip_preview, "Анонс следующей серии", "Пропустить анонс");
+
+    val label get() = appTextOr(labelId, defaultLabel)
+    val action get() = appTextOr(actionId, defaultAction)
 }
 
 data class SkipSegment(

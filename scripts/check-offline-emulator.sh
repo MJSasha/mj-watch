@@ -7,6 +7,7 @@ runner="$app.test/androidx.test.runner.AndroidJUnitRunner"
 test_class="$app.OfflinePlaybackUiTest"
 adb install -r app-mobile/build/outputs/apk/debug/app-mobile-debug.apk
 adb install -r app-mobile/build/outputs/apk/androidTest/debug/app-mobile-debug-androidTest.apk
+adb shell cmd locale set-app-locales "$app" --locales ru
 run_phase() {
   local result
   result=$(adb shell am instrument -w -e isolatedOffline true -e offlineViewport "${OFFLINE_VIEWPORT:-phone}" -e class "$test_class#$1" "$runner")

@@ -83,7 +83,7 @@ class Diagnostics private constructor(private val app: Context) {
 
     suspend fun setEnabled(value: Boolean) {
         val config = settings.config.first()
-        if (!config.historyEnabled) throw IOException("Диагностика доступна с сервером MJWatch")
+        if (!config.historyEnabled) throw IOException(appTextOr(R.string.core_diagnostics_are_available_with_an_mjwatch_server, "Диагностика доступна с сервером MJWatch"))
         settings.setDiagnosticsUpload(config.scope, value)
         if (!value) queue?.cancel()
     }

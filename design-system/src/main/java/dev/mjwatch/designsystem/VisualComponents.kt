@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -131,7 +133,7 @@ import kotlinx.coroutines.launch
     }
 }
 @Composable internal fun PreferenceChoice(text:String,selected:Boolean,tv:Boolean=false,description:String?=null,modifier:Modifier=Modifier,onClick:()->Unit) {
-    val row=modifier.fillMaxWidth().heightIn(min=48.dp).semantics {stateDescription=if(selected)"Выбрано" else "Не выбрано"}
+    val row=modifier.fillMaxWidth().heightIn(min=48.dp).semantics {stateDescription=if(selected)appText(R.string.watch_selected) else appText(R.string.watch_not_selected)}
     val content: @Composable ()->Unit = {
         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=8.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -206,10 +208,10 @@ import kotlinx.coroutines.launch
 @Composable internal fun ArtScrim(modifier:Modifier=Modifier,horizontal:Boolean=false) {
     Box(modifier.background(if(horizontal) Brush.horizontalGradient(0f to Color(0xE80C0E15),.6f to Color(0x330C0E15),1f to Color.Transparent) else Brush.verticalGradient(0f to Color.Transparent,.45f to Color.Transparent,1f to Color(0xFF0C0E15))))
 }
-internal fun Release.displayTitle()=when(id) {"demo:orbit"->"Тихая орбита";"demo:series"->"Тестовый сериал";else->title}
+internal fun Release.displayTitle()=when(id) {"demo:orbit"->appText(R.string.watch_quiet_orbit);"demo:series"->appText(R.string.watch_demo_series);else->title}
 internal fun fileLabel(path:String):String=path.substringAfterLast('/').substringBeforeLast('.')
-internal fun sizeLabel(bytes:Long?)=bytes?.let {if(it>=1_000_000_000) "%.1f ГБ".format(it/1e9) else "%.1f МБ".format(it/1e6)} ?: "Размер не указан"
-internal fun titleKind(m:Metadata) = if(m.kind=="tv") "Сериал" else "Фильм"
+internal fun sizeLabel(bytes:Long?)=bytes?.let {if(it>=1_000_000_000) appText(R.string.watch_1f_gb,it/1e9) else appText(R.string.watch_1f_mb,it/1e6)} ?: appText(R.string.watch_size_unknown)
+internal fun titleKind(m:Metadata) = if(m.kind=="tv") appText(R.string.watch_series) else appText(R.string.watch_movie)
 @Composable internal fun WatchTabs(labels:List<String>,selected:String,tv:Boolean=false,selectedFocus:FocusRequester?=null,onSelect:(String)->Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(if(tv) 16.dp else 20.dp)) {
         labels.forEach {label->
@@ -380,11 +382,6 @@ internal val LocalTvShelfFocus=staticCompositionLocalOf<((FocusRequester,Boolean
     }
 }
 
-/** The current UI is Russian even when Android's system language is different. */
-fun releaseCountText(context:android.content.Context,count:Int):String =
-    context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply {setLocale(java.util.Locale("ru"))})
-        .resources.getQuantityString(R.plurals.release_count,count,count)
-
 /** Stock Android TV advertises a document activity that only displays a no-provider toast. */
 internal fun filePickerIntent(context:android.content.Context,intent:android.content.Intent):android.content.Intent? {
     val handlers=context.packageManager.queryIntentActivities(intent,0)
@@ -393,5 +390,5 @@ internal fun filePickerIntent(context:android.content.Context,intent:android.con
     if(available.isEmpty()) return null
     if(unavailable.isEmpty()) return intent
     if(available.size==1) return intent.setComponent(android.content.ComponentName(available.first().activityInfo.packageName,available.first().activityInfo.name))
-    return android.content.Intent.createChooser(intent,"Выберите приложение").putExtra(android.content.Intent.EXTRA_EXCLUDE_COMPONENTS,unavailable.map {android.content.ComponentName(it.activityInfo.packageName,it.activityInfo.name)}.toTypedArray())
+    return android.content.Intent.createChooser(intent,appText(R.string.watch_choose_an_app)).putExtra(android.content.Intent.EXTRA_EXCLUDE_COMPONENTS,unavailable.map {android.content.ComponentName(it.activityInfo.packageName,it.activityInfo.name)}.toTypedArray())
 }

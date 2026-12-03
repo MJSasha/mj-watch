@@ -10,7 +10,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
-import dev.mjwatch.designsystem.releaseCountText
+import dev.mjwatch.designsystem.R as DesignR
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 
@@ -63,12 +63,13 @@ class UiAuditRegressionTest {
         assertFocusWins(compose.onNodeWithTag("detail-tab-episodes"))
     }
 
-    @Test fun russianReleaseCountsIgnoreSystemLanguage() {
+    @Test fun releaseCountsUseLanguagePluralRules() {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val expected=mapOf(0 to "0 раздач",1 to "1 раздача",2 to "2 раздачи",5 to "5 раздач",11 to "11 раздач",21 to "21 раздача",22 to "22 раздачи",25 to "25 раздач")
-        for(language in listOf("en","ru")) {
+        val russian=mapOf(0 to "0 раздач",1 to "1 раздача",2 to "2 раздачи",5 to "5 раздач",11 to "11 раздач",21 to "21 раздача",22 to "22 раздачи",25 to "25 раздач")
+        val english=mapOf(0 to "0 releases",1 to "1 release",2 to "2 releases")
+        for((language,expected) in listOf("en" to english,"ru" to russian)) {
             val localized=context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply {setLocale(java.util.Locale(language))})
-            expected.forEach {(count,text)->Assert.assertEquals("$language/$count",text,releaseCountText(localized,count))}
+            expected.forEach {(count,text)->Assert.assertEquals("$language/$count",text,localized.resources.getQuantityString(DesignR.plurals.release_count,count,count))}
         }
     }
     @Test fun keyboardDoesNotCollapseTelevisionNavigation() {

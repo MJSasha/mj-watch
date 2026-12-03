@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateDpAsState
@@ -68,7 +70,7 @@ internal fun RemoteTvSuggestion(
     }
     if (devices.isEmpty()) return
     val device = devices.singleOrNull()
-    val action = if (device == null) "Выбрать экран" else "Подключить"
+    val action = if (device == null) appText(R.string.watch_choose_screen_2) else appText(R.string.watch_connect)
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
@@ -90,7 +92,7 @@ internal fun RemoteTvSuggestion(
             ) {
                 Icon(Icons.Outlined.Tv, null, tint = colors.primary)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(device?.name ?: "Доступные экраны", style = MaterialTheme.typography.titleMedium)
+                    Text(device?.name ?: appText(R.string.watch_available_screens), style = MaterialTheme.typography.titleMedium)
                     Text(action, color = colors.primary, style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -99,7 +101,7 @@ internal fun RemoteTvSuggestion(
                 modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurfaceVariant),
             ) {
-                Icon(Icons.Outlined.Close, "Скрыть предложение подключения")
+                Icon(Icons.Outlined.Close, appText(R.string.watch_dismiss_connection_suggestion))
             }
         }
     }
@@ -124,7 +126,7 @@ internal fun RemoteTvControls(
         val panelWidth by animateDpAsState(
             targetValue = if (minimized) minOf(172.dp, maxWidth) else maxWidth,
             animationSpec = tween(380),
-            label = "Ширина мини-пульта",
+            label = appText(R.string.watch_mini_remote_width),
         )
         Surface(
             modifier = Modifier.width(panelWidth).testTag("remote-tv-panel"),
@@ -140,12 +142,12 @@ internal fun RemoteTvControls(
                         .using(SizeTransform { _, _ -> tween(380) })
                 },
                 contentAlignment = Alignment.BottomEnd,
-                label = "Мини-пульт ТВ",
+                label = appText(R.string.watch_tv_mini_remote),
             ) { collapsed ->
                 if (collapsed) {
                     Row(
                         Modifier.heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClickLabel = "Развернуть мини-пульт") { onMinimize(false) }
+                            .clickable(role = Role.Button, onClickLabel = appText(R.string.watch_expand_mini_remote)) { onMinimize(false) }
                             .testTag("remote-tv-collapsed")
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -161,7 +163,7 @@ internal fun RemoteTvControls(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(
                                 Modifier.weight(1f).heightIn(min = 48.dp)
-                                    .clickable(role = Role.Button, onClickLabel = "Где смотреть?", onClick = onChoose),
+                                    .clickable(role = Role.Button, onClickLabel = appText(R.string.watch_where_to_watch), onClick = onChoose),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -171,10 +173,10 @@ internal fun RemoteTvControls(
                             }
                             val headerButtons = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurfaceVariant)
                             IconButton(onClick = { onMinimize(true) }, colors = headerButtons) {
-                                Icon(Icons.Outlined.ExpandMore, "Свернуть мини-пульт")
+                                Icon(Icons.Outlined.ExpandMore, appText(R.string.watch_collapse_mini_remote))
                             }
                             IconButton(onClick = onDisconnect, colors = headerButtons) {
-                                Icon(Icons.Outlined.LinkOff, "Отключиться от ТВ")
+                                Icon(Icons.Outlined.LinkOff, appText(R.string.watch_disconnect_from_tv))
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,7 +185,7 @@ internal fun RemoteTvControls(
                             if (video.previousEpisode) {
                                 IconButton(enabled = enabled, onClick = {
                                     RemotePlaybackService.mediaController()?.transportControls?.skipToPrevious()
-                                }) { Icon(Icons.Outlined.SkipPrevious, "Предыдущая серия") }
+                                }) { Icon(Icons.Outlined.SkipPrevious, appText(R.string.watch_previous_episode)) }
                             }
                             IconButton(
                                 enabled = enabled,
@@ -196,13 +198,13 @@ internal fun RemoteTvControls(
                             ) {
                                 Icon(
                                     if (video.status == "playing") Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                                    if (video.status == "playing") "Пауза" else "Воспроизвести",
+                                    if (video.status == "playing") appText(R.string.watch_pause) else appText(R.string.watch_play),
                                 )
                             }
                             if (video.nextEpisode) {
                                 IconButton(enabled = enabled, onClick = {
                                     RemotePlaybackService.mediaController()?.transportControls?.skipToNext()
-                                }) { Icon(Icons.Outlined.SkipNext, "Следующая серия") }
+                                }) { Icon(Icons.Outlined.SkipNext, appText(R.string.watch_next_episode)) }
                             }
                         }
                         if (video.duration > 0) {
@@ -230,7 +232,7 @@ internal fun RemoteTvControls(
     val host=LocalView.current
     val tint=if(remote.connected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     val background=if(hasArt)MaterialTheme.colorScheme.background.copy(alpha=.7f) else MaterialTheme.colorScheme.surface
-    val description="Где смотреть?"+(remote.target?.let {" · ${it.name} · "+if(remote.connected)"Подключён" else "Нет связи"} ?: "")
+    val description=appText(R.string.watch_where_to_watch)+(remote.target?.let {" · ${it.name} · "+if(remote.connected)appText(R.string.watch_connected) else appText(R.string.watch_offline)} ?: "")
     LaunchedEffect(show,restoreFocus){if(!show&&restoreFocus){
         withTimeoutOrNull(1500){while(!host.hasWindowFocus())delay(16)}
         delay(100)
@@ -269,7 +271,7 @@ internal fun RemoteTvControls(
     var connecting by remember {mutableStateOf<String?>(null)}
     LaunchedEffect(s.config.scope) {
         if(s.config.historyEnabled)try {devices=withContext(Dispatchers.IO){managedDevices(ManagedApi(s.config,model.secrets).authorized("devices"))}}
-        catch(e:CancellationException){throw e}catch(e:Exception){message="Не удалось получить устройства. Повторите попытку."}
+        catch(e:CancellationException){throw e}catch(e:Exception){message=appText(R.string.watch_could_not_load_devices_try_again)}
     }
     ModalBottomSheet(onDismissRequest=onDismiss,sheetMaxWidth=480.dp,
         sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
@@ -277,16 +279,16 @@ internal fun RemoteTvControls(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,bottom=12.dp),
             verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                Text("Где смотреть?",style=MaterialTheme.typography.titleLarge,
+                Text(appText(R.string.watch_where_to_watch),style=MaterialTheme.typography.titleLarge,
                     modifier=Modifier.weight(1f).semantics{heading()})
-                IconButton(onClick=onDismiss,modifier=Modifier.size(48.dp)) {Icon(Icons.Outlined.Close,"Закрыть")}
+                IconButton(onClick=onDismiss,modifier=Modifier.size(48.dp)) {Icon(Icons.Outlined.Close,appText(R.string.watch_close))}
             }
-            if(!s.config.historyEnabled)Text("Для подключения ТВ войдите в аккаунт MJWatch. В direct удалённое управление пока недоступно.")
+            if(!s.config.historyEnabled)Text(appText(R.string.watch_sign_in_to_your_mjwatch_account_to))
             if(message.isNotBlank())Text(message,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
             if(connecting!=null)LinearProgressIndicator(Modifier.fillMaxWidth())
             val targets=devices.orEmpty().filter {it.type=="tv"&&it.remoteVideo&&!it.revoked}
                 .sortedByDescending {remote.connected && remote.target?.id == it.id}
-            if(devices!=null&&targets.isEmpty())Text("Нет доступных ТВ. Откройте MJWatch на подключённом телевизоре.")
+            if(devices!=null&&targets.isEmpty())Text(appText(R.string.watch_no_tvs_available_open_mjwatch_on_a))
             val duplicateNames = targets.groupingBy { it.name }.eachCount()
             targets.forEach {device->
                 val connected = remote.connected && remote.target?.id == device.id
@@ -295,7 +297,7 @@ internal fun RemoteTvControls(
                     scope.launch {try {
                         withContext(Dispatchers.IO){ManagedApi(s.config,model.secrets).authorized("remote/${device.id}/connect","POST")}
                         ensureActive();RemotePlaybackService.connect(context,device.id,device.name);if(onConnected!=null)onConnected(device.id) else onDismiss()
-                    }catch(e:CancellationException){throw e}catch(e:Exception){message="ТВ недоступен. Проверьте соединение.";connecting=null}}
+                    }catch(e:CancellationException){throw e}catch(e:Exception){message=appText(R.string.watch_tv_unavailable_check_the_connection);connecting=null}}
                 },modifier=Modifier.fillMaxWidth().testTag("target-${device.id}"),shape=MaterialTheme.shapes.medium,
                     color=colors.surfaceContainerHigh,
                     border=if(connected) BorderStroke(1.dp,colors.primary.copy(alpha=.55f)) else null) {
@@ -306,7 +308,7 @@ internal fun RemoteTvControls(
                         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
                             val name = if(duplicateNames[device.name]==1) device.name else "${device.name} · ${device.shortId}"
                             Text(name,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            Text(when {connected->"Подключён для просмотра";device.available->"Доступен";else->"Нет связи"},
+                            Text(when {connected->appText(R.string.watch_connected_for_playback);device.available->appText(R.string.watch_available);else->appText(R.string.watch_offline)},
                                 style=MaterialTheme.typography.bodySmall,color=accent)
                         }
                         if(connected) Icon(Icons.Outlined.Check,null,tint=accent)
@@ -319,13 +321,13 @@ internal fun RemoteTvControls(
                     modifier=Modifier.heightIn(min=48.dp)) {
                     Icon(Icons.Outlined.Devices,null,Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Все устройства")
+                    Text(appText(R.string.watch_all_devices))
                 }
                 if(remote.target!=null) TextButton(onClick={RemotePlaybackService.disconnect(context);onDismiss()},
                     modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(contentColor=colors.onSurfaceVariant)) {
                     Icon(Icons.Outlined.LinkOff,null,Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Отключиться")
+                    Text(appText(R.string.watch_disconnect))
                 }
             }
         }
@@ -337,20 +339,20 @@ internal fun RemoteTvControls(
     val target=remote.target
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         when {
-            !remote.connected&&remote.busy->{Text("Подключаемся к ТВ…",modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
+            !remote.connected&&remote.busy->{Text(appText(R.string.watch_connecting_to_tv),modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
             !remote.connected&&target!=null->{
-                Text("Нет связи с ТВ · ${target.name}",modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
-                Text("Видео могло продолжиться на телевизоре.",style=MaterialTheme.typography.bodySmall)
-                TextButton(onClick={RemotePlaybackService.connect(context,target.id)},modifier=Modifier.heightIn(min=48.dp)){Text("Повторить")}
+                Text(appText(R.string.watch_tv_connection_lost_1, target.name),modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                Text(appText(R.string.watch_the_video_may_still_be_playing_on),style=MaterialTheme.typography.bodySmall)
+                TextButton(onClick={RemotePlaybackService.connect(context,target.id)},modifier=Modifier.heightIn(min=48.dp)){Text(appText(R.string.watch_retry))}
             }
             remote.connected&&target!=null&&playingTitle->{
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Outlined.Tv,null)
-                Text((if(target.video.status=="loading")"Готовим на ТВ" else if(target.video.status=="paused")"Пауза на ТВ" else "Идёт на ТВ")+" · ${target.name}",modifier=Modifier.weight(1f).testTag("remote-status").semantics{liveRegion=LiveRegionMode.Polite})
+                Text((if(target.video.status=="loading")appText(R.string.watch_preparing_on_tv) else if(target.video.status=="paused")appText(R.string.watch_paused_on_tv) else appText(R.string.watch_playing_on_tv))+" · ${target.name}",modifier=Modifier.weight(1f).testTag("remote-status").semantics{liveRegion=LiveRegionMode.Polite})
                 }
             }
             remote.connected&&target!=null&&showConnected->
-                Text("Подключён ТВ · ${target.name}",style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("connected-tv"))
+                Text(appText(R.string.watch_tv_connected_1, target.name),style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("connected-tv"))
         }
         if(remote.message.isNotBlank()&&remote.connected)Text(remote.message,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
     }
@@ -359,6 +361,6 @@ internal fun RemoteTvControls(
 @Composable internal fun RemoteReplacementDialog(model:WatchModel) {
     val remote by model.remote.collectAsState()
     remote.conflict?.let {replacement->
-        AlertDialog(onDismissRequest={RemotePlaybackService.dismissConflict()},title={Text("Заменить видео?")},text={Text("На ТВ «${replacement.name}» сейчас «${replacement.videoTitle}». Запустить «${replacement.media.title}»?")},confirmButton={TextButton(onClick={RemotePlaybackService.confirm(replacement)},modifier=Modifier.heightIn(min=48.dp)){Text("Заменить")}},dismissButton={TextButton(onClick={RemotePlaybackService.dismissConflict()},modifier=Modifier.heightIn(min=48.dp)){Text("Отмена")}})
+        AlertDialog(onDismissRequest={RemotePlaybackService.dismissConflict()},title={Text(appText(R.string.watch_replace_video))},text={Text(appText(R.string.watch_2_is_playing_on_1_play_3, replacement.name, replacement.videoTitle, replacement.media.title))},confirmButton={TextButton(onClick={RemotePlaybackService.confirm(replacement)},modifier=Modifier.heightIn(min=48.dp)){Text(appText(R.string.watch_replace))}},dismissButton={TextButton(onClick={RemotePlaybackService.dismissConflict()},modifier=Modifier.heightIn(min=48.dp)){Text(appText(R.string.watch_cancel_2))}})
     }
 }

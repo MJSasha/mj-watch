@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.appText
 import android.util.AtomicFile
 import java.io.File
 import java.util.UUID
@@ -50,8 +51,8 @@ class PlaybackQueue private constructor(private val file:AtomicFile,val token:St
 }
 
 internal fun playbackEpisodeLabel(season: Int?, episode: Int?): String =
-    listOfNotNull(season?.let { "Сезон $it" }, episode?.let { "Серия $it" }).joinToString(" · ")
+    listOfNotNull(season?.let { appText(R.string.player_season, it) }, episode?.let { appText(R.string.player_episode, it) }).joinToString(" · ")
 
 internal fun PlaybackEpisode.episodeDisplayName(episode: Int?): String =
-    episode?.let { "Серия $it" } ?: path.replace('\\', '/').substringAfterLast('/')
-        .filterNot(Char::isISOControl).trim().ifBlank { "Видео" }
+    episode?.let { appText(R.string.player_episode, it) } ?: path.replace('\\', '/').substringAfterLast('/')
+        .filterNot(Char::isISOControl).trim().ifBlank { appText(R.string.player_video) }

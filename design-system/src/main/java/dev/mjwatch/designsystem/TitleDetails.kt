@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
@@ -88,12 +90,12 @@ private fun DetailContent(
         else -> null
     }
     val showEpisodes = series != null && (s.config.managed || s.config.metadataProvider == "tmdb" || series.id == "demo:series")
-    val about = if (series == null) "О фильме" else "О сериале"
+    val about = if (series == null) appText(R.string.watch_about_the_movie) else appText(R.string.watch_about_the_series)
     val castTitle = metadata?.takeIf {
         !s.config.demo && s.config.metadataProvider == "tmdb" &&
             (it.id.startsWith("tmdb:movie:") || it.id.startsWith("tmdb:tv:"))
     }
-    val tabs = listOfNotNull("Серии".takeIf { showEpisodes }, about, "Раздачи", "Актёры".takeIf { castTitle != null }, "Похожие")
+    val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes }, about, appText(R.string.watch_releases), appText(R.string.watch_cast).takeIf { castTitle != null }, appText(R.string.watch_similar_titles))
     var selectedTab by rememberSaveable(id) { mutableStateOf(tabs.first()) }
     val tab = selectedTab.takeIf { it in tabs } ?: tabs.first()
     LaunchedEffect(id,s.config) { metadata?.let { model.loadTitleFacts(it,s.config) } }
@@ -134,9 +136,9 @@ private fun DetailContent(
     var lastEpisode by rememberSaveable(id) { mutableStateOf<Int?>(null) }
     var restoreEpisode by remember(id) { mutableStateOf(lastEpisode) }
     var chooseEpisode by remember(id) { mutableStateOf(false) }
-    var firstFocus by remember(id) { mutableStateOf(restoreEpisode == null || tab != "Серии") }
+    var firstFocus by remember(id) { mutableStateOf(restoreEpisode == null || tab != appText(R.string.watch_episodes)) }
     val openEpisodes: (() -> Unit)? = if (showEpisodes && saved == null && (tv || latest != null)) {{
-        selectedTab = "Серии"
+        selectedTab = appText(R.string.watch_episodes)
         chooseEpisode = true
     }} else null
     val header: @Composable () -> Unit = {
@@ -147,10 +149,10 @@ private fun DetailContent(
             Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
                 DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
                     when (label) {
-                        "Раздачи" -> if (saved == null) "detail-tab-releases" else "detail-sources"
-                        "Серии" -> "detail-tab-episodes"
-                        "Актёры" -> "detail-tab-cast"
-                        "Похожие" -> "detail-tab-related"
+                        appText(R.string.watch_releases) -> if (saved == null) "detail-tab-releases" else "detail-sources"
+                        appText(R.string.watch_episodes) -> "detail-tab-episodes"
+                        appText(R.string.watch_cast) -> "detail-tab-cast"
+                        appText(R.string.watch_similar_titles) -> "detail-tab-related"
                         else -> "detail-tab-about"
                     }
                 }) { next -> if (next != tab) { focusTab = tv; selectedTab = next } }
@@ -177,23 +179,23 @@ private fun DetailContent(
     }) {
         tabStates.SaveableStateProvider(tab) {
             when {
-                tab == "Серии" && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,
+                tab == appText(R.string.watch_episodes) && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,
                     chooseEpisode=chooseEpisode,restoreEpisode=restoreEpisode,menuFocus=menuFocus,
                     onFocusPlaced={chooseEpisode=false;restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header)
-                tab == "Раздачи" -> DetailSources(s,model,tv,inset,header)
-                tab == "Актёры" && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
+                tab == appText(R.string.watch_releases) -> DetailSources(s,model,tv,inset,header)
+                tab == appText(R.string.watch_cast) && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
                 else -> LazyColumn(
                     Modifier.fillMaxSize().then(if(tv) Modifier.focusRestorer() else Modifier),
                     contentPadding = PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     item(key="detail-header") { header() }
-                    if (tab == "Похожие") {
+                    if (tab == appText(R.string.watch_similar_titles)) {
                         val related = s.catalog.filter { it.id != metadata?.id && it.kind == metadata?.kind && it.animation == metadata?.animation }
                         if (related.isEmpty()) item {
                             Box(Modifier.padding(horizontal=inset)) {
-                                Empty("Похожих пока нет","Попробуйте поиск по названию",tv,onClick={model.page("search")})
+                                Empty(appText(R.string.watch_no_similar_titles_yet),appText(R.string.watch_try_searching_by_title),tv,onClick={model.page("search")})
                             }
                         } else item {
                             val cardWidth = if(tv) tvUnit(240f) else 156.dp
@@ -212,17 +214,17 @@ private fun DetailContent(
                             Modifier.padding(horizontal=inset).widthIn(max=760.dp),
                             verticalArrangement=Arrangement.spacedBy(12.dp)
                         ) {
-                            Text("Описание",style=MaterialTheme.typography.titleLarge)
+                            Text(appText(R.string.watch_description),style=MaterialTheme.typography.titleLarge)
                             Text(metadata?.overview?.takeIf { it.isNotBlank() }
-                                ?: if (release?.id?.startsWith("demo:")==true) "Демонстрационный фрагмент MJWatch. Доступно локальное тестовое видео."
-                                else "Описание пока недоступно.",
+                                ?: if (release?.id?.startsWith("demo:")==true) appText(R.string.watch_mjwatch_demo_clip_a_local_test_video)
+                                else appText(R.string.watch_description_is_unavailable),
                                 color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge)
                             if (release != null && metadata == null && release.title != title) {
-                                Text("Исходное название",style=MaterialTheme.typography.titleMedium)
+                                Text(appText(R.string.watch_original_title),style=MaterialTheme.typography.titleMedium)
                                 Text(release.title,color=MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (saved != null) {
-                                Text("Вы остановились на ${time(saved.positionMs)}",modifier=Modifier.testTag("saved-position"))
+                                Text(appText(R.string.watch_you_stopped_at_1, time(saved.positionMs)),modifier=Modifier.testTag("saved-position"))
                                 saved.durationMs?.takeIf { it > 0 }?.let { duration ->
                                     LinearProgressIndicator(progress={ (saved.positionMs.toFloat()/duration).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
                                 }
@@ -257,7 +259,7 @@ private fun DetailHero(
     val ratingTitle = m?.takeIf { it.canBeRated }
         ?: r?.takeIf { m == null && it.id in setOf("demo:orbit", "demo:series") }
             ?.let { Metadata(it.id, title, null, null, kind = if (series) "tv" else "movie") }
-    val rateLabel = if (series) "Оценить сериал" else "Оценить фильм"
+    val rateLabel = if (series) appText(R.string.watch_rate_series) else appText(R.string.watch_rate_movie)
     val ratings = model.titleRatings
     var editRating by rememberSaveable(ratingTitle?.id, state.config.titleRatingScope) { mutableStateOf(false) }
     val score = ratingTitle?.let { rated ->
@@ -298,18 +300,18 @@ private fun DetailHero(
                 Row(Modifier.fillMaxWidth().padding(horizontal=20.dp).testTag("detail-toolbar"),horizontalArrangement=Arrangement.SpaceBetween) {
                     IconButton(onClick=model::back,modifier=Modifier.size(48.dp).tvFocusRing(tv)
                         .background(if(art) Color(0xcf10171c) else colors.surface,CircleShape)) {
-                        Icon(Icons.Outlined.ArrowBack,"Назад",tint=colors.onSurface)
+                        Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back),tint=colors.onSurface)
                     }
                     if (!tv) RemoteCastButton(state,model,art)
                 }
                 Column(Modifier.padding(horizontal=inset).widthIn(max=690.dp).padding(top=16.dp),verticalArrangement=Arrangement.spacedBy(if(wide) 12.dp else 9.dp)) {
-                    val kind = if (series) "Сериал" else if (m != null || r?.id=="demo:orbit") "Фильм" else "Раздача"
+                    val kind = if (series) appText(R.string.watch_series) else if (m != null || r?.id=="demo:orbit") appText(R.string.watch_movie) else appText(R.string.watch_release)
                     Text(kind.uppercase(),fontSize=12.sp,lineHeight=16.sp,letterSpacing=1.55.sp,fontWeight=FontWeight.SemiBold,color=if(art) WatchMint else colors.primary)
                     Text(title,Modifier.testTag("detail-title").semantics { heading() },fontWeight=FontWeight.Bold,
                         fontSize=titleSize.sp,lineHeight=(titleSize*1.02f).sp,letterSpacing=(-titleSize*.04f).sp,
                         maxLines=3,overflow=TextOverflow.Ellipsis,color=colors.onSurface)
                     val facts = if (m!=null) listOfNotNull(m.year?.toString(),m.genre?.takeIf { it.isNotBlank() },
-                        if(series) "Сериал" else m.runtimeMinutes?.takeIf { it>0 }?.let { "$it мин" } ?: "Фильм")
+                        if(series) appText(R.string.watch_series) else m.runtimeMinutes?.takeIf { it>0 }?.let { appText(R.string.watch_1_min, it) } ?: appText(R.string.watch_movie))
                     else listOfNotNull(r?.source?.takeIf { it.isNotBlank() && !it.contains("fixture",ignoreCase=true) },
                         r?.resolution?.takeUnless { it=="Не указано" })
                     if (facts.isNotEmpty()) Text(facts.joinToString(" · "),color=if(art) Color(0xffe4e6e9) else colors.onSurfaceVariant,fontSize=16.sp,lineHeight=23.sp)
@@ -320,12 +322,12 @@ private fun DetailHero(
                     FlowRow(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(if(wide) 8.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         val episode = saved?.let { episodeNumber(it.path).episode }
                         val label = when {
-                            offlinePosition != null -> "Продолжить скачанное с ${time(offlinePosition.positionMs)}"
-                            offline != null -> "Смотреть скачанное"
-                            openEpisodes != null -> "Выбрать серию"
-                            saved == null -> "Выбрать раздачу"
-                            series && episode != null -> "Продолжить · серия $episode"
-                            else -> "Продолжить с ${time(saved.positionMs)}"
+                            offlinePosition != null -> appText(R.string.watch_resume_downloaded_video_at_1, time(offlinePosition.positionMs))
+                            offline != null -> appText(R.string.watch_watch_downloaded_video)
+                            openEpisodes != null -> appText(R.string.watch_choose_episode)
+                            saved == null -> appText(R.string.watch_choose_release)
+                            series && episode != null -> appText(R.string.watch_resume_episode_1, episode)
+                            else -> appText(R.string.watch_resume_at_1, time(saved.positionMs))
                         }
                         val primaryTag = when {
                             offline != null -> "detail-offline"
@@ -359,14 +361,14 @@ private fun DetailHero(
                             HeroAction(label, Icons.Outlined.PlayArrow, primaryModifier, primary = true, wide = wide, loading = loading, onClick = play)
                         }
                         if (showRemoteResume) {
-                            HeroAction("На ТВ".takeIf { wide }, Icons.Outlined.Tv,
-                                Modifier.testTag("watch-on-tv").semantics { contentDescription = "Продолжить на ТВ · ${target.name}" },
+                            HeroAction(appText(R.string.watch_on_tv).takeIf { wide }, Icons.Outlined.Tv,
+                                Modifier.testTag("watch-on-tv").semantics { contentDescription = appText(R.string.watch_resume_on_tv_1, target.name) },
                                 primary = false, wide = wide, loading = remote.busy, enabled = remote.canLaunch,
                                 onClick = { model.resume(saved,onTv=true) })
                         }
-                        val bookmarkLabel = if (bookmarked) "Убрать из «Буду смотреть»" else "В «Буду смотреть»"
+                        val bookmarkLabel = if (bookmarked) appText(R.string.watch_remove_from_watchlist) else appText(R.string.watch_add_to_watchlist)
                         val bookmarkIcon = if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder
-                        HeroAction(if(wide || compact) { if(bookmarked) "В моём" else "В моё" } else null,bookmarkIcon,
+                        HeroAction(if(wide || compact) { if(bookmarked) appText(R.string.watch_in_my_library) else appText(R.string.watch_add_to_my_library) } else null,bookmarkIcon,
                             Modifier.testTag("detail-bookmark").semantics {contentDescription=bookmarkLabel},
                             primary=false,wide=wide,onClick=model::bookmark)
                         if (ratingTitle != null) {
@@ -374,7 +376,7 @@ private fun DetailHero(
                                 if (score == null) Modifier.semantics { contentDescription = rateLabel }
                                 else Modifier
                             )
-                            HeroAction(score?.let { "Моя оценка · $it/10" },
+                            HeroAction(score?.let { appText(R.string.watch_my_rating_1_10, it) },
                                 if (score == null) Icons.Outlined.StarBorder else Icons.Outlined.Star,
                                 ratingAction, primary = false, wide = wide) { editRating = true }
                         }
@@ -486,11 +488,11 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
             when {
                 error.isNotEmpty() -> Text(error,color=MaterialTheme.colorScheme.error)
-                candidates==null -> LoadingIndicator("Ищем раздачи…")
-                else -> Text("Раздачи пока не найдены.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                candidates==null -> LoadingIndicator(appText(R.string.watch_finding_releases))
+                else -> Text(appText(R.string.watch_no_releases_found_yet),color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if(error.isNotEmpty()||candidates!=null) Action("Повторить поиск",tv,secondary=true,onClick=retrySearch)
-            if(error.isNotEmpty()) Action("Настроить источник",tv,secondary=true) {model.page("settings-search")}
+            if(error.isNotEmpty()||candidates!=null) Action(appText(R.string.watch_retry_search),tv,secondary=true,onClick=retrySearch)
+            if(error.isNotEmpty()) Action(appText(R.string.watch_configure_source),tv,secondary=true) {model.page("settings-search")}
         }
     }}
     val shown = s.copy(results=candidates.orEmpty(),busy=false,more=more,nextReleaseCursor=cursor,

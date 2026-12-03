@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -37,10 +39,10 @@ import androidx.lifecycle.repeatOnLifecycle
             }
         }
     }
-    val status=if(reauthRequired) "Требуется повторный вход" else when(online){true->"Сервер доступен";false->"Нет связи с сервером";null->if(s.config.demo)"Демонстрация" else "Проверяем сервер"}
+    val status=if(reauthRequired) appText(R.string.watch_sign_in_again_2) else when(online){true->appText(R.string.watch_server_online);false->appText(R.string.watch_server_offline);null->if(s.config.demo)appText(R.string.watch_demo_3) else appText(R.string.watch_checking_server)}
     IconButton(onClick={model.page(if(reauthRequired)"managed-login" else "settings-server")},modifier=Modifier.size(48.dp).tvFocusRing(tv).background(MaterialTheme.colorScheme.surface,CircleShape)) {
         Box {
-            Icon(Icons.Outlined.Dns,"Мой сервер · $status")
+            Icon(Icons.Outlined.Dns,appText(R.string.watch_my_server_1, status))
             val dot=when {reauthRequired||online==false->MaterialTheme.colorScheme.error;online==true->MaterialTheme.colorScheme.primary;else->MaterialTheme.colorScheme.onSurfaceVariant}
             Box(Modifier.align(Alignment.BottomEnd).size(7.dp).background(dot,CircleShape))
         }

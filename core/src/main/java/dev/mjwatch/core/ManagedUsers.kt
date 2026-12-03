@@ -3,10 +3,10 @@ package dev.mjwatch.core
 import org.json.JSONObject
 
 data class ManagedUser(val id:String,val name:String,val role:String,val blocked:Boolean) {
-    val roleLabel get()=if(role=="admin")"Администратор" else "Пользователь"
+    val roleLabel get()=if(role=="admin")appTextOr(R.string.core_administrator, "Администратор") else appTextOr(R.string.core_user, "Пользователь")
 }
 data class ManagedDevice(val id:String,val name:String,val lastSeen:Long,val revoked:Boolean,val type:String="unknown",val remoteVideo:Boolean=false,val available:Boolean=false,val appVersionName:String="",val appVersionCode:Long=0) {
-    val typeLabel get()=when(type){"tv"->"Телевизор";"tablet"->"Планшет";"phone"->"Телефон";"web"->"Веб-браузер";else->"Устройство"}
+    val typeLabel get()=when(type){"tv"->appTextOr(R.string.core_tv, "Телевизор");"tablet"->appTextOr(R.string.core_tablet, "Планшет");"phone"->appTextOr(R.string.core_phone, "Телефон");"web"->appTextOr(R.string.core_web_browser, "Веб-браузер");else->appTextOr(R.string.core_device, "Устройство")}
     val shortId get()=id.take(6)
 }
 data class UserInvitation(val userId:String,val token:String,val expiresAt:Long)

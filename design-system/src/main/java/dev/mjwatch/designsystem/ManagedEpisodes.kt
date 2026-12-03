@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
@@ -60,7 +62,7 @@ internal class EpisodeCatalog(val id: String, val config: Config) {
                 .filter { it.season != null && it.episode != null }.groupBy { it.season!! }
             seasons = files.keys.sorted()
             files.forEach { (season, numbers) ->
-                episodes.put(season, numbers.mapNotNull { it.episode }.distinct().sorted().map { Episode(it, "Серия $it") })
+                episodes.put(season, numbers.mapNotNull { it.episode }.distinct().sorted().map { Episode(it, appText(R.string.watch_episode_1, it)) })
             }
         }
     }
@@ -120,7 +122,7 @@ private fun episodeStill(path: String, config: Config): String? {
                 episodes = withContext(Dispatchers.IO) {
                     fetchTvMetadata(item, config, model, number).rows("episodes").map { row ->
                         val episode = row.getInt("episode_number")
-                        val name = row.optString("name").takeUnless { it.isBlank() || it == "null" } ?: "Серия $episode"
+                        val name = row.optString("name").takeUnless { it.isBlank() || it == "null" } ?: appText(R.string.watch_episode_1, episode)
                         Episode(episode, name, row.optInt("runtime"), episodeStill(row.optString("still_path"), config))
                     }.distinctBy { it.number }.sortedBy { it.number }
                 }.also { catalog.episodes.put(number, it) }
@@ -199,7 +201,7 @@ private fun episodeStill(path: String, config: Config): String? {
                                     true
                                 }
                             } else Modifier
-                        val label = if (number == 0) "Спецвыпуски" else "Сезон $number"
+                        val label = if (number == 0) appText(R.string.watch_specials) else appText(R.string.watch_season_1, number)
                         if (tv) TvSelection(label, selected, navigation, role = Role.RadioButton, shape = shape) { season = number }
                         else Box(navigation.heightIn(min=48.dp).clip(shape)
                             .background(if (selected) colors.primaryContainer else colors.surface)
@@ -216,10 +218,10 @@ private fun episodeStill(path: String, config: Config): String? {
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FlowRow(Modifier.weight(1f), horizontalArrangement =
                         if (downloadSeason == null) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp)) {
-                        Text("Эпизоды", style = MaterialTheme.typography.titleLarge, fontSize = if (wide) 24.sp else 22.sp)
+                        Text(appText(R.string.watch_episodes_2), style = MaterialTheme.typography.titleLarge, fontSize = if (wide) 24.sp else 22.sp)
                         if (groups.isNotEmpty()) {
                             val count = episodes.orEmpty().size
-                            Text(if (catalog.demo) "В демо · $count" else count.toString(),
+                            Text(if (catalog.demo) appText(R.string.watch_demo_1, count) else count.toString(),
                                 modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -233,7 +235,7 @@ private fun episodeStill(path: String, config: Config): String? {
                         ) {
                             Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (downloadSeason == 0) "Скачать спецвыпуски" else "Скачать сезон")
+                            Text(if (downloadSeason == 0) appText(R.string.watch_download_specials_2) else appText(R.string.watch_download_season))
                         }
                     }
                 }
@@ -242,12 +244,12 @@ private fun episodeStill(path: String, config: Config): String? {
                 message.isNotBlank() -> item("error") {
                     Column(Modifier.padding(horizontal = inset), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OperationMessage(message, error = true)
-                        Action("Повторить загрузку", tv, secondary = true) { retry++ }
+                        Action(appText(R.string.watch_retry_loading), tv, secondary = true) { retry++ }
                     }
                 }
-                seasons?.isEmpty() == true -> item("empty") { Text("В каталоге пока нет сезонов.", Modifier.padding(horizontal = inset)) }
-                episodes == null -> item("loading") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = inset).semantics { contentDescription = "Загрузка серий" }) }
-                groups.isEmpty() -> item("empty") { Text("Серии этого сезона пока не добавлены.", Modifier.padding(horizontal = inset)) }
+                seasons?.isEmpty() == true -> item("empty") { Text(appText(R.string.watch_no_seasons_in_the_catalog_yet), Modifier.padding(horizontal = inset)) }
+                episodes == null -> item("loading") { LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = inset).semantics { contentDescription = appText(R.string.watch_loading_episodes) }) }
+                groups.isEmpty() -> item("empty") { Text(appText(R.string.watch_no_episodes_have_been_added_to_this), Modifier.padding(horizontal = inset)) }
                 else -> itemsIndexed(groups, key = { _,row -> "season-$season-row-${row.first().number}" }) { index,group ->
                     Row(Modifier.width(contentWidth).padding(horizontal = inset).padding(top = if (index == 0) 12.dp else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -281,14 +283,14 @@ private fun episodeStill(path: String, config: Config): String? {
         val position = positions[EpisodeNumber(season, episode.number)]
         val actions: @Composable () -> Unit = {
             if (position != null && !position.completed && position.positionMs > 0) {
-                Action("Продолжить", tv, Modifier.fillMaxWidth(), icon = Icons.Outlined.PlayArrow) { menu = null; if (tv) onOpenEpisode(episode.number); model.resume(position) }
+                Action(appText(R.string.watch_continue), tv, Modifier.fillMaxWidth(), icon = Icons.Outlined.PlayArrow) { menu = null; if (tv) onOpenEpisode(episode.number); model.resume(position) }
             }
-            Action("Раздачи", tv, Modifier.fillMaxWidth().testTag("episode-sources"), secondary = true, icon = Icons.Outlined.Tune) { releases(episode) }
+            Action(appText(R.string.watch_releases), tv, Modifier.fillMaxWidth().testTag("episode-sources"), secondary = true, icon = Icons.Outlined.Tune) { releases(episode) }
             if (!tv) {
-                Action("Скачать", false, Modifier.fillMaxWidth(), enabled = !config.demo, secondary = true, icon = Icons.Outlined.FileDownload) {
+                Action(appText(R.string.watch_download), false, Modifier.fillMaxWidth(), enabled = !config.demo, secondary = true, icon = Icons.Outlined.FileDownload) {
                     releases(episode, download = true)
                 }
-                Action("Смотреть на ТВ", false, Modifier.fillMaxWidth(), secondary = true, icon = Icons.Outlined.Cast) {
+                Action(appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth(), secondary = true, icon = Icons.Outlined.Cast) {
                     val receiver = model.remote.value
                     if (receiver.canLaunch && receiver.profileKey == config.profileKey) releases(episode, targetId = receiver.target?.id)
                     else { menu = null; connectFor = episode }
@@ -297,11 +299,11 @@ private fun episodeStill(path: String, config: Config): String? {
         }
         if (tv) AlertDialog(onDismissRequest = { menu = null }, title = { Text(episode.name) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { actions() } },
-            confirmButton = { TextButton(onClick = { menu = null }) { Text("Закрыть") } })
+            confirmButton = { TextButton(onClick = { menu = null }) { Text(appText(R.string.watch_close)) } })
         else ModalBottomSheet(onDismissRequest = { menu = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Сезон $season · Серия ${episode.number}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(appText(R.string.watch_season_1_episode_2, season, episode.number), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(episode.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 actions()
             }
@@ -323,17 +325,17 @@ private fun episodeStill(path: String, config: Config): String? {
     val total = position?.durationMs?.takeIf { it > 0 } ?: episode.minutes.toLong() * 60_000
     val continuing = position?.completed == false && elapsed > 0
     val caption = when {
-        position?.completed == true -> "Просмотрено"
+        position?.completed == true -> appText(R.string.watch_watched)
         continuing && total > 0 -> {
             val minutes = total >= 60_000
             val unit = if (minutes) 60_000 else 1_000
-            "${elapsed.coerceAtMost(total) / unit} из ${total / unit} ${if (minutes) "мин" else "с"}"
+            appText(R.string.watch_1_of_2_3, elapsed.coerceAtMost(total) / unit, total / unit, if (minutes) appText(R.string.watch_min) else appText(R.string.watch_s))
         }
         continuing -> time(elapsed)
-        episode.minutes > 0 -> "${episode.minutes} мин"
+        episode.minutes > 0 -> appText(R.string.watch_1_min, episode.minutes)
         else -> null
     }
-    val fullCaption = if (continuing) "Продолжить · $caption" else caption
+    val fullCaption = if (continuing) appText(R.string.watch_continue_1, caption) else caption
     val captionStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp)
     val measurer = rememberTextMeasurer()
     val captionWidth = with(LocalDensity.current) { (tileWidth - 24.dp).roundToPx() }
@@ -341,7 +343,7 @@ private fun episodeStill(path: String, config: Config): String? {
     val artworkRatio = 1.25f / LocalDensity.current.fontScale.coerceAtLeast(1f)
     var focused by remember { mutableStateOf(false) }
     NativeCard(tv, modifier.fillMaxWidth().onFocusChanged { focused = it.hasFocus }.testTag("episode-$number")
-        .semantics { if (continuing) stateDescription = "Продолжить просмотр" }, outlined = !tv,
+        .semantics { if (continuing) stateDescription = appText(R.string.watch_keep_watching) }, outlined = !tv,
         onLongClick = onMenu, onClick = onPlay) {
         val frame = if (tv) Modifier.padding(TvPosterClearance).tvPosterFocus(focused) else Modifier
         Box(frame) {
@@ -352,7 +354,7 @@ private fun episodeStill(path: String, config: Config): String? {
                     Row(Modifier.align(Alignment.TopStart).padding(10.dp)
                         .background(if (watched) colors.primaryContainer else Color(0xCC161B24), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clearAndSetSemantics { contentDescription = "Серия $number" },
+                        .clearAndSetSemantics { contentDescription = appText(R.string.watch_episode_1, number) },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(number.toString().padStart(2, '0'), color = badgeInk, fontSize = 14.sp,
                             lineHeight = 18.sp, fontWeight = FontWeight.Bold)
@@ -360,7 +362,7 @@ private fun episodeStill(path: String, config: Config): String? {
                     }
                     if (!tv) IconButton(onClick = onMenu,
                         modifier = Modifier.align(Alignment.TopEnd).testTag("episode-menu-$number")) {
-                        Icon(Icons.Outlined.MoreVert, "Действия серии $number",
+                        Icon(Icons.Outlined.MoreVert, appText(R.string.watch_episode_1_actions, number),
                             Modifier.background(Color(0xCC161B24), CircleShape).padding(4.dp), tint = Color.White)
                     }
                 },

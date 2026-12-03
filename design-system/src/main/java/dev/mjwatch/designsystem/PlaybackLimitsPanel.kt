@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import dev.mjwatch.core.appText
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -22,22 +24,22 @@ import org.json.JSONObject
  fun load(){if(busy)return;busy=true;scope.launch{try{
   val data=withContext(Dispatchers.IO){ManagedApi(s.config,model.secrets).authorized("admin/playback/settings")}
   snapshot=data;draft=JSONObject(data.getJSONObject("settings").toString());unsupported=false;message=""
- }catch(e:CancellationException){throw e}catch(e:Exception){unsupported=e is HttpFailure&&e.status==404;message=if(unsupported)"Обновите сервер, чтобы настраивать одновременные просмотры." else safeError(e)}finally{busy=false}}}
+ }catch(e:CancellationException){throw e}catch(e:Exception){unsupported=e is HttpFailure&&e.status==404;message=if(unsupported)appText(R.string.watch_update_the_server_to_configure_simultaneous_streams) else safeError(e)}finally{busy=false}}}
  LaunchedEffect(s.config.scope){load()}
- if(snapshot==null)SettingsCard("Одновременные просмотры",Icons.Outlined.PlayCircleOutline,tv){
+ if(snapshot==null)SettingsCard(appText(R.string.watch_simultaneous_streams),Icons.Outlined.PlayCircleOutline,tv){
   if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
   if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodyMedium)
-  if(unsupported)TextButton(onClick={model.page("server-update")},modifier=Modifier.tvFocusRing(tv)){Text("Обновить сервер")}
-  else if(!busy)TextButton(onClick={load()},modifier=Modifier.tvFocusRing(tv)){Text("Повторить загрузку")}
+  if(unsupported)TextButton(onClick={model.page("server-update")},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_update_server))}
+  else if(!busy)TextButton(onClick={load()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_retry_loading))}
  }else{
   PlaybackLimitsEditor(snapshot!!,draft,tv,busy,{draft=it}){
    if(!busy){busy=true;scope.launch{try{
     val result=withContext(Dispatchers.IO){ManagedApi(s.config,model.secrets).authorized("admin/playback/settings","PATCH",draft,snapshot!!.getString("revision"))}
-    snapshot=result;draft=JSONObject(result.getJSONObject("settings").toString());message="Лимиты сохранены. Текущие просмотры продолжаются.";onSaved()
+    snapshot=result;draft=JSONObject(result.getJSONObject("settings").toString());message=appText(R.string.watch_limits_saved_active_streams_will_continue);onSaved()
    }catch(e:CancellationException){throw e}catch(e:Exception){message=safeError(e)}finally{busy=false}}}
   }
   if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodySmall,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
-  if(dirty||message.isNotBlank())TextButton(onClick={load()},enabled=!busy,modifier=Modifier.tvFocusRing(tv)){Text(if(dirty)"Перечитать лимиты и сбросить изменения" else "Обновить лимиты")}
+  if(dirty||message.isNotBlank())TextButton(onClick={load()},enabled=!busy,modifier=Modifier.tvFocusRing(tv)){Text(if(dirty)appText(R.string.watch_reload_limits_and_discard_changes) else appText(R.string.watch_refresh_limits))}
  }
 }
 
@@ -53,21 +55,21 @@ import org.json.JSONObject
   onChange(next)
  }
 
- SettingsCard("Одновременные просмотры",Icons.Outlined.PlayCircleOutline,tv){
-  Text("Лимиты действуют на весь сервер и на каждый аккаунт.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-  LimitChoice("На сервере",draft.optInt("maxStreams"),recommended,maximum,tv,busy){change("maxStreams",it)}
+ SettingsCard(appText(R.string.watch_simultaneous_streams),Icons.Outlined.PlayCircleOutline,tv){
+  Text(appText(R.string.watch_limits_apply_to_the_whole_server_and),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+  LimitChoice(appText(R.string.watch_server_wide),draft.optInt("maxStreams"),recommended,maximum,tv,busy){change("maxStreams",it)}
   Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   AdviceTile("Рекомендуем по RAM","Авто · $recommended",tv,Modifier.weight(1f).fillMaxHeight()){if(!busy)change("maxStreams",0)}
-   Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.small,modifier=Modifier.weight(1f).fillMaxHeight()){Column(Modifier.padding(12.dp)){Text("Поддерживаемый максимум",style=MaterialTheme.typography.labelSmall);Text("$maximum просмотров",style=MaterialTheme.typography.labelLarge)}}
+   AdviceTile(appText(R.string.watch_recommended_for_available_ram),appText(R.string.watch_auto_1, recommended),tv,Modifier.weight(1f).fillMaxHeight()){if(!busy)change("maxStreams",0)}
+   Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.small,modifier=Modifier.weight(1f).fillMaxHeight()){Column(Modifier.padding(12.dp)){Text(appText(R.string.watch_maximum_supported),style=MaterialTheme.typography.labelSmall);Text(appText(R.string.watch_1_streams, maximum),style=MaterialTheme.typography.labelLarge)}}
   }
-  if(total>recommended)Text("Выше рекомендации по памяти. При нескольких просмотрах возможна буферизация.",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.tertiary)
-  LimitChoice("На один аккаунт",draft.optInt("maxStreamsPerUser").coerceAtMost(total),minOf(2,total),total,tv,busy){change("maxStreamsPerUser",it)}
+  if(total>recommended)Text(appText(R.string.watch_this_exceeds_the_recommendation_for_available_memory),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.tertiary)
+  LimitChoice(appText(R.string.watch_per_account),draft.optInt("maxStreamsPerUser").coerceAtMost(total),minOf(2,total),total,tv,busy){change("maxStreamsPerUser",it)}
   Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-   AdviceTile("Рекомендуем","Авто · ${minOf(2,total)}",tv,Modifier.weight(1f).fillMaxHeight()){if(!busy)change("maxStreamsPerUser",0)}
-   Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.small,modifier=Modifier.weight(1f).fillMaxHeight()){Column(Modifier.padding(12.dp)){Text("Максимум по серверу",style=MaterialTheme.typography.labelSmall);Text("$total просмотров",style=MaterialTheme.typography.labelLarge)}}
+   AdviceTile(appText(R.string.watch_recommended),appText(R.string.watch_auto_1, minOf(2,total)),tv,Modifier.weight(1f).fillMaxHeight()){if(!busy)change("maxStreamsPerUser",0)}
+   Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.small,modifier=Modifier.weight(1f).fillMaxHeight()){Column(Modifier.padding(12.dp)){Text(appText(R.string.watch_server_maximum),style=MaterialTheme.typography.labelSmall);Text(appText(R.string.watch_1_streams, total),style=MaterialTheme.typography.labelLarge)}}
   }
-  Text("Уменьшение лимита не прерывает уже открытое видео.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-  Action("Сохранить лимиты",tv,Modifier.fillMaxWidth(),enabled=dirty&&!busy,icon=Icons.Outlined.Check,onClick=onSave)
+  Text(appText(R.string.watch_lowering_the_limit_does_not_stop_active),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+  Action(appText(R.string.watch_save_limits),tv,Modifier.fillMaxWidth(),enabled=dirty&&!busy,icon=Icons.Outlined.Check,onClick=onSave)
  }
 }
 
@@ -77,10 +79,10 @@ import org.json.JSONObject
   Text(label,style=MaterialTheme.typography.labelLarge)
   Box{
    OutlinedButton(onClick={expanded=true},enabled=!busy,modifier=Modifier.fillMaxWidth().tvFocusRing(tv).semantics{contentDescription=label}){
-    Text(if(value==0)"Авто · $automatic" else "$value",modifier=Modifier.weight(1f));Icon(Icons.Outlined.ExpandMore,null)
+    Text(if(value==0)appText(R.string.watch_auto_1, automatic) else "$value",modifier=Modifier.weight(1f));Icon(Icons.Outlined.ExpandMore,null)
    }
    DropdownMenu(expanded,onDismissRequest={expanded=false},modifier=Modifier.heightIn(max=360.dp)){
-    for(n in 0..maximum)DropdownMenuItem(text={Text(if(n==0)"Авто · $automatic" else "$n")},onClick={expanded=false;onChange(n)})
+    for(n in 0..maximum)DropdownMenuItem(text={Text(if(n==0)appText(R.string.watch_auto_1, automatic) else "$n")},onClick={expanded=false;onChange(n)})
    }
   }
  }
