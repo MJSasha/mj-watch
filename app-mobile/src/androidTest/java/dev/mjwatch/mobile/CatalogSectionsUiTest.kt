@@ -23,7 +23,7 @@ class CatalogSectionsUiTest {
         val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {
             for(section in CatalogSection.entries) {
-                val item=Metadata("tmdb:${if(section==CatalogSection.SERIES)"tv" else "movie"}:${900000+section.ordinal}","Карточка: ${section.label}",null,"Описание ${section.label}",kind=if(section==CatalogSection.SERIES)"tv" else "movie",animation=section in listOf(CatalogSection.ANIME,CatalogSection.CARTOONS),originalLanguage=if(section==CatalogSection.ANIME)"ja" else "ru")
+                val item=Metadata("tmdb:${if(section==CatalogSection.SERIES)"tv" else "movie"}:${900000+section.ordinal}","Карточка: ${section.key}",null,"Описание ${section.key}",kind=if(section==CatalogSection.SERIES)"tv" else "movie",animation=section in listOf(CatalogSection.ANIME,CatalogSection.CARTOONS),originalLanguage=if(section==CatalogSection.ANIME)"ja" else "ru")
                 val suffix=if(section==CatalogSection.FOR_YOU)"" else ":${section.key}"
                 db.dao().cacheMetadata("direct:home$suffix",listOf(item),System.currentTimeMillis(),"direct")
             }
@@ -44,10 +44,10 @@ class CatalogSectionsUiTest {
         for(section in listOf(CatalogSection.SERIES,CatalogSection.ANIME,CatalogSection.CARTOONS,CatalogSection.MOVIES)) {
             compose.onNodeWithTag("home-list").performScrollToIndex(0)
             compose.onNode(hasText(section.label) and isSelectable()).performScrollTo().performClick()
-            compose.waitUntil(10000){!model.state.value.catalogBusy&&model.state.value.catalog.singleOrNull()?.title=="Карточка: ${section.label}"}
+            compose.waitUntil(10000){!model.state.value.catalogBusy&&model.state.value.catalog.singleOrNull()?.title=="Карточка: ${section.key}"}
             compose.onNodeWithTag("hero-open").performClick()
             compose.onNodeWithTag("detail-tab-about").performClick()
-            compose.onNodeWithText("Описание ${section.label}").assertExists()
+            compose.onNodeWithText("Описание ${section.key}").assertExists()
             compose.runOnIdle {model.back()}
             compose.onNode(hasText(section.label) and isSelectable()).assertIsSelected()
         }
