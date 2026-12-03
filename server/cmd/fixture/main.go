@@ -81,7 +81,10 @@ func main() {
 			w.Header().Set("Content-Type", "application/json")
 			files := []any{map[string]any{"id": 17, "path": "fixture/movie.mp4", "length": videoInfo.Size()}}
 			if os.Getenv("MJWATCH_FIXTURE_REMOTE") == "1" {
-				files = append(files, map[string]any{"id": 18, "path": "fixture/second.mp4", "length": videoInfo.Size()})
+				files = []any{
+					map[string]any{"id": 17, "path": "fixture/S01E01.mp4", "length": videoInfo.Size()},
+					map[string]any{"id": 18, "path": "fixture/S01E02.mp4", "length": videoInfo.Size()},
+				}
 			}
 			json.NewEncoder(w).Encode(map[string]any{"hash": "0123456789012345678901234567890123456789", "file_stats": files})
 		case "/api/v2.0/indexers/all/results":

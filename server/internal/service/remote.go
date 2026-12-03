@@ -10,17 +10,19 @@ import (
 
 // Receiver observations, not accepted commands, determine playback state.
 type RemoteState struct {
-	Session    string `json:"session"`
-	ReleaseID  string `json:"releaseId"`
-	MetadataID string `json:"metadataId"`
-	ContentID  string `json:"contentId"`
-	Title      string `json:"title"`
-	Status     string `json:"status"`
-	Position   int64  `json:"position"`
-	Duration   int64  `json:"duration"`
-	Seek       bool   `json:"seek"`
-	Volume     int    `json:"volume"`
-	VolumeMax  int    `json:"volumeMax"`
+	Session         string `json:"session"`
+	ReleaseID       string `json:"releaseId"`
+	MetadataID      string `json:"metadataId"`
+	ContentID       string `json:"contentId"`
+	Title           string `json:"title"`
+	Status          string `json:"status"`
+	Position        int64  `json:"position"`
+	Duration        int64  `json:"duration"`
+	Seek            bool   `json:"seek"`
+	Volume          int    `json:"volume"`
+	VolumeMax       int    `json:"volumeMax"`
+	PreviousEpisode bool   `json:"previousEpisode,omitempty"`
+	NextEpisode     bool   `json:"nextEpisode,omitempty"`
 }
 type RemoteCommand struct {
 	ID         string `json:"id"`
@@ -179,11 +181,11 @@ func (s *Server) remote(w http.ResponseWriter, r *http.Request, path string, i i
 		}
 	} else {
 		if state.Session == "" || state.Status == "idle" || state.Status == "ended" {
-			fail(w, 409, "session_changed")
+			respond(w, 409, map[string]any{"code": "session_changed", "state": state, "name": name})
 			return
 		}
 		switch c.Action {
-		case "play", "pause", "stop":
+		case "play", "pause", "stop", "previous", "next":
 		case "seek":
 			if !state.Seek || c.Position < 0 || c.Position > state.Duration {
 				fail(w, 400, "seek_unavailable")
@@ -200,6 +202,10 @@ func (s *Server) remote(w http.ResponseWriter, r *http.Request, path string, i i
 		}
 	}
 	if c.Session != state.Session {
+		respond(w, 409, map[string]any{"code": "session_changed", "state": state, "name": name})
+		return
+	}
+	if (c.Action == "previous" && !state.PreviousEpisode) || (c.Action == "next" && !state.NextEpisode) {
 		respond(w, 409, map[string]any{"code": "session_changed", "state": state, "name": name})
 		return
 	}

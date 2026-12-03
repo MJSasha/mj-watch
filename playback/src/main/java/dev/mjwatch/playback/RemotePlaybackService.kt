@@ -50,12 +50,14 @@ class RemotePlaybackService:Service() {
                 override fun onPause() {command("pause")}
                 override fun onStop() {command("stop")}
                 override fun onSeekTo(pos:Long) {command("seek",JSONObject().put("position",pos))}
+                override fun onSkipToPrevious() {command("previous")}
+                override fun onSkipToNext() {command("next")}
             },Handler(Looper.getMainLooper()))
         }
         startForeground(2601,notification("Подключаемся к ТВ"))
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-        intent?.action?.takeIf {it in setOf("play","pause","stop")}?.let {command(it);return START_NOT_STICKY}
+        intent?.action?.takeIf {it in setOf("play","pause","stop","previous","next")}?.let {command(it);return START_NOT_STICKY}
         val id=intent?.getStringExtra("target") ?: return START_NOT_STICKY
         startForeground(2601,notification("Подключаемся к ТВ"))
         epoch++;val generation=epoch;queued.clear();requestedVolume=null;polling?.cancel();sending?.cancel();watchdog?.cancel();session.isActive=false
@@ -103,6 +105,9 @@ class RemotePlaybackService:Service() {
     private fun command(action:String,body:JSONObject=JSONObject(),expectedSession:String?=null,media:RemoteMedia?=null) {
         val target=state.value.target ?: return;val client=api ?: return
         if(!state.value.connected)return
+        val video = target.video
+        if (action == "previous" && (!video.active || !video.previousEpisode)) return
+        if (action == "next" && (!video.active || !video.nextEpisode)) return
         val generation=epoch
         if(sending?.isActive==true) {
             if(action=="load")return
@@ -187,7 +192,10 @@ class RemotePlaybackService:Service() {
                 if(artworkKey==key)artwork=bitmap
             }
         }
-        val actions=PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP or if(video.seek)PlaybackState.ACTION_SEEK_TO else 0L
+        var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP
+        if (video.seek) actions = actions or PlaybackState.ACTION_SEEK_TO
+        if (video.active && video.previousEpisode) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        if (video.active && video.nextEpisode) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
         val status=when(video.status){"playing"->PlaybackState.STATE_PLAYING;"paused"->PlaybackState.STATE_PAUSED;"loading"->PlaybackState.STATE_BUFFERING;"error"->PlaybackState.STATE_ERROR;else->PlaybackState.STATE_STOPPED}
         session.setPlaybackState(PlaybackState.Builder().setActions(actions).setState(status,video.position,if(video.status=="playing")1f else 0f,SystemClock.elapsedRealtime()).build())
         session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,video.title).putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,target.name).putString(MediaMetadata.METADATA_KEY_ARTIST,target.name).putLong(MediaMetadata.METADATA_KEY_DURATION,video.duration).putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,artwork).build())
@@ -207,10 +215,23 @@ class RemotePlaybackService:Service() {
         val launch=(packageManager.getLaunchIntentForPackage(packageName) ?: Intent()).putExtra("remoteReleaseId",state.value.target?.video?.releaseId).putExtra("remoteTitle",state.value.target?.video?.title).putExtra("remoteMetadataId",state.value.target?.video?.metadataId)
         val pending=PendingIntent.getActivity(this,26,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         session.setSessionActivity(pending)
-        val action=if(state.value.target?.video?.status=="playing")"pause" else "play"
-        val transport=PendingIntent.getService(this,27,Intent(this,RemotePlaybackService::class.java).setAction(action),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val builder=Notification.Builder(this,"remote-video").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(state.value.target?.name ?: "MJWatch").setContentIntent(pending).setOngoing(state.value.target?.video?.active==true).setVisibility(Notification.VISIBILITY_PUBLIC)
-        if(state.value.target?.video?.active==true)builder.addAction(Notification.Action.Builder(if(action=="pause")android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,if(action=="pause")"Пауза" else "Воспроизвести",transport).build()).setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0))
+        val video = state.value.target?.video
+        val builder=Notification.Builder(this,"remote-video").setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(state.value.target?.name ?: "MJWatch").setContentIntent(pending).setOngoing(video?.active==true).setVisibility(Notification.VISIBILITY_PUBLIC)
+        if (video?.active == true) {
+            var buttonCount = 0
+            fun addButton(action: String, title: String, icon: Int) {
+                val intent = Intent(this, RemotePlaybackService::class.java).setAction(action)
+                val transport = PendingIntent.getService(this, 27, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                builder.addAction(Notification.Action.Builder(icon, title, transport).build())
+                buttonCount++
+            }
+            if (video.previousEpisode) addButton("previous", "Предыдущая серия", android.R.drawable.ic_media_previous)
+            if (video.status == "playing") addButton("pause", "Пауза", android.R.drawable.ic_media_pause)
+            else addButton("play", "Воспроизвести", android.R.drawable.ic_media_play)
+            if (video.nextEpisode) addButton("next", "Следующая серия", android.R.drawable.ic_media_next)
+            builder.setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)
+                .setShowActionsInCompactView(*IntArray(buttonCount) { it }))
+        }
         return builder.build()
     }
     override fun onDestroy() {

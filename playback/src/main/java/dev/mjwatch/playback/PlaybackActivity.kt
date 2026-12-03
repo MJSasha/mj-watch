@@ -96,7 +96,11 @@ class PlaybackActivity : ComponentActivity() {
         fun remoteVideo():RemoteVideo?=active?.get()?.takeIf {!it.released&&it::player.isInitialized}?.let {a->
             if(a.offline||a.intent.getBooleanExtra("mobile",true))return@let null
             val p=a.player;val audio=a.getSystemService(android.media.AudioManager::class.java)
-            RemoteVideo(a.playbackSession,a.remoteContentId,a.intent.getStringExtra("title").orEmpty(),when {a.terminalError||p.playerError!=null->"error";p.playbackState==Player.STATE_ENDED->"ended";!a.firstFrame||p.playbackState==Player.STATE_BUFFERING->"loading";p.isPlaying->"playing";else->"paused"},p.currentPosition.coerceAtLeast(0),p.duration.coerceAtLeast(0),p.isCurrentMediaItemSeekable,audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),if(audio.isVolumeFixed)0 else audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),a.releaseId,a.intent.getStringExtra("metadataId").orEmpty()).let {if(it.volumeMax==0)it.copy(volume=0) else it}
+            val canSwitch = a.episodeIndex in a.episodes.indices && a.episodeLoad?.isActive != true
+            RemoteVideo(a.playbackSession,a.remoteContentId,a.intent.getStringExtra("title").orEmpty(),when {a.terminalError||p.playerError!=null->"error";p.playbackState==Player.STATE_ENDED->"ended";!a.firstFrame||p.playbackState==Player.STATE_BUFFERING->"loading";p.isPlaying->"playing";else->"paused"},p.currentPosition.coerceAtLeast(0),p.duration.coerceAtLeast(0),p.isCurrentMediaItemSeekable,audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),if(audio.isVolumeFixed)0 else audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),a.releaseId,a.intent.getStringExtra("metadataId").orEmpty(),
+                previousEpisode=canSwitch && a.episodeIndex>0,
+                nextEpisode=canSwitch && a.episodeIndex<a.episodes.lastIndex
+            ).let {if(it.volumeMax==0)it.copy(volume=0) else it}
         }
         fun remoteCommand(command:org.json.JSONObject) {
             val a=active?.get()?.takeIf {!it.released&&it::player.isInitialized&&!it.offline&&!it.intent.getBooleanExtra("mobile",true)} ?: return
@@ -104,6 +108,8 @@ class PlaybackActivity : ComponentActivity() {
             when(command.optString("action")) {
                 "play"->a.player.play()
                 "pause"->a.player.pause()
+                "previous"->if(a.episodeIndex>0)a.switchEpisode(a.episodeIndex-1)
+                "next"->if(a.episodeIndex>=0)a.switchEpisode(a.episodeIndex+1)
                 "seek"->if(a.player.isCurrentMediaItemSeekable)a.player.seekTo(command.optLong("position").coerceIn(0,a.player.duration.coerceAtLeast(0)))
                 "volume"->{val audio=a.getSystemService(android.media.AudioManager::class.java);if(!audio.isVolumeFixed)audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,command.optInt("volume").coerceIn(0,audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)),0)}
                 "stop"->stopActivePlayback()

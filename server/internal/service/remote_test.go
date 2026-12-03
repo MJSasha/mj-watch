@@ -146,6 +146,31 @@ func TestRemoteTargetSessionAndReceiverTruth(t *testing.T) {
 		t.Fatal(code)
 	}
 	report(tv, instance, c.ID, playing)
+	c.Action = "next"
+	c.ID = Token()
+	if code, v := call(t, s, phone, "POST", "remote/"+id+"/commands", c); code != 409 || v["code"] != "session_changed" {
+		t.Fatal("next episode unavailable", code, v)
+	}
+	playing.NextEpisode = true
+	report(tv, instance, "", playing)
+	if code, v := call(t, s, phone, "POST", "remote/"+id+"/commands", c); code != 200 || v["accepted"] != true {
+		t.Fatal("next episode available", code, v)
+	}
+	if queued := report(tv, instance, "", playing)["command"].(map[string]any); queued["action"] != "next" {
+		t.Fatal("next episode command not delivered", queued)
+	}
+	playing.Session, playing.ContentID = Token(), "content-hash:2"
+	playing.NextEpisode, playing.PreviousEpisode = false, true
+	report(tv, instance, c.ID, playing)
+	c.Action, c.ID = "previous", Token()
+	if code, _ := call(t, s, phone, "POST", "remote/"+id+"/commands", c); code != 409 {
+		t.Fatal("previous episode command used a stale session", code)
+	}
+	c.Session = playing.Session
+	if code, v := call(t, s, phone, "POST", "remote/"+id+"/commands", c); code != 200 || v["accepted"] != true {
+		t.Fatal("previous episode available", code, v)
+	}
+	report(tv, instance, c.ID, playing)
 	// Selecting another target and dropping the controller send no stop command.
 	call(t, s, phone, "POST", "remote/"+id2+"/connect", nil)
 	if len(report(tv, instance, "", playing)["command"].(map[string]any)) != 0 {

@@ -123,6 +123,21 @@ class PhoneTvTest {
             waitFor("Notification action Pause reached ExoPlayer on TV"){actual().status=="paused"}
             sendNotificationAction("Воспроизвести")
             waitFor("Notification action Play reached ExoPlayer on TV"){actual().status=="playing"}
+            val controller = RemotePlaybackService.mediaController()!!
+            fun hasAction(action: Long) = ((controller.playbackState?.actions ?: 0L) and action) != 0L
+            waitFor("System controls offer only Next on the first episode") {
+                hasAction(PlaybackState.ACTION_SKIP_TO_NEXT) && !hasAction(PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            }
+            controller.transportControls.skipToNext()
+            waitFor("Next starts the second episode on the TV and updates the system controls") {
+                actual().let { it.contentId.endsWith(":18") && it.status == "playing" } &&
+                    hasAction(PlaybackState.ACTION_SKIP_TO_PREVIOUS) && !hasAction(PlaybackState.ACTION_SKIP_TO_NEXT)
+            }
+            sendNotificationAction("Предыдущая серия")
+            waitFor("Notification action Previous returns to the first episode") {
+                actual().let { it.contentId.endsWith(":17") && it.status == "playing" } &&
+                    hasAction(PlaybackState.ACTION_SKIP_TO_NEXT) && !hasAction(PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            }
             mediaButton(".*(pause|пауза).*")
             RemotePlaybackService.mediaController()!!.transportControls.stop()
             waitFor("Receiver is ready for the next test"){!actual().active}
