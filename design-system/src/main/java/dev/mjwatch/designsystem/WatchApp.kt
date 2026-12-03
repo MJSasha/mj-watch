@@ -605,7 +605,7 @@ private fun Modifier.swipeBetweenDestinations(
     }}
 }
 @Composable private fun Heading(text:String) {Text(text,fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold,modifier=Modifier.semantics {heading()})}
-@Composable internal fun Action(text:String,tv:Boolean,modifier:Modifier=Modifier,enabled:Boolean=true,secondary:Boolean=false,icon:ImageVector?=null,loading:Boolean=false,pill:Boolean=false,onClick:()->Unit) {
+@Composable internal fun Action(text:String,tv:Boolean,modifier:Modifier=Modifier,enabled:Boolean=true,secondary:Boolean=false,icon:ImageVector?=null,loading:Boolean=false,pill:Boolean=false,trailingIcon:ImageVector?=null,onClick:()->Unit) {
     if(tv) {TvActionButton(text,modifier,enabled,secondary,icon,loading,onClick=onClick);return}
     val colors=MaterialTheme.colorScheme
     val shape=if(pill)RoundedCornerShape(50) else MaterialTheme.shapes.medium
@@ -613,6 +613,7 @@ private fun Modifier.swipeBetweenDestinations(
         val contentColor=LocalContentColor.current
         if(loading) CircularProgressIndicator(Modifier.size(20.dp).clearAndSetSemantics {},color=contentColor,strokeWidth=2.dp) else if(icon!=null) Icon(icon,null,Modifier.size(20.dp),tint=contentColor)
         Text(text,fontSize=16.sp,lineHeight=24.sp,fontWeight=FontWeight.Medium,color=contentColor,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.weight(1f,fill=false))
+        if(trailingIcon!=null) Icon(trailingIcon,null,Modifier.size(20.dp),tint=contentColor)
     }}
     Button(
         onClick=onClick,enabled=enabled&&!loading,shape=shape,
@@ -624,7 +625,11 @@ private fun Modifier.swipeBetweenDestinations(
             containerColor=if(secondary) colors.surface else colors.primary,
             contentColor=if(secondary) colors.onSurface else colors.onPrimary,
         ),
-        contentPadding=PaddingValues(horizontal=if(secondary) 20.dp else 24.dp,vertical=12.dp),
+        contentPadding=PaddingValues(horizontal=when {
+            trailingIcon!=null -> 12.dp
+            secondary -> 20.dp
+            else -> 24.dp
+        },vertical=12.dp),
     ) {content()}
 }
 @Composable internal fun Empty(title:String,body:String,tv:Boolean,action:String="Открыть поиск",onClick:()->Unit) {
@@ -1368,7 +1373,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         if(target!=null)stateDescription="Выбор экрана"
                     }
                     Action("Смотреть",false,watchButton,enabled=selected!=null,
-                        icon=if(target!=null) Icons.Outlined.ArrowDropDown else Icons.Outlined.PlayArrow) {
+                        icon=Icons.Outlined.PlayArrow,
+                        trailingIcon=if(target!=null) Icons.Outlined.ExpandMore else null) {
                         if(selected!=null) {
                             if(target==null)model.playRelease(selected,playbackSeason,fromDetailTab=detailHeader!=null) else chooseDevice=true
                         }
