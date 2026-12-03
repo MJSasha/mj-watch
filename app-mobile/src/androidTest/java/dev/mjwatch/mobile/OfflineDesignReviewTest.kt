@@ -4,6 +4,7 @@ package dev.mjwatch.mobile
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.Player
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -66,8 +67,15 @@ class OfflineDesignReviewTest {
             if (!before) {
                 ui.onNodeWithTag("source-continue").performClick()
                 awaitLocalFrame()
+                instrumentation.runOnMainSync {
+                    val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<PlaybackActivity>().single()
+                    val player = PlaybackActivity::class.java.getDeclaredField("player").apply { isAccessible = true }.get(activity) as Player
+                    player.seekTo(2_000)
+                    player.pause()
+                }
                 device.pressBack()
-                awaitTag("detail-title")
+                awaitTag("detail-resume")
             }
 
             val receiver = runBlocking(Dispatchers.IO) { bootstrap() }
@@ -101,6 +109,17 @@ class OfflineDesignReviewTest {
                 awaitTag("target-$id")
                 ui.onNodeWithTag("target-$id").performClick()
                 ui.waitUntil(12000) { RemotePlaybackService.state.value.canLaunch }
+                if (!before) {
+                    val local = ui.onNodeWithTag("detail-resume").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    val tv = ui.onNodeWithTag("watch-on-tv").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().boundsInRoot
+                    assertEquals("Both resume actions share the row", local.top, tv.top, 1f)
+                    capture("05-resume-with-tv")
+                    ui.onNodeWithTag("detail-cast").performTouchInput { click() }
+                    awaitTag("target-$id")
+                    ui.onNodeWithText("Подключён для просмотра").assertIsDisplayed()
+                    capture("06-connected-target")
+                    ui.onNodeWithContentDescription("Закрыть").performClick()
+                }
 
                 selectRelease(scenario, "Тихая орбита")
                 if (!before) assertTwoActions()

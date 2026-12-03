@@ -373,13 +373,16 @@ class PlaybackActivity : ComponentActivity() {
                         }
                         save(true)
                         if (player.playWhenReady && !seekToEnd) offerMovieRating(config)
-                        val hasMarkedTail=skipSegments.any {it.kind==SegmentKind.OUTRO||it.kind==SegmentKind.PREVIEW}
-                        if(!intent.getBooleanExtra("mobile",true)&&hasMarkedTail&&player.playWhenReady&&episodeIndex>=0&&episodeIndex<episodes.lastIndex&&
-                            preferences.getBoolean("auto-next",true)) {
+                        if (player.playWhenReady && episodeIndex in 0 until episodes.lastIndex &&
+                            preferences.getBoolean("auto-next", true)
+                        ) {
                             // Leave the listener callback before replacing the current media item.
-                            val next=episodeIndex+1
-                            val sessionId=playbackSession
-                            handler.post {if(sessionId==playbackSession&&player.playbackState==Player.STATE_ENDED)switchEpisode(next)}
+                            val sessionId = playbackSession
+                            handler.post {
+                                if (!released && !isFinishing && sessionId == playbackSession &&
+                                    player.playbackState == Player.STATE_ENDED && player.playWhenReady
+                                ) advanceAfterCredits(automatic = true)
+                            }
                         }
                         status=PlaybackStatus("Просмотр завершён")
                     }

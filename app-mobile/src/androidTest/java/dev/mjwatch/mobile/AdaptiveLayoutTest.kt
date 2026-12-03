@@ -9,6 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
@@ -35,6 +36,62 @@ class AdaptiveLayoutTest {
   Assert.assertTrue(device.takeScreenshot(File(dir,"$name.png")))
  }
  @After fun restoreRotation(){device.setOrientationNatural();device.unfreezeRotation()}
+ @Test fun wideHomeAndLibraryUseTheAvailableColumns() {
+  val resources=ui.activity.resources
+  Assume.assumeTrue(resources.configuration.screenWidthDp>=920 && resources.configuration.fontScale<=1f)
+  val context=InstrumentationRegistry.getInstrumentation().targetContext
+  val settings=Settings(context)
+  val config=Config(demo=true,theme="dark",connectionMode="managed",managedUrl="https://127.0.0.1:1",
+      serverId="adaptive-shelves",userId="fixture")
+  val continuing=listOf("Ателье колдовских колпаков","Ходячие мертвецы","Медведь").mapIndexed { i,title ->
+   LibraryEntry("resume-$i",title,"Тестовый каталог",openedAt=100L-i)
+  }
+  val watchLater=(1..3).map { LibraryEntry("favorite-$it","Будущий сериал $it","Тестовый каталог",bookmarked=true) }
+  val rated=(1..2).map { Metadata("tmdb:movie:99000001$it","Фильм из топа $it",null,null,year=2026) }
+  val ratings=TitleRatings(context)
+  val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
+      .addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
+  try {
+   runBlocking {
+    val dao=db.syncDao()
+    dao.clearEntities(config.scope)
+    dao.clearOutbox(config.scope)
+    val entities=continuing.flatMap { entry ->
+     val progress=Progress("${entry.id}|file",entry.id,1,"S01E01.mkv",50_000,120_000,entry.openedAt,false)
+     listOf(SyncEntity(config.scope,"opening",entry.id,entry.syncJson().toString(),1),
+        SyncEntity(config.scope,"progress",progress.key,progress.syncJson().toString(),1))
+    }+watchLater.map { SyncEntity(config.scope,"favorite",it.id,it.syncJson().toString(),1) }
+    dao.pull(config.scope,entities,SyncCursor(config.scope,"fixture",1))
+    rated.forEach { ratings.setRating(config,it,8) }
+    settings.save(config)
+   }
+   val model=ui.runOnIdle {ViewModelProvider(ui.activity)[WatchModel::class.java]}
+   ui.waitUntil(10000) {model.state.value.config.profileKey==config.profileKey && model.scopedLibrary.value.positions.size==3}
+   ui.runOnIdle {model.page("home")}
+   ui.onNodeWithTag("home-list").performScrollToNode(hasTestTag("library-${continuing.first().id}"))
+   fun bounds(tag:String)=ui.onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+   val home=continuing.map {bounds("library-${it.id}")}
+   Assert.assertTrue(home.zipWithNext().all {(left,right)->left.right<right.left && left.top==right.top})
+   if(InstrumentationRegistry.getArguments().getString("captureWideShelves")=="true") capture("wide-home")
+   ui.runOnIdle {model.page("library")}
+   val resume=bounds("open-library-continue")
+   val later=bounds("open-library-watch-later")
+   Assert.assertTrue(resume.right<later.left && resume.top==later.top)
+   val lastResume=bounds("library-${continuing[1].id}")
+   val poster=bounds("library-${watchLater.first().id}")
+   Assert.assertEquals(poster.bottom.value,lastResume.bottom.value,2f)
+   ui.onNodeWithTag("library-overview").performScrollToNode(hasTestTag("rated-${rated.first().id}"))
+   val top=rated.map {bounds("rated-${it.id}")}.sortedBy {it.left}
+   Assert.assertTrue(top[0].right<top[1].left && top[0].top==top[1].top)
+   if(InstrumentationRegistry.getArguments().getString("captureWideShelves")=="true") capture("wide-library")
+  } finally {
+   runBlocking {
+    rated.forEach { ratings.setRating(config,it,null) }
+    settings.save(Config(demo=true,theme="dark"))
+   }
+   db.close()
+  }
+ }
  @Test fun libraryOverviewOpensFullListsAndReturnsFromRatedFilm() {
   val model=ui.runOnIdle {ViewModelProvider(ui.activity)[WatchModel::class.java]}
   ui.waitUntil(15000) {model.state.value.configured}

@@ -1,5 +1,7 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package dev.mjwatch.designsystem
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -7,12 +9,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.*
 import dev.mjwatch.playback.*
@@ -67,38 +71,71 @@ import kotlinx.coroutines.*
         if(s.config.historyEnabled)try {devices=withContext(Dispatchers.IO){managedDevices(ManagedApi(s.config,model.secrets).authorized("devices"))}}
         catch(e:CancellationException){throw e}catch(e:Exception){message="Не удалось получить устройства. Повторите попытку."}
     }
-    ModalBottomSheet(onDismissRequest=onDismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            Text("Где смотреть?",style=MaterialTheme.typography.headlineSmall,modifier=Modifier.semantics{heading()})
+    ModalBottomSheet(onDismissRequest=onDismiss,sheetMaxWidth=480.dp,
+        sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+        val colors = MaterialTheme.colorScheme
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start=20.dp,end=20.dp,bottom=12.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("Где смотреть?",style=MaterialTheme.typography.titleLarge,
+                    modifier=Modifier.weight(1f).semantics{heading()})
+                IconButton(onClick=onDismiss,modifier=Modifier.size(48.dp)) {Icon(Icons.Outlined.Close,"Закрыть")}
+            }
             if(!s.config.historyEnabled)Text("Для подключения ТВ войдите в аккаунт MJWatch. В direct удалённое управление пока недоступно.")
             if(message.isNotBlank())Text(message,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
             if(connecting!=null)LinearProgressIndicator(Modifier.fillMaxWidth())
             val targets=devices.orEmpty().filter {it.type=="tv"&&it.remoteVideo&&!it.revoked}
+                .sortedByDescending {remote.connected && remote.target?.id == it.id}
             if(devices!=null&&targets.isEmpty())Text("Нет доступных ТВ. Откройте MJWatch на подключённом телевизоре.")
+            val duplicateNames = targets.groupingBy { it.name }.eachCount()
             targets.forEach {device->
-                TextButton(enabled=device.available&&connecting==null,onClick={
+                val connected = remote.connected && remote.target?.id == device.id
+                Surface(enabled=device.available&&connecting==null,onClick={
                     connecting=device.id;message=""
                     scope.launch {try {
                         withContext(Dispatchers.IO){ManagedApi(s.config,model.secrets).authorized("remote/${device.id}/connect","POST")}
                         ensureActive();RemotePlaybackService.connect(context,device.id,device.name);if(onConnected!=null)onConnected(device.id) else onDismiss()
                     }catch(e:CancellationException){throw e}catch(e:Exception){message="ТВ недоступен. Проверьте соединение.";connecting=null}}
-                },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("target-${device.id}")) {
-                    Icon(Icons.Outlined.Tv,null);Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {Text("${device.name} · ${device.shortId}");Text(if(!device.available)"Нет связи" else if(remote.connected&&remote.target?.id==device.id)"Подключён для просмотра" else "Доступен",style=MaterialTheme.typography.bodySmall)}
+                },modifier=Modifier.fillMaxWidth().testTag("target-${device.id}"),shape=MaterialTheme.shapes.medium,
+                    color=colors.surfaceContainerHigh,
+                    border=if(connected) BorderStroke(1.dp,colors.primary.copy(alpha=.55f)) else null) {
+                    Row(Modifier.heightIn(min=64.dp).padding(horizontal=14.dp,vertical=10.dp),
+                        horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                        val accent = if(connected) colors.primary else colors.onSurfaceVariant
+                        Icon(Icons.Outlined.Tv,null,tint=accent)
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+                            val name = if(duplicateNames[device.name]==1) device.name else "${device.name} · ${device.shortId}"
+                            Text(name,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            Text(when {connected->"Подключён для просмотра";device.available->"Доступен";else->"Нет связи"},
+                                style=MaterialTheme.typography.bodySmall,color=accent)
+                        }
+                        if(connected) Icon(Icons.Outlined.Check,null,tint=accent)
+                        else if(device.available) Icon(Icons.Outlined.ChevronRight,null,tint=accent)
+                    }
                 }
             }
-            TextButton(onClick={onDismiss();model.page(if(s.config.historyEnabled)"managed-devices" else "settings")},modifier=Modifier.heightIn(min=48.dp)){Text("Все устройства")}
-            if(remote.target!=null)TextButton(onClick={RemotePlaybackService.disconnect(context);onDismiss()},modifier=Modifier.heightIn(min=48.dp)){Text("Отключить телефон")}
-            Spacer(Modifier.navigationBarsPadding())
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick={onDismiss();model.page(if(s.config.historyEnabled)"managed-devices" else "settings")},
+                    modifier=Modifier.heightIn(min=48.dp)) {
+                    Icon(Icons.Outlined.Devices,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Все устройства")
+                }
+                if(remote.target!=null) TextButton(onClick={RemotePlaybackService.disconnect(context);onDismiss()},
+                    modifier=Modifier.heightIn(min=48.dp),colors=ButtonDefaults.textButtonColors(contentColor=colors.onSurfaceVariant)) {
+                    Icon(Icons.Outlined.LinkOff,null,Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Отключиться")
+                }
+            }
         }
     }
 }
 
-@Composable internal fun RemoteStatus(model:WatchModel,contentId:String,metadataId:String?,onStart:(()->Unit)?,modifier:Modifier=Modifier) {
-    val remote by model.remote.collectAsState()
+@Composable internal fun RemoteStatus(remote:RemotePlaybackState,playingTitle:Boolean,showConnected:Boolean) {
     val context=LocalContext.current
     val target=remote.target
-    Column(modifier,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         when {
             !remote.connected&&remote.busy->{Text("Подключаемся к ТВ…",modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})}
             !remote.connected&&target!=null->{
@@ -106,19 +143,14 @@ import kotlinx.coroutines.*
                 Text("Видео могло продолжиться на телевизоре.",style=MaterialTheme.typography.bodySmall)
                 TextButton(onClick={RemotePlaybackService.connect(context,target.id)},modifier=Modifier.heightIn(min=48.dp)){Text("Повторить")}
             }
-            remote.connected&&target!=null&&target.video.active&&(target.video.releaseId==contentId||metadataId!=null&&target.video.metadataId==metadataId)->{
+            remote.connected&&target!=null&&playingTitle->{
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Outlined.Tv,null)
                 Text((if(target.video.status=="loading")"Готовим на ТВ" else if(target.video.status=="paused")"Пауза на ТВ" else "Идёт на ТВ")+" · ${target.name}",modifier=Modifier.weight(1f).testTag("remote-status").semantics{liveRegion=LiveRegionMode.Polite})
                 }
             }
-            remote.connected&&target!=null->{
-                if (onStart != null) {
-                    Action("Продолжить на ТВ · ${target.name}",false,Modifier.testTag("watch-on-tv"),enabled=remote.canLaunch,loading=remote.busy,secondary=true,icon=Icons.Outlined.Tv,onClick=onStart)
-                } else {
-                    Text("Подключён ТВ · ${target.name}",style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("connected-tv"))
-                }
-            }
+            remote.connected&&target!=null&&showConnected->
+                Text("Подключён ТВ · ${target.name}",style=MaterialTheme.typography.bodySmall,modifier=Modifier.testTag("connected-tv"))
         }
         if(remote.message.isNotBlank()&&remote.connected)Text(remote.message,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
     }

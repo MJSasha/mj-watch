@@ -145,9 +145,6 @@ private fun DetailContent(
                 s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, compact, wide, panelWidth, inset, primaryFocus, openEpisodes, choose
             )
             Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
-                if (!tv) {
-                    RemoteStatus(model,release?.id.orEmpty(),metadata?.id,onStart=saved?.let { { model.resume(it,onTv=true) } })
-                }
                 DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
                     when (label) {
                         "Раздачи" -> if (saved == null) "detail-tab-releases" else "detail-sources"
@@ -251,6 +248,12 @@ private fun DetailHero(
     var offlineError by remember(state.config, state.selectedMetadata?.id, state.selected?.id) { mutableStateOf("") }
     val m = state.selectedMetadata
     val r = state.selected
+    val remote = if (tv) null else model.remote.collectAsState().value
+    val target = remote?.target
+    val playingOnTv = target?.video?.let { video ->
+        video.active && (video.releaseId == r?.id.orEmpty() || m != null && video.metadataId == m.id)
+    } == true
+    val showRemoteResume = saved != null && remote?.connected == true && target != null && !playingOnTv
     val ratingTitle = m?.takeIf { it.canBeRated }
         ?: r?.takeIf { m == null && it.id in setOf("demo:orbit", "demo:series") }
             ?.let { Metadata(it.id, title, null, null, kind = if (series) "tv" else "movie") }
@@ -355,6 +358,12 @@ private fun DetailHero(
                         } else {
                             HeroAction(label, Icons.Outlined.PlayArrow, primaryModifier, primary = true, wide = wide, loading = loading, onClick = play)
                         }
+                        if (showRemoteResume) {
+                            HeroAction("На ТВ".takeIf { wide }, Icons.Outlined.Tv,
+                                Modifier.testTag("watch-on-tv").semantics { contentDescription = "Продолжить на ТВ · ${target.name}" },
+                                primary = false, wide = wide, loading = remote.busy, enabled = remote.canLaunch,
+                                onClick = { model.resume(saved,onTv=true) })
+                        }
                         val bookmarkLabel = if (bookmarked) "Убрать из «Буду смотреть»" else "В «Буду смотреть»"
                         val bookmarkIcon = if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder
                         HeroAction(if(wide || compact) { if(bookmarked) "В моём" else "В моё" } else null,bookmarkIcon,
@@ -369,6 +378,10 @@ private fun DetailHero(
                                 if (score == null) Icons.Outlined.StarBorder else Icons.Outlined.Star,
                                 ratingAction, primary = false, wide = wide) { editRating = true }
                         }
+                    }
+                    if (remote != null && (target != null || remote.busy) &&
+                        (!showRemoteResume || remote.message.isNotBlank())) {
+                        RemoteStatus(remote,playingTitle=playingOnTv,showConnected=saved==null)
                     }
                     if (offlineError.isNotEmpty()) OperationMessage(offlineError, error = true)
                 }
@@ -385,14 +398,14 @@ private fun DetailHero(
 @Composable
 private fun HeroAction(
     text:String?, icon:ImageVector, modifier:Modifier, primary:Boolean, wide:Boolean,
-    loading:Boolean=false, onClick:()->Unit
+    loading:Boolean=false, enabled:Boolean=true, onClick:()->Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
-    val foreground = if(primary) colors.onPrimary else colors.onSurface
+    val foreground = if(primary) colors.onPrimary else if(enabled||loading) colors.onSurface else colors.onSurface.copy(alpha=.38f)
     val background = if(primary) colors.primary else if(colors.background.luminance()<.5f) Color(0xe628313a) else colors.surface
     Box(modifier.heightIn(min=48.dp).widthIn(min=48.dp).clip(shape).tvFocusRing(true,shape)
-        .clickable(enabled=!loading,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
+        .clickable(enabled=enabled&&!loading,role=Role.Button,onClick=onClick),contentAlignment=Alignment.Center) {
         Row(Modifier.heightIn(min=44.dp).widthIn(min=44.dp).background(background,shape)
             .padding(horizontal=if(text==null) 10.dp else if(wide) 16.dp else 12.dp, vertical=8.dp),
             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {

@@ -43,6 +43,43 @@ class SeriesPlaybackUiTest {
     private fun screenAwake(expected:Boolean) {
         compose.waitUntil(5000){var awake=false;instrumentation.runOnMainSync {awake=(field(activity()!!,"view") as android.view.View).keepScreenOn};awake==expected}
     }
+    @Test fun naturalEndAdvancesWithoutMarkersAndHonorsAutoNextSetting() {
+        val context = instrumentation.targetContext
+        val preferences = context.getSharedPreferences("playback-preferences", 0)
+        val previous = preferences.all["auto-next"] as? Boolean
+        preferences.edit().putBoolean("auto-next", true).commit()
+        val queue = (1..3).map { PlaybackEpisode("asset:///demo.mp4", "Сезон 1/Серия $it.mp4", it) }
+        try {
+            instrumentation.runOnMainSync {
+                compose.activity.startActivity(android.content.Intent(compose.activity, PlaybackActivity::class.java)
+                    .putExtra("uri", queue.first().uri).putExtra("path", queue.first().path)
+                    .putExtra("fileId", 1).putExtra("episodes", PlaybackEpisode.encode(queue)).putExtra("mobile", true))
+            }
+            val activity = awaitEpisode(1)
+            fun seekNearEnd() = instrumentation.runOnMainSync {
+                val player = field(activity, "player") as Player
+                player.seekTo(player.duration - 800)
+            }
+            seekNearEnd()
+            Assert.assertSame(activity, awaitEpisode(2))
+            preferences.edit().putBoolean("auto-next", false).commit()
+            seekNearEnd()
+            compose.waitUntil(5000) {
+                var ended = false
+                instrumentation.runOnMainSync {
+                    ended = (field(activity, "player") as Player).playbackState == Player.STATE_ENDED
+                }
+                ended
+            }
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync { Assert.assertEquals(2, field(activity, "fileId")) }
+        } finally {
+            instrumentation.runOnMainSync { activity()?.finish() }
+            preferences.edit().apply {
+                if (previous == null) remove("auto-next") else putBoolean("auto-next", previous)
+            }.commit()
+        }
+    }
     @Test fun episodesSwitchInNumericOrderWithoutSamplesAndScreenStaysAwakeOnlyDuringPlayback() {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
