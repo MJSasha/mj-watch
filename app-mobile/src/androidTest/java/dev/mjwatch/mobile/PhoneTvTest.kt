@@ -130,12 +130,34 @@ class PhoneTvTest {
             compose.runOnIdle { model.page("home") }
             compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
             proof("17-tv-mini-controls")
-            compose.onNodeWithContentDescription("Свернуть мини-пульт").performClick()
+            fun panelWidth() = compose.onNodeWithTag("remote-tv-panel").fetchSemanticsNode().boundsInRoot.width
+            fun changePanel(action: () -> Unit): Float? {
+                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    action()
+                    return null
+                }
+                compose.mainClock.autoAdvance = false
+                try {
+                    action()
+                    compose.mainClock.advanceTimeBy(160)
+                    val midWidth = panelWidth()
+                    compose.mainClock.advanceTimeBy(400)
+                    return midWidth
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+            val expandedWidth = panelWidth()
+            val collapsingWidth = changePanel { compose.onNodeWithContentDescription("Свернуть мини-пульт").performClick() }
             compose.onNodeWithTag("remote-tv-collapsed").assertIsDisplayed()
             compose.onNodeWithTag("remote-tv-controls").assertDoesNotExist()
             Assert.assertEquals("Minimizing leaves the current episode playing", "playing", actual().status)
-            compose.onNodeWithTag("remote-tv-collapsed").performClick()
+            val collapsedWidth = panelWidth()
+            val expandingWidth = changePanel { compose.onNodeWithTag("remote-tv-collapsed").performClick() }
             compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
+            for (midWidth in listOfNotNull(collapsingWidth, expandingWidth)) {
+                Assert.assertTrue("Expected an intermediate panel width, got $midWidth", midWidth > collapsedWidth && midWidth < expandedWidth)
+            }
             setSuggestions(false)
             compose.onNodeWithTag("remote-tv-controls").assertDoesNotExist()
             Assert.assertEquals("Disabling suggestions leaves the current episode playing", "playing", actual().status)

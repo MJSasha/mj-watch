@@ -3,6 +3,7 @@ package dev.mjwatch.designsystem
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -116,27 +117,31 @@ internal fun RemoteTvControls(
     val video = target.video
     val enabled = !remote.busy && video.status != "loading"
     val colors = MaterialTheme.colorScheme
-    Box(
+    BoxWithConstraints(
         Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.BottomEnd,
     ) {
-        AnimatedContent(
-            targetState = minimized,
-            transitionSpec = {
-                (fadeIn(tween(140)) togetherWith fadeOut(tween(90)))
-                    .using(SizeTransform { _, _ -> tween(240) })
-            },
-            contentAlignment = Alignment.BottomEnd,
-            label = "Мини-пульт ТВ",
-        ) { collapsed ->
-            Surface(
-                modifier = if (collapsed) Modifier.widthIn(max = 220.dp)
-                    else Modifier.fillMaxWidth().testTag("remote-tv-controls"),
-                shape = if (collapsed) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
-                color = colors.surfaceContainerHigh,
-                contentColor = colors.onSurface,
-                border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
-            ) {
+        val panelWidth by animateDpAsState(
+            targetValue = if (minimized) minOf(172.dp, maxWidth) else maxWidth,
+            animationSpec = tween(380),
+            label = "Ширина мини-пульта",
+        )
+        Surface(
+            modifier = Modifier.width(panelWidth).testTag("remote-tv-panel"),
+            shape = MaterialTheme.shapes.medium,
+            color = colors.surfaceContainerHigh,
+            contentColor = colors.onSurface,
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
+        ) {
+            AnimatedContent(
+                targetState = minimized,
+                transitionSpec = {
+                    (fadeIn(tween(180, delayMillis = 55)) togetherWith fadeOut(tween(120)))
+                        .using(SizeTransform { _, _ -> tween(380) })
+                },
+                contentAlignment = Alignment.BottomEnd,
+                label = "Мини-пульт ТВ",
+            ) { collapsed ->
                 if (collapsed) {
                     Row(
                         Modifier.heightIn(min = 48.dp)
@@ -148,11 +153,11 @@ internal fun RemoteTvControls(
                     ) {
                         Icon(Icons.Outlined.Tv, null, tint = colors.primary)
                         Text(target.name, style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Icon(Icons.Outlined.ExpandLess, null, tint = colors.onSurfaceVariant)
                     }
                 } else {
-                    Column(Modifier.padding(start = 12.dp, end = 6.dp, bottom = 6.dp)) {
+                    Column(Modifier.testTag("remote-tv-controls").padding(start = 12.dp, end = 6.dp, bottom = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(
                                 Modifier.weight(1f).heightIn(min = 48.dp)
