@@ -207,6 +207,7 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN)
         focus(compose.onNodeWithTag("player-tracks"))
         key(KeyEvent.KEYCODE_DPAD_CENTER)
+        val outside = IntArray(2)
         instrumentation.runOnMainSync {
             val dialog = field(a, "panel") as android.app.AlertDialog
             val window = checkNotNull(dialog.window)
@@ -219,6 +220,16 @@ class TvPlayerBehaviorTest {
             Assert.assertEquals("Sheet right edge", playerLocation[0] + playerView.width, sheetLocation[0] + sheet.width)
             Assert.assertEquals("Sheet top edge", playerLocation[1], sheetLocation[1])
             Assert.assertEquals("Sheet bottom edge", playerLocation[1] + playerView.height, sheetLocation[1] + sheet.height)
+            outside[0] = (playerLocation[0] + sheetLocation[0]) / 2
+            outside[1] = playerLocation[1] + playerView.height / 2
+        }
+        Assert.assertTrue(UiDevice.getInstance(instrumentation).click(outside[0], outside[1]))
+        compose.waitUntil(5000) {runCatching {compose.onNodeWithTag("player-tracks").assertIsFocused();true}.getOrDefault(false)}
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil(5000) {
+            var showing = false
+            instrumentation.runOnMainSync {showing = (field(a, "panel") as? android.app.AlertDialog)?.isShowing == true}
+            showing
         }
         key(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(5000) {runCatching {compose.onNodeWithTag("player-tracks").assertIsFocused();true}.getOrDefault(false)}

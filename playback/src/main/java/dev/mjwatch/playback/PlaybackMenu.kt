@@ -235,27 +235,30 @@ internal fun createPlaybackMenu(
         val screenWidth = context.resources.configuration.screenWidthDp
         val panelWidth = dp(maxOf(320, (screenWidth * .37f).roundToInt()).coerceAtMost(screenWidth))
         val matchParent = ViewGroup.LayoutParams.MATCH_PARENT
-        setLayout(if (tv) matchParent else panelWidth, matchParent)
-        setWindowAnimations(if (!tv && animate) R.style.PlaybackPanelAnimation else 0)
+        setLayout(matchParent, matchParent)
+        setWindowAnimations(0)
         val content = decorView.findViewById<FrameLayout>(android.R.id.content)
         val menu = content.getChildAt(0)
-        if (tv) {
-            // The TV window fills the player viewport. Only the sheet itself is narrow.
-            val sheet = FrameLayout(themed).apply { id = R.id.playback_menu_sheet }
-            content.removeView(menu)
-            sheet.addView(background, FrameLayout.LayoutParams(matchParent, matchParent))
-            sheet.addView(menu, FrameLayout.LayoutParams(matchParent, matchParent))
-            content.addView(sheet, FrameLayout.LayoutParams(panelWidth, matchParent, Gravity.RIGHT))
-            if (animate && ValueAnimator.areAnimatorsEnabled()) {
-                sheet.startAnimation(AnimationUtils.loadAnimation(themed, R.anim.playback_panel_enter))
-            }
-        } else {
-            content.addView(background, 0, FrameLayout.LayoutParams(matchParent, matchParent))
+        val sheet = FrameLayout(themed).apply {
+            id = R.id.playback_menu_sheet
+            isClickable = true
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        content.setOnClickListener { dialog.dismiss() }
+        content.isFocusable = false
+        content.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        content.removeView(menu)
+        sheet.addView(background, FrameLayout.LayoutParams(matchParent, matchParent))
+        sheet.addView(menu, FrameLayout.LayoutParams(matchParent, matchParent))
+        content.addView(sheet, FrameLayout.LayoutParams(panelWidth, matchParent, Gravity.RIGHT))
+        if (animate && ValueAnimator.areAnimatorsEnabled()) {
+            sheet.startAnimation(AnimationUtils.loadAnimation(themed, R.anim.playback_panel_enter))
         }
         ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             menu.updateLayoutParams<FrameLayout.LayoutParams> {
-                setMargins(if (tv && panelWidth < dp(screenWidth)) 0 else cutout.left, cutout.top, cutout.right, cutout.bottom)
+                setMargins(if (panelWidth < dp(screenWidth)) 0 else cutout.left, cutout.top, cutout.right, cutout.bottom)
             }
             insets
         }

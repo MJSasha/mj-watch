@@ -116,6 +116,18 @@ class MobilePlayerDesignTest {
         closePanel()
         ui.waitUntil(5000) {ui.runOnUiThread {currentDialog()?.isShowing!=true}}
         Assert.assertEquals(timelineBounds,timeline.fetchSemanticsNode().boundsInRoot)
+        ui.onNodeWithContentDescription("Параметры видео").performSemanticsAction(SemanticsActions.OnClick)
+        text("Скорость").click()
+        text("1×")
+        val outside = ui.runOnUiThread {
+            val sheet = requireNotNull(currentDialog()?.findViewById<View>(dev.mjwatch.playback.R.id.playback_menu_sheet))
+            val location = IntArray(2).also(sheet::getLocationOnScreen)
+            Assert.assertTrue(location[0] > 0)
+            (location[0] / 2) to (location[1] + sheet.height / 2)
+        }
+        Assert.assertTrue(device.click(outside.first, outside.second))
+        ui.waitUntil(5000) {ui.runOnUiThread {currentDialog() == null}}
+        instrumentation.runOnMainSync {Assert.assertFalse(player.playWhenReady)}
         // Start visual evidence in touch mode even if the previous test used a TV remote.
         ui.onNodeWithTag("player-gestures").performTouchInput {click(center)}
         ui.waitUntil(5000) {ui.onAllNodesWithTag("player-play").fetchSemanticsNodes().isEmpty()}
