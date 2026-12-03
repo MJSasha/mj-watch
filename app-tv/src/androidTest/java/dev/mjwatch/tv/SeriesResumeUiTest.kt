@@ -59,11 +59,10 @@ class SeriesResumeUiTest {
             lateinit var model:WatchModel
             compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
             compose.waitUntil(10000) {model.scopedLibrary.value.positions.contains(completed)}
-            Assert.assertTrue(model.scopedLibrary.value.unfinishedTitleKeys.isEmpty())
+            Assert.assertTrue(metadata.id in model.scopedLibrary.value.continuingTitleKeys)
             compose.runOnIdle {model.restore(LibraryEntry(metadata.id,metadata.title,"TMDB",metadataId=metadata.id))}
             compose.waitUntil(10000) {model.state.value.page=="detail"}
-            compose.onNodeWithTag("detail-resume").assertDoesNotExist()
-            compose.onNodeWithTag("detail-choose-episode").assertIsDisplayed()
+            compose.onNodeWithTag("detail-resume").assertIsDisplayed().assertTextEquals("Продолжить")
         } finally {db.close()}
     }
     @Test fun unavailableLegacyReleaseShowsAnErrorOnTheDetailScreen() {
