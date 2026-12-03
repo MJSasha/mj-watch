@@ -130,6 +130,12 @@ class PhoneTvTest {
             compose.runOnIdle { model.page("home") }
             compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
             proof("17-tv-mini-controls")
+            compose.onNodeWithContentDescription("Свернуть мини-пульт").performClick()
+            compose.onNodeWithTag("remote-tv-collapsed").assertIsDisplayed()
+            compose.onNodeWithTag("remote-tv-controls").assertDoesNotExist()
+            Assert.assertEquals("Minimizing leaves the current episode playing", "playing", actual().status)
+            compose.onNodeWithTag("remote-tv-collapsed").performClick()
+            compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
             setSuggestions(false)
             compose.onNodeWithTag("remote-tv-controls").assertDoesNotExist()
             Assert.assertEquals("Disabling suggestions leaves the current episode playing", "playing", actual().status)

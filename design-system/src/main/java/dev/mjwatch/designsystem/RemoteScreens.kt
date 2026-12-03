@@ -1,6 +1,12 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package dev.mjwatch.designsystem
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -61,30 +67,37 @@ internal fun RemoteTvSuggestion(
     }
     if (devices.isEmpty()) return
     val device = devices.singleOrNull()
+    val action = if (device == null) "Выбрать экран" else "Подключить"
+    val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
             .testTag("remote-tv-suggestion"),
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        color = colors.surface,
+        contentColor = colors.onSurface,
     ) {
         Row(
-            Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.padding(end = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Tv, null, Modifier.padding(top = 4.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    if (device == null) "Доступны экраны для просмотра" else "Доступен экран «${device.name}»",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                Button(
-                    onClick = { if (device == null) onChoose() else onConnect(device) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(if (device == null) "Выбрать экран" else "Подключить") }
+            Row(
+                Modifier.weight(1f).heightIn(min = 64.dp).clickable(role = Role.Button, onClickLabel = action) {
+                    if (device == null) onChoose() else onConnect(device)
+                }.padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Tv, null, tint = colors.primary)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(device?.name ?: "Доступные экраны", style = MaterialTheme.typography.titleMedium)
+                    Text(action, color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                }
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(48.dp),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurfaceVariant),
+            ) {
                 Icon(Icons.Outlined.Close, "Скрыть предложение подключения")
             }
         }
@@ -92,56 +105,113 @@ internal fun RemoteTvSuggestion(
 }
 
 @Composable
-internal fun RemoteTvControls(remote: RemotePlaybackState, onChoose: () -> Unit) {
+internal fun RemoteTvControls(
+    remote: RemotePlaybackState,
+    minimized: Boolean,
+    onMinimize: (Boolean) -> Unit,
+    onChoose: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
     val target = remote.target ?: return
     val video = target.video
     val enabled = !remote.busy && video.status != "loading"
-    Surface(
-        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-            .testTag("remote-tv-controls"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.BottomEnd,
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(
-                    Modifier.weight(1f).heightIn(min = 48.dp).clickable(
-                        role = Role.Button, onClickLabel = "Где смотреть?", onClick = onChoose,
-                    ).padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(target.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (video.previousEpisode) {
-                    IconButton(enabled = enabled, onClick = {
-                        RemotePlaybackService.mediaController()?.transportControls?.skipToPrevious()
-                    }) { Icon(Icons.Outlined.SkipPrevious, "Предыдущая серия") }
-                }
-                IconButton(enabled = enabled, onClick = {
-                    RemotePlaybackService.mediaController()?.transportControls?.let {
-                        if (video.status == "playing") it.pause() else it.play()
+        AnimatedContent(
+            targetState = minimized,
+            transitionSpec = {
+                (fadeIn(tween(140)) togetherWith fadeOut(tween(90)))
+                    .using(SizeTransform { _, _ -> tween(240) })
+            },
+            contentAlignment = Alignment.BottomEnd,
+            label = "Мини-пульт ТВ",
+        ) { collapsed ->
+            Surface(
+                modifier = if (collapsed) Modifier.widthIn(max = 220.dp)
+                    else Modifier.fillMaxWidth().testTag("remote-tv-controls"),
+                shape = if (collapsed) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.medium,
+                color = colors.surfaceContainerHigh,
+                contentColor = colors.onSurface,
+                border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
+            ) {
+                if (collapsed) {
+                    Row(
+                        Modifier.heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClickLabel = "Развернуть мини-пульт") { onMinimize(false) }
+                            .testTag("remote-tv-collapsed")
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Tv, null, tint = colors.primary)
+                        Text(target.name, style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Icon(Icons.Outlined.ExpandLess, null, tint = colors.onSurfaceVariant)
                     }
-                }) {
-                    Icon(
-                        if (video.status == "playing") Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        if (video.status == "playing") "Пауза" else "Воспроизвести",
-                    )
+                } else {
+                    Column(Modifier.padding(start = 12.dp, end = 6.dp, bottom = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.weight(1f).heightIn(min = 48.dp)
+                                    .clickable(role = Role.Button, onClickLabel = "Где смотреть?", onClick = onChoose),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Outlined.Tv, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+                                Text(target.name, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            val headerButtons = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurfaceVariant)
+                            IconButton(onClick = { onMinimize(true) }, colors = headerButtons) {
+                                Icon(Icons.Outlined.ExpandMore, "Свернуть мини-пульт")
+                            }
+                            IconButton(onClick = onDisconnect, colors = headerButtons) {
+                                Icon(Icons.Outlined.LinkOff, "Отключиться от ТВ")
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (video.previousEpisode) {
+                                IconButton(enabled = enabled, onClick = {
+                                    RemotePlaybackService.mediaController()?.transportControls?.skipToPrevious()
+                                }) { Icon(Icons.Outlined.SkipPrevious, "Предыдущая серия") }
+                            }
+                            IconButton(
+                                enabled = enabled,
+                                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary),
+                                onClick = {
+                                    RemotePlaybackService.mediaController()?.transportControls?.let {
+                                        if (video.status == "playing") it.pause() else it.play()
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    if (video.status == "playing") Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                    if (video.status == "playing") "Пауза" else "Воспроизвести",
+                                )
+                            }
+                            if (video.nextEpisode) {
+                                IconButton(enabled = enabled, onClick = {
+                                    RemotePlaybackService.mediaController()?.transportControls?.skipToNext()
+                                }) { Icon(Icons.Outlined.SkipNext, "Следующая серия") }
+                            }
+                        }
+                        if (video.duration > 0) {
+                            LinearProgressIndicator(
+                                progress = { (video.position.toFloat() / video.duration).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, end = 6.dp, bottom = 4.dp),
+                                color = colors.primary,
+                                trackColor = colors.onSurface.copy(alpha = .16f),
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                            )
+                        }
+                    }
                 }
-                if (video.nextEpisode) {
-                    IconButton(enabled = enabled, onClick = {
-                        RemotePlaybackService.mediaController()?.transportControls?.skipToNext()
-                    }) { Icon(Icons.Outlined.SkipNext, "Следующая серия") }
-                }
-            }
-            if (video.duration > 0) {
-                LinearProgressIndicator(
-                    progress = { (video.position.toFloat() / video.duration).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
-                    color = MaterialTheme.colorScheme.inversePrimary,
-                    trackColor = LocalContentColor.current.copy(alpha = .20f),
-                )
             }
         }
     }

@@ -180,6 +180,7 @@ private fun Modifier.swipeBetweenDestinations(
     val tvSuggestions by model.tvSuggestions.collectAsStateWithLifecycle()
     var tvSuggestionDismissed by rememberSaveable(state.config.profileKey) { mutableStateOf(false) }
     var tvPickerOpen by remember(state.config.profileKey) { mutableStateOf(false) }
+    var tvControlsMinimized by rememberSaveable(state.config.profileKey, remoteState.target?.id) { mutableStateOf(false) }
     var suggestedConnection by remember(state.config.profileKey) {
         mutableStateOf<Pair<String, RemotePlaybackState>?>(null)
     }
@@ -405,7 +406,15 @@ private fun Modifier.swipeBetweenDestinations(
                 if(!imeVisible) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (showTvFeatures && connectedTv?.video?.active == true && top && page != "settings" &&
                         LocalConfiguration.current.screenHeightDp >= 400) {
-                        RemoteTvControls(remoteState, onChoose = ::openTvPicker)
+                        RemoteTvControls(
+                            remoteState, tvControlsMinimized,
+                            onMinimize = { tvControlsMinimized = it },
+                            onChoose = ::openTvPicker,
+                            onDisconnect = {
+                                tvSuggestionDismissed = true
+                                dev.mjwatch.playback.RemotePlaybackService.disconnect(context)
+                            },
+                        )
                     }
                     Box {
                         val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
