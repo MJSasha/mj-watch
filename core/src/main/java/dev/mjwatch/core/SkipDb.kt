@@ -1,15 +1,25 @@
 package dev.mjwatch.core
 
 import android.util.LruCache
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 private data class CachedSkipResponse(val json: JSONObject, val expiresAt: Long)
 private val skipCache = LruCache<String, CachedSkipResponse>(256)
 private const val SKIP_DB = "https://api.skipdb.tv"
 private val skipClient by lazy {
     guardedClient(Config(jackett = SKIP_DB, torrServer = "")).newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
+}
+private const val ANIME_MAPPINGS = "https://api.ani.zip"
+private const val ANIME_SKIP = "https://api.aniskip.com"
+private val animeSkipClient by lazy {
+    guardedClient(Config(jackett = ANIME_MAPPINGS, torrServer = ANIME_SKIP)).newBuilder()
+        .callTimeout(5, TimeUnit.SECONDS).build()
 }
 private val tmdbSeriesId = Regex("tmdb:tv:([1-9][0-9]{0,9})")
 private val imdbSeriesId = Regex("tt[0-9]{7,12}")
@@ -23,7 +33,7 @@ private suspend fun cachedSkipResponse(key: String, read: suspend () -> JSONObje
 
 suspend fun loadSkipSegments(
     config: Config, secrets: SecretStore, metadataId: String?, path: String, durationMs: Long,
-    seasonHint: Int?, episodeHint: Int?,
+    seasonHint: Int?, episodeHint: Int?, onPrimary: suspend (List<SkipSegment>) -> Unit = {},
 ): List<SkipSegment> {
     val id = tmdbSeriesId.matchEntire(metadataId.orEmpty())?.groupValues?.get(1) ?: return emptyList()
     val number = episodeNumber(path)
@@ -57,7 +67,69 @@ suspend fun loadSkipSegments(
             .addQueryParameter("duration", seconds.toString()).build()
         JSONObject(String(skipClient.bytes(Request.Builder().url(url).build(), limit = 16 * 1024L)))
     }
-    return parseSkipSegments(response, durationMs)
+    val primary = parseSkipSegments(response, durationMs)
+    val genres = series.optJSONArray("genres")
+    val anime = series.optString("original_language") == "ja" && genres != null &&
+        (0 until genres.length()).any { genres.optJSONObject(it)?.optInt("id") == 16 }
+    if (!anime || (primary.any { it.kind == SegmentKind.INTRO } && primary.any { it.kind == SegmentKind.OUTRO })) return primary
+
+    if (primary.isNotEmpty()) onPrimary(primary)
+    val fallback = try {
+        withTimeoutOrNull(8_000) { loadAnimeSkipSegments(id, imdb, season, episode, durationMs) }.orEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+    return trimCreditsBeforePreview((primary + fallback).distinctBy { it.kind })
+}
+
+private suspend fun loadAnimeSkipSegments(
+    tmdb: String, imdb: String, season: Int, episode: Int, durationMs: Long,
+): List<SkipSegment> {
+    val catalogue = cachedSkipResponse("anime:$imdb") {
+        val url = endpoint(ANIME_MAPPINGS).child("mappings").newBuilder().addQueryParameter("imdb_id", imdb).build()
+        JSONObject(String(animeSkipClient.bytes(Request.Builder().url(url).build(), limit = 512 * 1024L)))
+    }
+    val mal = animeSkipId(catalogue, tmdb, imdb, season, episode) ?: return emptyList()
+    val response = cachedSkipResponse("aniskip:$mal:$episode:$durationMs") {
+        val url = endpoint(ANIME_SKIP).child("v2/skip-times/$mal/$episode").newBuilder()
+            .addQueryParameter("types[]", "op").addQueryParameter("types[]", "ed")
+            .addQueryParameter("episodeLength", (durationMs / 1000.0).toString()).build()
+        JSONObject(String(animeSkipClient.bytes(Request.Builder().url(url).build(), limit = 16 * 1024L)))
+    }
+    return parseAnimeSkipSegments(response, durationMs)
+}
+
+internal fun animeSkipId(catalogue: JSONObject, tmdb: String, imdb: String, season: Int, episode: Int): Int? {
+    val mappings = catalogue.optJSONObject("mappings") ?: return null
+    if (mappings.optString("themoviedb_id") != tmdb || mappings.optString("imdb_id") != imdb) return null
+    val marker = catalogue.optJSONObject("episodes")?.optJSONObject(episode.toString()) ?: return null
+    if (marker.optInt("seasonNumber") != season || marker.optInt("episodeNumber") != episode) return null
+    return mappings.optInt("mal_id").takeIf { it > 0 }
+}
+
+internal fun parseAnimeSkipSegments(response: JSONObject, durationMs: Long): List<SkipSegment> {
+    if (!response.optBoolean("found")) return emptyList()
+    val results = response.optJSONArray("results") ?: return emptyList()
+    return (0 until results.length()).mapNotNull { index ->
+        val result = results.optJSONObject(index) ?: return@mapNotNull null
+        val kind = when (result.optString("skipType")) {
+            "op" -> SegmentKind.INTRO
+            "ed" -> SegmentKind.OUTRO
+            else -> return@mapNotNull null
+        }
+        val declaredMs = result.optDouble("episodeLength") * 1000
+        if (!declaredMs.isFinite() || abs(declaredMs - durationMs) > 2_000) return@mapNotNull null
+        val interval = result.optJSONObject("interval") ?: return@mapNotNull null
+        val start = interval.optDouble("startTime") * 1000
+        val end = interval.optDouble("endTime") * 1000
+        if (!start.isFinite() || !end.isFinite() || start < 0 || end > durationMs + 2_000) return@mapNotNull null
+        val endMs = end.roundToLong().coerceAtMost(durationMs)
+        val startMs = start.roundToLong()
+        if (endMs - startMs < 5_000) return@mapNotNull null
+        SkipSegment(kind, startMs, endMs)
+    }
 }
 
 fun parseSkipSegments(response: JSONObject, durationMs: Long): List<SkipSegment> {
@@ -76,6 +148,10 @@ fun parseSkipSegments(response: JSONObject, durationMs: Long): List<SkipSegment>
         }
         SkipSegment(kind, start, end.coerceAtMost(durationMs))
     }
+    return trimCreditsBeforePreview(matches)
+}
+
+private fun trimCreditsBeforePreview(matches: List<SkipSegment>): List<SkipSegment> {
     val preview = matches.firstOrNull { it.kind == SegmentKind.PREVIEW }
     return matches.mapNotNull { segment ->
         if (segment.kind != SegmentKind.OUTRO || preview == null || preview.startMs >= segment.endMs ||

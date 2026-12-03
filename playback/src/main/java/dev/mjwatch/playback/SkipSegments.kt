@@ -62,22 +62,22 @@ internal fun PlaybackEpisode.legacySegments(): List<SkipSegment> = buildList {
 internal data class SkipOffer(val segment: SkipSegment, val remainingMs: Long?)
 
 @Composable
-internal fun SkipOverlay(
-    offer: SkipOffer, modifier: Modifier, skipModifier: Modifier, cancelModifier: Modifier = Modifier,
+internal fun PlaybackPrompt(
+    actionLabel: String, remainingMs: Long?, modifier: Modifier, skipModifier: Modifier, cancelModifier: Modifier = Modifier,
     onSkip: () -> Unit, onCancel: () -> Unit,
-    tv: Boolean = false,
+    tv: Boolean = false, cancelLabel: String = "Отменить пропуск",
 ) {
     Row(
         modifier.background(Color(0xAA12151B), CircleShape).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SkipIconButton(Icons.Outlined.SkipNext, offer.segment.kind.action, skipModifier, tv, onSkip)
-        offer.remainingMs?.takeIf { it > 0 }?.let {
+        SkipIconButton(Icons.Outlined.SkipNext, actionLabel, skipModifier, tv, onSkip)
+        remainingMs?.takeIf { it > 0 }?.let {
             Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
                 Text("${(it + 999) / 1000}")
             }
         }
-        SkipIconButton(Icons.Outlined.Close, "Отменить пропуск", cancelModifier, tv, onCancel)
+        SkipIconButton(Icons.Outlined.Close, cancelLabel, cancelModifier, tv, onCancel)
     }
 }
 
@@ -86,7 +86,7 @@ private fun SkipIconButton(icon: ImageVector, label: String, modifier: Modifier,
     if (tv) {
         val interaction = remember { MutableInteractionSource() }
         OutlinedIconButton(onClick = onClick, modifier = modifier, shape = CircleShape,
-            interactionSource = interaction, border = tvPromptBorder(interaction, icon = true)) {
+            interactionSource = interaction, border = tvPromptBorder(interaction)) {
             Icon(icon, label)
         }
     } else {

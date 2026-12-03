@@ -679,7 +679,9 @@ class PlaybackActivity : ComponentActivity() {
             val duration=player.duration
             try {
                 skipSegments=withContext(Dispatchers.IO) {
-                    loadSkipSegments(config,SecretStore(applicationContext),metadataId,currentPath,duration,season,episode)
+                    loadSkipSegments(config,SecretStore(applicationContext),metadataId,currentPath,duration,season,episode) { primary ->
+                        withContext(Dispatchers.Main.immediate) { skipSegments = primary }
+                    }
                 }
             } catch(e:CancellationException) {
                 throw e

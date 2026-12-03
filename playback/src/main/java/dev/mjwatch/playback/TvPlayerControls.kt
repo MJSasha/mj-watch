@@ -14,7 +14,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -215,7 +214,7 @@ import kotlinx.coroutines.delay
                 }
             }
             if(!splashBlocking&&!visible&&code in listOf(AndroidKey.KEYCODE_DPAD_UP,AndroidKey.KEYCODE_DPAD_DOWN,AndroidKey.KEYCODE_DPAD_LEFT,AndroidKey.KEYCODE_DPAD_RIGHT)) {
-                if (prompt != null && prompt != "next" &&
+                if (prompt != null &&
                     (lastFocused == promptFocus || lastFocused == stayFocus) &&
                     (code == AndroidKey.KEYCODE_DPAD_LEFT || code == AndroidKey.KEYCODE_DPAD_RIGHT)
                 ) return@onPreviewKeyEvent false
@@ -285,30 +284,17 @@ import kotlinx.coroutines.delay
                     }
                 }
             }
-            if (prompt == "next") {
-                val actionInteraction = remember { MutableInteractionSource() }
-                val dismissInteraction = remember { MutableInteractionSource() }
-                Row(Modifier.align(Alignment.CenterEnd).padding(28.dp)
-                    .background(Color(0xF0222232),MaterialTheme.shapes.medium).padding(16.dp),
-                    horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Button(modifier=Modifier.testTag("player-prompt").then(controlFocus(promptFocus)).heightIn(min=48.dp),
-                        shape=CircleShape, border=tvPromptBorder(actionInteraction), interactionSource=actionInteraction, onClick={
-                        interact()
-                        onEpisode(episodeIndex+1)
-                    }) {
-                        val label=if(preferences.getBoolean("auto-next",true))"Следующая серия · ${((10_000-remote.nextElapsed+999)/1000).coerceAtLeast(0)}"
-                            else "Следующая серия"
-                        Text(label)
-                    }
-                    TextButton(modifier=controlFocus(stayFocus).heightIn(min=48.dp),
-                        shape=CircleShape, border=tvPromptBorder(dismissInteraction),
-                        interactionSource=dismissInteraction, onClick={dismissPrompt()}) {Text("Остаться")}
-                }
-            } else if (prompt != null) {
-                remote.skip.offer?.let { offer ->
+            if (prompt != null) {
+                val next = prompt == "next"
+                val offer = remote.skip.offer
+                val actionLabel = if (next) "Следующая серия" else offer?.segment?.kind?.action
+                if (actionLabel != null) {
                     val bottom = if (visible && ready) with(LocalDensity.current) { footerHeight.toDp() } else 28.dp
-                    SkipOverlay(
-                        offer,
+                    val remaining = if (next) {
+                        (NextEpisodeDelayMs - remote.nextElapsed).takeIf { preferences.getBoolean("auto-next",true) }
+                    } else offer?.remainingMs
+                    PlaybackPrompt(
+                        actionLabel, remaining,
                         Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                             .padding(start=28.dp, end=28.dp, bottom=bottom),
                         skipModifier=Modifier.testTag("player-prompt").then(controlFocus(promptFocus))
@@ -316,10 +302,14 @@ import kotlinx.coroutines.delay
                         cancelModifier=Modifier.testTag("player-skip-cancel").then(controlFocus(stayFocus))
                             .focusProperties { left=promptFocus; right=FocusRequester.Cancel },
                         tv=true,
+                        cancelLabel=if (next) "Остаться" else "Отменить пропуск",
                         onSkip={
                             interact()
-                            player()?.let { remote.skip.seek(it) { advanceAfterCredits(false) } }
-                            focusPlayback()
+                            if (next) onEpisode(episodeIndex+1)
+                            else {
+                                player()?.let { remote.skip.seek(it) { advanceAfterCredits(false) } }
+                                focusPlayback()
+                            }
                         },
                         onCancel={dismissPrompt()},
                     )
@@ -339,16 +329,15 @@ import kotlinx.coroutines.delay
 
 
 /** Let the button draw its state border on the same shape as its surface. */
-@Composable internal fun tvPromptBorder(interaction:MutableInteractionSource, icon:Boolean=false):BorderStroke {
+@Composable internal fun tvPromptBorder(interaction:MutableInteractionSource):BorderStroke {
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val color = when {
-        focused && icon -> PlayerMint
-        focused -> Color(0xFFF4F4FA)
+        focused -> PlayerMint
         hovered -> Color(0x99F4F4FA)
         else -> Color.Transparent
     }
-    return BorderStroke(if(icon) 1.dp else 1.5.dp, color)
+    return BorderStroke(1.dp, color)
 }
 
 /** Draw inside the 48 dp target so the single focus outline cannot be clipped. */

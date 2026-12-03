@@ -164,19 +164,22 @@ class TvRemoteControlsTest {
         pressBack()
         compose.onNodeWithTag("player-tracks").assertIsFocused()
     }
-    @Test fun nextEpisodeHoverFollowsTheButtonSurface() {
+    @Test fun nextEpisodeUsesIconAndCountdownWithAnOutlineOnHover() {
         position=970_000
         start(true)
         focus("player-play")
         compose.onNodeWithTag("player-play").assertIsFocused()
         val prompt=compose.onNodeWithTag("player-prompt")
+            .assert(hasContentDescription("Следующая серия"))
+        compose.onNodeWithText("Следующая серия", substring=true).assertDoesNotExist()
+        compose.onNodeWithText("10").assertIsDisplayed()
         val normal=prompt.captureToImage().toPixelMap()
         prompt.performMouseInput { moveTo(center) }
         val hovered=prompt.captureToImage().toPixelMap()
         val x=normal.width/2
-        val firstFill=(0 until normal.height/2).first { normal[x,it]==PlayerMint }
-        val firstHighlight=(0 until normal.height/2).first { normal[x,it]!=hovered[x,it] }
-        assertEquals(firstFill,firstHighlight)
+        assertTrue((0 until normal.height/4).any { normal[x,it]!=hovered[x,it] })
+        assertEquals(normal[x,normal.height/2],hovered[x,hovered.height/2])
+        captureBuffering("tv-next-episode-prompt")
     }
     @Test fun explicitDownRestoresPlaybackWhileAnUnchangedNextEpisodeOfferIsVisible() {
         position=970_000;start(true)
@@ -197,7 +200,10 @@ class TvRemoteControlsTest {
         compose.onNodeWithTag("player-prompt").assertIsFocused()
         compose.runOnIdle {playing=false;clock+=15_000}
         compose.mainClock.advanceTimeBy(15_000);assertEquals(0,transitions)
-        pressBack();compose.onNodeWithTag("player-prompt").assertDoesNotExist()
+        key(Key.DirectionRight)
+        compose.onNodeWithContentDescription("Остаться").assertIsFocused()
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("player-prompt").assertDoesNotExist()
         compose.onNodeWithTag("player-play").assertIsFocused()
         compose.runOnIdle {playing=true;position=990_000}
         compose.mainClock.advanceTimeBy(500);assertEquals(0,transitions)

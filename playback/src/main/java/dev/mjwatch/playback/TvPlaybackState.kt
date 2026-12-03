@@ -4,6 +4,8 @@ import dev.mjwatch.core.SegmentKind
 import dev.mjwatch.core.SkipSegment
 import androidx.compose.runtime.*
 
+internal const val NextEpisodeDelayMs = 10_000L
+
 /** Remote interaction state, independent of the video engine and clock. All times are milliseconds. */
 internal class TvPlaybackState {
     var preview: Long? by mutableStateOf(null)
@@ -58,7 +60,7 @@ internal class TvPlaybackState {
         if (!blocked && playing && prompt == "next" && nextPrompt == "next") nextElapsed += delta
         previousPosition = if (blocked || !playing) null else position
         prompt = nextPrompt
-        if (!blocked && autoNext && nextPrompt == "next" && nextElapsed >= 10_000) {
+        if (!blocked && autoNext && nextPrompt == "next" && nextElapsed >= NextEpisodeDelayMs) {
             advancing = true; prompt = null; return true
         }
         return false

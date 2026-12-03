@@ -170,8 +170,8 @@ internal val PlayerMint=Color(0xFF31F5C8)
             }
             skip.offer?.takeUnless {skipBlocked}?.let {offer->
                 val bottom = if (visible && ready) with(LocalDensity.current) { footerHeight.toDp() } else 16.dp
-                SkipOverlay(
-                    offer,
+                PlaybackPrompt(
+                    offer.segment.kind.action, offer.remainingMs,
                     Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .navigationBarsPadding().padding(start=20.dp, end=20.dp, bottom=bottom),
                     skipModifier=Modifier.testTag("player-skip"),
