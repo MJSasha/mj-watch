@@ -41,6 +41,15 @@ class WatchModel(app:Application): AndroidViewModel(app) {
 
     val isTv=app.packageName.endsWith(".tv")
     val remote=dev.mjwatch.playback.RemotePlaybackService.state
+    private val playbackPreferences = app.getSharedPreferences("playback-preferences", 0)
+    private val suggestTv = MutableStateFlow(playbackPreferences.getBoolean("suggest-tv", true))
+    internal val tvSuggestions = suggestTv.asStateFlow()
+
+    internal fun setTvSuggestions(enabled: Boolean) {
+        playbackPreferences.edit().putBoolean("suggest-tv", enabled).apply()
+        suggestTv.value = enabled
+    }
+
     val canStartPlayback get()=isTv||!state.value.remotePlayback||remote.value.canLaunch&&remote.value.profileKey==state.value.config.profileKey
     val updates=UpdateManager(app,viewModelScope)
     private val settings=Settings(app)

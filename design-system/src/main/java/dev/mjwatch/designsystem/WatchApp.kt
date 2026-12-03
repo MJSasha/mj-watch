@@ -74,10 +74,13 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.mjwatch.core.*
 import dev.mjwatch.playback.PlaybackActivity
 import dev.mjwatch.playback.PlaybackEpisode
 import dev.mjwatch.playback.PlaybackQueue
+import dev.mjwatch.playback.RemotePlaybackState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -174,6 +177,14 @@ private fun Modifier.swipeBetweenDestinations(
 @Composable private fun WatchAppContent(model:WatchModel,tv:Boolean,scanQr:(()->Unit)?,startupSettled:Boolean) {
     val state by model.state.collectAsStateWithLifecycle()
     val remoteState by model.remote.collectAsStateWithLifecycle()
+    val tvSuggestions by model.tvSuggestions.collectAsStateWithLifecycle()
+    var tvSuggestionDismissed by rememberSaveable(state.config.profileKey) { mutableStateOf(false) }
+    var tvPickerOpen by remember(state.config.profileKey) { mutableStateOf(false) }
+    var suggestedConnection by remember(state.config.profileKey) {
+        mutableStateOf<Pair<String, RemotePlaybackState>?>(null)
+    }
+    var tvSuggestionFailed by remember(state.config.profileKey) { mutableStateOf(false) }
+    if (!tv) LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tvSuggestionDismissed = false }
     val reauthRequired by remember(model,state.config.scope) {
         model.managed.state.map {it.scope==state.config.scope&&it.reauthRequired}
     }.collectAsStateWithLifecycle(initialValue=false)
@@ -183,6 +194,21 @@ private fun Modifier.swipeBetweenDestinations(
     AutomaticUpdates(model.updates)
     if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text("Прежняя локальная история")},text={Text("Найдено ${state.legacyHistoryRecords} записей открытий и позиций. В direct история скрыта и больше не обновляется. Импорт на сервер доступен отдельным действием.")},confirmButton={TextButton(onClick={model.managed.direct(false);model.legacyHandled()}){Text("Сохранить отдельно")}},dismissButton={TextButton(onClick={model.managed.direct(true);model.legacyHandled()}){Text("Удалить локальную историю")}})
     val snackbar=remember {SnackbarHostState()}
+    LaunchedEffect(suggestedConnection, remoteState) {
+        val (id, before) = suggestedConnection ?: return@LaunchedEffect
+        if (remoteState === before || remoteState.target?.id != id || remoteState.busy) return@LaunchedEffect
+        suggestedConnection = null
+        if (!remoteState.connected) {
+            tvSuggestionFailed = true
+            tvSuggestionDismissed = false
+        }
+    }
+    LaunchedEffect(tvSuggestionFailed, tvSuggestions) {
+        if (tvSuggestionFailed && tvSuggestions) {
+            snackbar.showSnackbar("Не удалось подключиться к ТВ. Попробуйте ещё раз.")
+        }
+        tvSuggestionFailed = false
+    }
     LaunchedEffect(state.page,state.message) {
         if((state.page in setOf("detail","home","library","history")||LibrarySection.fromRoute(state.page)!=null)&&state.message.isNotBlank()) snackbar.showSnackbar(state.message,duration=SnackbarDuration.Long)
     }
@@ -343,6 +369,17 @@ private fun Modifier.swipeBetweenDestinations(
             }
             val showBottomBar=!rail&&top&&state.configured
             val floatingNavigation=showBottomBar&&!imeVisible
+            val showTvFeatures = !tv && tvSuggestions && state.config.historyEnabled && !reauthRequired
+            val connectedTv = remoteState.target?.takeIf {
+                remoteState.connected && remoteState.profileKey == state.config.profileKey
+            }
+            fun openTvPicker() {
+                tvSuggestionDismissed = true
+                tvPickerOpen = true
+            }
+            if (showTvFeatures && tvPickerOpen) {
+                TargetSheet(state, model, onDismiss = { tvPickerOpen = false })
+            }
             val activeDestination=page.let {
                 if(it=="history"||LibrarySection.fromRoute(it)!=null) "library" else it
             }
@@ -365,45 +402,51 @@ private fun Modifier.swipeBetweenDestinations(
                 }
             }
             Scaffold(modifier=updateOfferInput,containerColor=colors.background,snackbarHost={SnackbarHost(snackbar)},bottomBar={
-                if(!imeVisible) Box {
-                    val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
-                    if(!showBottomBar) Spacer(Modifier.windowInsetsBottomHeight(bottomInset))
-                    AnimatedVisibility(
-                        visible=showBottomBar,
-                        enter=fadeIn(tween(180))+expandVertically(tween(240)),
-                        exit=fadeOut(tween(120))+shrinkVertically(tween(200)),
-                    ) {
-                        val floatingInset=bottomInset.union(WindowInsets(bottom=8.dp))
-                        val shape=RoundedCornerShape(22.dp)
-                        Column(Modifier.fillMaxWidth().windowInsetsPadding(floatingInset)
-                            .padding(horizontal=8.dp).border(1.dp,colors.outline.copy(alpha=.35f),shape).clip(shape)) {
-                            NavigationBar(
-                                modifier=Modifier.fillMaxWidth().height(52.dp).testTag("bottom-navigation"),
-                                containerColor=colors.surface,
-                                tonalElevation=0.dp,
-                                windowInsets=WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
-                            ) {
-                                destinations.forEach { destination ->
-                                    val selected=destination.id==activeDestination
-                                    NavigationBarItem(
-                                        selected=selected,
-                                        enabled=showBottomBar,
-                                        onClick={model.page(destination.id)},
-                                        colors=NavigationBarItemDefaults.colors(
-                                            selectedIconColor=colors.primary,
-                                            unselectedIconColor=colors.onSurfaceVariant,
-                                            indicatorColor=Color.Transparent,
-                                        ),
-                                        icon={
-                                            Box(
-                                                Modifier.size(60.dp,32.dp)
-                                                    .then(if(selected) Modifier.background(colors.primaryContainer,CircleShape) else Modifier),
-                                                contentAlignment=Alignment.Center,
-                                            ) {
-                                                Icon(destination.icon,destination.title,Modifier.size(24.dp))
-                                            }
-                                        },
-                                    )
+                if(!imeVisible) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (showTvFeatures && connectedTv?.video?.active == true && top && page != "settings" &&
+                        LocalConfiguration.current.screenHeightDp >= 400) {
+                        RemoteTvControls(remoteState, onChoose = ::openTvPicker)
+                    }
+                    Box {
+                        val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
+                        if(!showBottomBar) Spacer(Modifier.windowInsetsBottomHeight(bottomInset))
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible=showBottomBar,
+                            enter=fadeIn(tween(180))+expandVertically(tween(240)),
+                            exit=fadeOut(tween(120))+shrinkVertically(tween(200)),
+                        ) {
+                            val floatingInset=bottomInset.union(WindowInsets(bottom=8.dp))
+                            val shape=RoundedCornerShape(22.dp)
+                            Column(Modifier.fillMaxWidth().windowInsetsPadding(floatingInset)
+                                .padding(horizontal=8.dp).border(1.dp,colors.outline.copy(alpha=.35f),shape).clip(shape)) {
+                                NavigationBar(
+                                    modifier=Modifier.fillMaxWidth().height(52.dp).testTag("bottom-navigation"),
+                                    containerColor=colors.surface,
+                                    tonalElevation=0.dp,
+                                    windowInsets=WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
+                                ) {
+                                    destinations.forEach { destination ->
+                                        val selected=destination.id==activeDestination
+                                        NavigationBarItem(
+                                            selected=selected,
+                                            enabled=showBottomBar,
+                                            onClick={model.page(destination.id)},
+                                            colors=NavigationBarItemDefaults.colors(
+                                                selectedIconColor=colors.primary,
+                                                unselectedIconColor=colors.onSurfaceVariant,
+                                                indicatorColor=Color.Transparent,
+                                            ),
+                                            icon={
+                                                Box(
+                                                    Modifier.size(60.dp,32.dp)
+                                                        .then(if(selected) Modifier.background(colors.primaryContainer,CircleShape) else Modifier),
+                                                    contentAlignment=Alignment.Center,
+                                                ) {
+                                                    Icon(destination.icon,destination.title,Modifier.size(24.dp))
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -517,6 +560,36 @@ private fun Modifier.swipeBetweenDestinations(
                             }
                         }
                         val inset=if(tv) tvUnit(40f) else 20.dp
+                        if (showTvFeatures && page == "home") {
+                            RemoteTvSuggestion(
+                                state.config, model.secrets,
+                                active = startupSettled && windowFocused && !imeVisible && !exitRequested &&
+                                    !updateDialogVisible && state.legacyHistoryRecords == 0 &&
+                                    remoteState.conflict == null && snackbar.currentSnackbarData == null &&
+                                    suggestedConnection == null && connectedTv == null && !remoteState.busy && !tvSuggestionFailed &&
+                                    !tvSuggestionDismissed,
+                                onConnect = { device ->
+                                    tvSuggestionDismissed = true
+                                    suggestedConnection = device.id to remoteState
+                                    dev.mjwatch.playback.RemotePlaybackService.connect(context, device.id, device.name)
+                                },
+                                onChoose = ::openTvPicker,
+                                onDismiss = { tvSuggestionDismissed = true },
+                            )
+                            if (suggestedConnection != null || remoteState.busy && !remoteState.connected) {
+                                Text(
+                                    "Подключаемся к ТВ…",
+                                    modifier = Modifier.padding(horizontal = inset, vertical = 8.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            } else if (connectedTv != null && !connectedTv.video.active) {
+                                TextButton(onClick = ::openTvPicker, modifier = Modifier.padding(horizontal = inset)) {
+                                    Icon(Icons.Outlined.Tv, null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Подключён экран «${connectedTv.name}»")
+                                }
+                            }
+                        }
                         if(state.config.historyEnabled&&reauthRequired&&
                             (top||page in setOf("settings-server","server-overview","managed-account"))) {
                             Surface(
@@ -2264,6 +2337,16 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         SettingsActionRow(Icons.Outlined.Subtitles,"Субтитры",subtitleLabel,tv) {subtitleDialog=true}
         SettingsDivider()
         MovieRatingToggle(tv, model.titleRatings)
+        if (!tv) {
+            val suggestTv by model.tvSuggestions.collectAsStateWithLifecycle()
+            SettingsDivider()
+            SettingsToggle(
+                "Предлагать подключение к ТВ", suggestTv, model::setTvSuggestions,
+                modifier = Modifier.testTag("settings-tv-suggestions"),
+                description = "Показывать доступные экраны и управление просмотром в приложении.",
+                icon = Icons.Outlined.Tv,
+            )
+        }
         }
     }
 }

@@ -32,6 +32,7 @@ class PhoneTvTest {
         api.authorized("devices/${response.getString("deviceId")}","PATCH",JSONObject().put("name","Телефон"))
         Settings(context).save(config);Settings(context).destination("home");Settings(context).handleLegacyHistory()
         context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
+        context.getSharedPreferences("playback-preferences", 0).edit().remove("suggest-tv").commit()
     }}
     @get:Rule(order=1)val compose=createAndroidComposeRule<MainActivity>()
     private val instrumentation get()=InstrumentationRegistry.getInstrumentation()
@@ -64,11 +65,40 @@ class PhoneTvTest {
                 receiver
             }
         }
-        compose.runOnIdle {
-            RemotePlaybackService.connect(context,tv.id,tv.name)
-            model.open(Release("demo:remote","Тихая орбита","fixture",magnet="magnet:?xt=urn:btih:0123456789012345678901234567890123456789"))
+        fun setSuggestions(enabled: Boolean) {
+            compose.runOnIdle { model.page("settings") }
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasTestTag("settings-tv-suggestions"))
+            val toggle = compose.onNodeWithTag("settings-tv-suggestions")
+            if (enabled) toggle.assertIsOff() else toggle.assertIsOn()
+            toggle.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }
+            if (enabled) toggle.assertIsOn() else toggle.assertIsOff()
+            compose.runOnIdle { model.page("home") }
+        }
+        waitFor("Home offers a ready TV") {
+            compose.onAllNodesWithTag("remote-tv-suggestion").fetchSemanticsNodes().isNotEmpty()
+        }
+        setSuggestions(false)
+        compose.onNodeWithTag("remote-tv-suggestion").assertDoesNotExist()
+        Assert.assertFalse(RemotePlaybackService.state.value.connected)
+        setSuggestions(true)
+        waitFor("Enabling suggestions restores the offer") {
+            compose.onAllNodesWithTag("remote-tv-suggestion").fetchSemanticsNodes().isNotEmpty()
+        }
+        proof("16-tv-suggestion")
+        if (compose.onAllNodesWithText("Выбрать экран").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Выбрать экран").performClick()
+            waitFor("Ready TV appears in the chooser") {
+                compose.onAllNodesWithTag("target-${tv.id}").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("target-${tv.id}").performClick()
+        } else {
+            compose.onNodeWithText("Подключить").performClick()
         }
         waitFor("TV connected"){RemotePlaybackService.state.value.canLaunch}
+        Assert.assertEquals("Connecting does not start playback", "idle", snapshot(tv.id, RemotePlaybackService.state.value.target!!.instance).video.status)
+        compose.runOnIdle {
+            model.open(Release("demo:remote","Тихая орбита","fixture",magnet="magnet:?xt=urn:btih:0123456789012345678901234567890123456789"))
+        }
         compose.onNodeWithTag("detail-sources").performClick()
         compose.waitUntil(10000){compose.onAllNodesWithTag("source-continue").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithTag("source-continue").performClick()
@@ -97,6 +127,14 @@ class PhoneTvTest {
             pending!!.send()
         }
         try {
+            compose.runOnIdle { model.page("home") }
+            compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
+            proof("17-tv-mini-controls")
+            setSuggestions(false)
+            compose.onNodeWithTag("remote-tv-controls").assertDoesNotExist()
+            Assert.assertEquals("Disabling suggestions leaves the current episode playing", "playing", actual().status)
+            setSuggestions(true)
+            compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
             device.pressHome()
             Assert.assertNotEquals(context.packageName,device.currentPackageName)
             device.openNotification()

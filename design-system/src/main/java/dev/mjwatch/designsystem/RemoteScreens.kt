@@ -2,6 +2,7 @@
 package dev.mjwatch.designsystem
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,9 +19,133 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.mjwatch.core.*
 import dev.mjwatch.playback.*
 import kotlinx.coroutines.*
+
+@Composable
+internal fun RemoteTvSuggestion(
+    config: Config,
+    secrets: SecretStore,
+    active: Boolean,
+    onConnect: (ManagedDevice) -> Unit,
+    onChoose: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!active) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var devices by remember(config.profileKey) { mutableStateOf(emptyList<ManagedDevice>()) }
+    LaunchedEffect(config, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val api by lazy { ManagedApi(config, secrets) }
+            try {
+                var checks = 0
+                while (true) {
+                    devices = try {
+                        withContext(Dispatchers.IO) { managedDevices(api.authorized("devices")) }
+                            .filter { it.type == "tv" && it.remoteVideo && it.available && !it.revoked }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    delay(if (++checks < 8) 4_000L else 12_000L)
+                }
+            } finally {
+                devices = emptyList()
+            }
+        }
+    }
+    if (devices.isEmpty()) return
+    val device = devices.singleOrNull()
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+            .testTag("remote-tv-suggestion"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(Icons.Outlined.Tv, null, Modifier.padding(top = 4.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (device == null) "Доступны экраны для просмотра" else "Доступен экран «${device.name}»",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                Button(
+                    onClick = { if (device == null) onChoose() else onConnect(device) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(if (device == null) "Выбрать экран" else "Подключить") }
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Close, "Скрыть предложение подключения")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RemoteTvControls(remote: RemotePlaybackState, onChoose: () -> Unit) {
+    val target = remote.target ?: return
+    val video = target.video
+    val enabled = !remote.busy && video.status != "loading"
+    Surface(
+        modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag("remote-tv-controls"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.inverseSurface,
+        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clickable(
+                        role = Role.Button, onClickLabel = "Где смотреть?", onClick = onChoose,
+                    ).padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(target.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (video.previousEpisode) {
+                    IconButton(enabled = enabled, onClick = {
+                        RemotePlaybackService.mediaController()?.transportControls?.skipToPrevious()
+                    }) { Icon(Icons.Outlined.SkipPrevious, "Предыдущая серия") }
+                }
+                IconButton(enabled = enabled, onClick = {
+                    RemotePlaybackService.mediaController()?.transportControls?.let {
+                        if (video.status == "playing") it.pause() else it.play()
+                    }
+                }) {
+                    Icon(
+                        if (video.status == "playing") Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        if (video.status == "playing") "Пауза" else "Воспроизвести",
+                    )
+                }
+                if (video.nextEpisode) {
+                    IconButton(enabled = enabled, onClick = {
+                        RemotePlaybackService.mediaController()?.transportControls?.skipToNext()
+                    }) { Icon(Icons.Outlined.SkipNext, "Следующая серия") }
+                }
+            }
+            if (video.duration > 0) {
+                LinearProgressIndicator(
+                    progress = { (video.position.toFloat() / video.duration).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                    color = MaterialTheme.colorScheme.inversePrimary,
+                    trackColor = LocalContentColor.current.copy(alpha = .20f),
+                )
+            }
+        }
+    }
+}
 
 @Composable internal fun RemoteCastButton(s:WatchState,model:WatchModel,hasArt:Boolean=false) {
     val remote by model.remote.collectAsState()
