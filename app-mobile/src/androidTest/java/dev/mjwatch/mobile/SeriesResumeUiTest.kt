@@ -122,6 +122,10 @@ class SeriesResumeUiTest {
             val progress=entry?.progress(library.positions)
             progress?.key==initial.contentKey && progress.completed
         }
+        compose.runOnIdle { model.page("library-continue") }
+        val seriesCard = "library-${metadata.id}"
+        compose.waitUntil(10000) { compose.onAllNodesWithTag(seriesCard).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(seriesCard).assertIsDisplayed()
         val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
             .addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {

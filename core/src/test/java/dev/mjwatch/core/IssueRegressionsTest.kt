@@ -58,6 +58,31 @@ class IssueRegressionsTest {
         assertEquals("Фильм",libraryTitles(records,emptyMap()).single().entry.title)
         assertEquals(2,libraryTitles(records+LibraryEntry("unknown","Без каталога","tracker",4),emptyMap()).size)
     }
+    @Test fun completedEpisodeRemainsInContinueWatchingBeforeNextEpisodeStarts() {
+        val seriesId = "tmdb:tv:42"
+        val seriesEntry = LibraryEntry("release", "Series", "tracker", 1, metadataId = seriesId)
+        val completed = Progress("episode-2", "release", 2, "Show.S01E02.mkv", 1000, 1000, 2, true)
+        val positions = mapOf(completed.releaseId to completed)
+        val series = libraryTitles(listOf(seriesEntry), emptyMap()).single()
+        val rawSeries = libraryTitles(listOf(seriesEntry.copy(metadataId = null)), emptyMap()).single()
+        val movie = libraryTitles(listOf(seriesEntry.copy(metadataId = "tmdb:movie:42")), emptyMap()).single()
+
+        assertTrue(series.canContinue(positions))
+        assertTrue(rawSeries.canContinue(positions))
+        assertFalse(movie.canContinue(positions))
+        assertFalse(completed.canResume)
+        assertTrue(movie.canContinue(mapOf(completed.releaseId to completed.copy(completed = false))))
+    }
+    @Test fun continuingAfterAnEpisodeSkipsSamplesAndDuplicateVersions() {
+        val files = listOf(
+            TorrentFile(1, "Show.S01E02.mkv", 10),
+            TorrentFile(2, "Show.S01E02.alternate.mkv", 10),
+            TorrentFile(3, "Show.S01E03.sample.mkv", 10),
+            TorrentFile(4, "Show.S02E01.mkv", 10)
+        )
+        assertEquals(4, nextEpisodeFile(files, files.first().path)?.serverFileId)
+        assertNull(nextEpisodeFile(files, files.last().path))
+    }
     @Test fun syncedProgressReconstructsReleaseWithoutPrivateUrls() {
         val hash="08ada5a7a6183aae1e09d831df6748d566095a10"
         val path="Season 2/Show.S02E03.mkv"

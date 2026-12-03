@@ -5,6 +5,18 @@ data class LibraryTitle(val entry:LibraryEntry,val metadata:Metadata?,val record
     val releaseIds=records.map {it.id}.toSet()
     fun progress(positions:Map<String,Progress>)=releaseIds.mapNotNull(positions::get).maxByOrNull {it.updatedAt}
     fun progress(positions:List<Progress>)=positions.filter {it.releaseId in releaseIds}.maxByOrNull {it.updatedAt}
+
+    fun canContinue(positions: Map<String, Progress>): Boolean {
+        val latest = progress(positions) ?: return false
+        if (latest.canResume) return true
+        if (!latest.completed) return false
+        return when {
+            metadata != null -> metadata.kind == "tv"
+            entry.metadataId?.startsWith("tmdb:movie:") == true -> false
+            entry.metadataId?.startsWith("tmdb:tv:") == true -> true
+            else -> episodeNumber(latest.path).episode != null
+        }
+    }
 }
 
 /** Retain release IDs for resume/deletion while presenting one title per film/series. */

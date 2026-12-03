@@ -26,7 +26,7 @@ internal enum class LibrarySection(val route: String, private val titleId: Int) 
 }
 
 data class WatchState(val initializing:Boolean=true,val legacyHistoryRecords:Int=0,val page:String="home", val query:String="", val results:List<Release> = emptyList(),
-    val catalogSection:CatalogSection=CatalogSection.FOR_YOU,val catalog:List<Metadata> = emptyList(),val catalogBusy:Boolean=false,val catalogMessage:String="",val metadataCached:Boolean=false,val more:Boolean=false, val metadata:List<Metadata> = emptyList(), val selectedMetadata:Metadata?=null,val resumePath:String?=null,val releaseSeason:Int?=null,val releaseEpisode:Int?=null, val selected:Release?=null,val handle:TorrentHandle?=null,val busy:Boolean=false,val message:String="",val failures:List<String> = emptyList(),
+    val catalogSection:CatalogSection=CatalogSection.FOR_YOU,val catalog:List<Metadata> = emptyList(),val catalogBusy:Boolean=false,val catalogMessage:String="",val metadataCached:Boolean=false,val more:Boolean=false, val metadata:List<Metadata> = emptyList(), val selectedMetadata:Metadata?=null,val resumePath:String?=null,val resumeNext:Boolean=false,val releaseSeason:Int?=null,val releaseEpisode:Int?=null, val selected:Release?=null,val handle:TorrentHandle?=null,val busy:Boolean=false,val message:String="",val failures:List<String> = emptyList(),
     val episodeTargetId:String?=null,val episodeDownload:Boolean=false,
     val nextReleaseCursor:String?=null,val loadingMore:Boolean=false,
     val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",val checkJackett:String=appText(R.string.watch_not_checked),val checkTorr:String=appText(R.string.watch_not_checked),val checkingJackett:Boolean=false,val checkingTorr:Boolean=false)
@@ -66,11 +66,12 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         val titles=libraryTitles(entries,metadata)
         val latestProgress:Map<String,Progress> = buildMap {
             for(position in positions) {
+                if (!position.completed && position.positionMs <= 0) continue
                 val current=get(position.releaseId)
                 if(current==null||position.updatedAt>current.updatedAt) put(position.releaseId,position)
             }
         }
-        val unfinishedTitleKeys=titles.filter {it.progress(latestProgress)?.canResume==true}.mapTo(HashSet()) {it.key}
+        val continuingTitleKeys=titles.filter {it.canContinue(latestProgress)}.mapTo(HashSet()) {it.key}
     }
     private fun snapshot(c:Config,entries:List<LibraryEntry>,positions:List<Progress>,cache:List<CachedMetadata>):LibrarySnapshot {
         val byId=cache.associateBy {it.id}
@@ -398,7 +399,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             managed.record(c,"opening",release.id,LibraryEntry(release.id,release.title,release.source,System.currentTimeMillis(),metadataId=metadata?.id).syncJson())
         }}
     }
-    fun restore(entry:LibraryEntry) {
+    fun restore(entry:LibraryEntry, progress:Progress?=null) {
         if(state.value.busy) return
         cancel();val c=state.value.config;val token=generation
         update {it.copy(busy=true,message="")}
@@ -410,7 +411,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 }}
                 val release=if(metadata!=null) null else withContext(Dispatchers.IO) {
                     val raw=secrets.get("release:${c.scope}:${entry.id}").ifBlank {if(!c.managed)secrets.get("release:${entry.id}") else ""}
-                    raw.takeIf {it.isNotBlank()}?.let(::releaseFromJson)
+                    raw.takeIf {it.isNotBlank()}?.let(::releaseFromJson) ?: progress?.resumeRelease(entry.title,entry.source)
                 }
                 if(state.value.config.profileKey!=c.profileKey||generation!=token) return@launch
                 when {
@@ -422,7 +423,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             catch(e:Exception) {if(generation==token) update {it.copy(busy=false,message=safeError(e))}}
         }
     }
-    fun resume(saved:Progress,onTv:Boolean=false) {
+    fun resume(saved:Progress,onTv:Boolean=false,nextEpisode:Boolean=false) {
         detailOrigin=null
         if(onTv&&(!remote.value.canLaunch||remote.value.profileKey!=state.value.config.profileKey))return
         android.util.Log.d("MJWatch","Resume requested")
@@ -441,14 +442,14 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 checkNotNull(release) {appText(R.string.watch_the_saved_release_is_unavailable_choose_another)}
                 if(token==generation) {
                     if(canStartPlayback&&(!onTv||isTv||route==remote.value.target?.let {it.id+":"+it.instance})) {
-                        open(release,focusKey=focus,metadata=context);update {it.copy(resumePath=saved.path,remotePlayback=onTv)}
+                        open(release,focusKey=focus,metadata=context);update {it.copy(resumePath=saved.path,resumeNext=nextEpisode,remotePlayback=onTv)}
                         prepare(recovered?.takeIf {local?.magnet.isNullOrBlank()&&local!=null})
                     } else update {it.copy(busy=false,message=appText(R.string.watch_the_target_changed_start_playback_on_the))}
                 }
             } catch(e:CancellationException) {throw e} catch(e:Exception) {if(token==generation) update {it.copy(busy=false,message=safeError(e))}}
         }
     }
-    fun consumeResume(missing:Boolean) {update {it.copy(resumePath=null,message=if(missing) appText(R.string.watch_could_not_find_the_previously_used_file) else "")}}
+    fun consumeResume(missing:Boolean) {update {it.copy(resumePath=null,resumeNext=false,message=if(missing) appText(R.string.watch_could_not_find_the_previously_used_file) else "")}}
     fun isFileSelectionActive(hash:String?,releaseId:String?):Boolean {
         val s=state.value;val ok=canStartPlayback&&s.page=="files"&&s.handle?.hash==hash&&s.selected?.id==releaseId
         if(!ok) android.util.Log.d("MJWatch","Ignored stale playback launch: page=${s.page}, sameHandle=${s.handle?.hash==hash}, sameRelease=${s.selected?.id==releaseId}")

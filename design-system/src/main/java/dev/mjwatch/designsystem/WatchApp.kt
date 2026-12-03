@@ -785,7 +785,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
     val restoreCard=remember(s.catalogSection) {lastCard.takeIf {allowAutoFocus}}
     val restoreDemoCard=remember(s.catalogSection) {s.focusKey.takeIf {allowAutoFocus}}
     val hero=s.catalog.firstOrNull {it.id==featured} ?: entries.firstOrNull {it.metadata?.id==featured}?.metadata ?: s.catalog.firstOrNull()
-    val continuing=remember(library) {entries.filter {it.canContinue(library?.unfinishedTitleKeys.orEmpty())}}
+    val continuing=remember(library) {entries.filter {it.isContinuing(library?.continuingTitleKeys.orEmpty())}}
     val inset=tvUnit(40f)
     val hasCategories=s.config.metadataProvider=="tmdb"||s.config.demo
     val tabsFocus=remember {FocusRequester()}
@@ -874,12 +874,12 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
     }
 }
 
-private fun LibraryTitle.canContinue(unfinished:Set<String>) = entry.openedAt>0&&key in unfinished
+private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0&&key in continuing
 
 @Composable private fun HomeScreen(s:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,tv:Boolean,allowAutoFocus:Boolean) {
     if(tv) {TvHomeScreen(s,library,model,allowAutoFocus);return}
     val entries=library?.titles.orEmpty()
-    val continuing=remember(library) {entries.filter {it.canContinue(library?.unfinishedTitleKeys.orEmpty())}}
+    val continuing=remember(library) {entries.filter {it.isContinuing(library?.continuingTitleKeys.orEmpty())}}
     val category=s.catalogSection.label;var featured by rememberSaveable(s.catalogSection) {mutableStateOf<String?>(null)}
     val catalogue=s.catalog
     val hero=catalogue.firstOrNull {it.id==featured} ?: entries.firstOrNull {it.metadata?.id==featured}?.metadata ?: catalogue.firstOrNull()
@@ -1644,10 +1644,20 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             return@LaunchedEffect
         }
         if(autoLaunched||awaitingRemote) return@LaunchedEffect
-        val target=if(s.resumePath!=null) allFiles.singleOrNull {it.video&&it.path==s.resumePath} else videos.singleOrNull()
+        val target=when {
+            s.resumePath==null -> videos.singleOrNull()
+            s.resumeNext -> nextEpisodeFile(allFiles,s.resumePath)
+            else -> allFiles.singleOrNull {it.video&&it.path==s.resumePath}
+        }
         android.util.Log.d("MJWatch","Automatic file selection: resume=${s.resumePath!=null}, target=${target!=null}")
         if(target!=null) {autoLaunched=true;selection=target.serverFileId;launch(target)}
-        if(s.resumePath!=null) {if(target==null) selection=null;model.consumeResume(target==null)}
+        if(s.resumePath!=null) {
+            if(target==null) {
+                selection=null
+                if(s.resumeNext) autoLaunched=true
+            }
+            model.consumeResume(target==null&&!s.resumeNext)
+        }
     }
     val file=visibleFiles.firstOrNull {it.serverFileId==selection&&it.video}
     val downloadFiles=remember(indexed,downloadSelection) {
@@ -1850,7 +1860,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
     val number=p?.let {episodeNumber(it.path)}
     val episode=number?.episode?.let {index->listOfNotNull(number.season?.let {appText(R.string.watch_e_1, it)},appText(R.string.watch_episode_1, index)).joinToString(" · ")}
-    val progressText=if(compact&&episode==null&&elapsed!=null&&duration!=null) {
+    val progressText=if(episode!=null&&p?.completed==true) appText(R.string.watch_watched)
+    else if(compact&&episode==null&&elapsed!=null&&duration!=null) {
         appText(R.string.watch_1_of_2, elapsed, android.text.format.DateUtils.formatElapsedTime(duration/1000))
     } else elapsed
     val subtitle=listOfNotNull(episode,progressText).joinToString(" · ").ifEmpty {
@@ -1884,7 +1895,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var focused by remember {mutableStateOf(false)}
     val cardModifier=Modifier.fillMaxWidth().focusRequester(requester)
         .onFocusChanged {focused=it.isFocused;if(it.isFocused)onFocus()}.testTag("library-${e.id}")
-    NativeCard(tv,cardModifier,outlined=!bookmarkOnly,onLongClick={menu=true},onClick={onOpen();model.restore(e)}) {
+    NativeCard(tv,cardModifier,outlined=!bookmarkOnly,onLongClick={menu=true},onClick={onOpen();model.restore(e,p)}) {
         if(bookmarkOnly) {
             val frame = if(tv) Modifier.padding(TvPosterClearance).tvPosterFocus(focused) else Modifier
             Box(frame) {
@@ -1966,7 +1977,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val ratings by rememberTitleRatings(state.config, model.titleRatings)
     val top = ratings?.getOrNull().orEmpty().take(2)
     val continuing = remember(library) {
-        library?.titles.orEmpty().filter { it.canContinue(library?.unfinishedTitleKeys.orEmpty()) }.take(2)
+        library?.titles.orEmpty().filter { it.isContinuing(library?.continuingTitleKeys.orEmpty()) }.take(2)
     }
     val watchLater = remember(library) { library?.titles.orEmpty().filter { it.entry.bookmarked }.take(3) }
     val listState = rememberLazyListState()
@@ -2092,7 +2103,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         library?.titles.orEmpty().filter {entry->
             when(tab) {
                 LibrarySection.WatchLater -> entry.entry.bookmarked
-                LibrarySection.Continue -> entry.canContinue(library?.unfinishedTitleKeys.orEmpty())
+                LibrarySection.Continue -> entry.isContinuing(library?.continuingTitleKeys.orEmpty())
                 else -> entry.entry.openedAt>0
             }
         }

@@ -86,6 +86,20 @@ fun sortedVideoFiles(files:List<TorrentFile>):List<TorrentFile> = files
         .thenBy {it.second.episode ?: Int.MAX_VALUE}.thenBy {it.third})
     .map {it.first}
 
+fun nextEpisodeFile(files: List<TorrentFile>, watchedPath: String): TorrentFile? {
+    val watched = episodeNumber(watchedPath)
+    val episode = watched.episode ?: return null
+    val season = watched.season ?: 1
+    return files.asSequence().filter { it.video && !it.sample }.mapNotNull { file ->
+        val next = episodeNumber(file.path)
+        val nextEpisode = next.episode ?: return@mapNotNull null
+        val nextSeason = next.season ?: season
+        Triple(file, nextSeason, nextEpisode).takeIf {
+            nextSeason > season || nextSeason == season && nextEpisode > episode
+        }
+    }.minWithOrNull(compareBy({ it.second }, { it.third }, { it.first.path.lowercase() }))?.first
+}
+
 fun seasonDownloadFiles(files: List<TorrentFile>, releaseTitle: String, season: Int): List<TorrentFile> {
     val videos = files.filter { it.video && !it.sample && it.size > 0 && it.serverFileId > 0 }
     val indexed = videos.map { it to episodeNumber(it.path) }

@@ -108,8 +108,10 @@ private fun DetailContent(
     val titleProgress = remember(progress,linkedIds,release?.id) {
         progress.filter { it.releaseId == release?.id || it.releaseId in linkedIds }
     }
-    val latest = titleProgress.maxByOrNull { it.updatedAt }
+    val latest = titleProgress.filter { it.completed || it.positionMs > 0 }.maxByOrNull { it.updatedAt }
     val saved = latest?.takeIf { it.canResume }
+    val completedEpisode = latest?.takeIf { it.completed && (showEpisodes ||
+        (metadata == null && episodeNumber(it.path).episode != null)) }
     val offline = if (!tv && series == null) {
         val context = LocalContext.current
         key(s.config) {
@@ -144,7 +146,7 @@ private fun DetailContent(
     val header: @Composable () -> Unit = {
         Column {
             DetailHero(
-                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, compact, wide, panelWidth, inset, primaryFocus, openEpisodes, choose
+                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, compact, wide, panelWidth, inset, primaryFocus, openEpisodes, completedEpisode, choose
             )
             Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
                 DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
@@ -180,7 +182,8 @@ private fun DetailContent(
         tabStates.SaveableStateProvider(tab) {
             when {
                 tab == appText(R.string.watch_episodes) && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,
-                    chooseEpisode=chooseEpisode,restoreEpisode=restoreEpisode,menuFocus=menuFocus,
+                    chooseEpisode=chooseEpisode,resumeAfter=completedEpisode?.let { episodeNumber(it.path) },
+                    restoreEpisode=restoreEpisode,menuFocus=menuFocus,
                     onFocusPlaced={chooseEpisode=false;restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header)
                 tab == appText(R.string.watch_releases) -> DetailSources(s,model,tv,inset,header)
@@ -242,7 +245,7 @@ private fun DetailContent(
 private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
     saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, compact: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
-    openEpisodes: (() -> Unit)?, choose: () -> Unit
+    openEpisodes: (() -> Unit)?, completedEpisode: Progress?, choose: () -> Unit
 ) {
     val context = LocalContext.current
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
@@ -324,6 +327,7 @@ private fun DetailHero(
                         val label = when {
                             offlinePosition != null -> appText(R.string.watch_resume_downloaded_video_at_1, time(offlinePosition.positionMs))
                             offline != null -> appText(R.string.watch_watch_downloaded_video)
+                            completedEpisode != null -> appText(R.string.watch_continue)
                             openEpisodes != null -> appText(R.string.watch_choose_episode)
                             saved == null -> appText(R.string.watch_choose_release)
                             series && episode != null -> appText(R.string.watch_resume_episode_1, episode)
@@ -331,7 +335,7 @@ private fun DetailHero(
                         }
                         val primaryTag = when {
                             offline != null -> "detail-offline"
-                            saved != null -> "detail-resume"
+                            saved != null || completedEpisode != null -> "detail-resume"
                             openEpisodes != null -> "detail-choose-episode"
                             else -> "detail-sources"
                         }
@@ -352,6 +356,7 @@ private fun DetailHero(
                                     }
                                 }
                             } else if (openEpisodes != null) openEpisodes()
+                            else if (completedEpisode != null) model.resume(completedEpisode, nextEpisode = true)
                             else if (saved == null) choose() else model.resume(saved)
                             Unit
                         }

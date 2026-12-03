@@ -94,6 +94,7 @@ private fun episodeStill(path: String, config: Config): String? {
 @Composable internal fun ManagedEpisodes(
     item: Metadata, config: Config, model: WatchModel, tv: Boolean, progress: List<Progress> = emptyList(),
     chooseEpisode: Boolean, restoreEpisode: Int?, menuFocus: FocusRequester,
+    resumeAfter: EpisodeNumber? = null,
     onFocusPlaced: () -> Unit, onOpenEpisode: (Int) -> Unit,
     header: @Composable () -> Unit = {}
 ) {
@@ -151,8 +152,27 @@ private fun episodeStill(path: String, config: Config): String? {
         val firstEpisodeFocus = remember { FocusRequester() }
         val scope = rememberCoroutineScope()
         val returnFocus = remember { FocusRequester() }
-        LaunchedEffect(tv, chooseEpisode, restoreEpisode, season, groups) {
+        LaunchedEffect(tv, chooseEpisode, resumeAfter, restoreEpisode, season, seasons, episodes, message, groups) {
             if (chooseEpisode && season != null) {
+                val watchedEpisode = resumeAfter?.episode
+                val watchedSeason = resumeAfter?.season ?: seasons?.firstOrNull()
+                if (watchedEpisode != null && watchedSeason != null && watchedSeason in seasons.orEmpty()) {
+                    val watchedSeasonEpisodes = catalog.episodes.get(watchedSeason)
+                    val targetSeason = if (watchedSeasonEpisodes?.none { it.number > watchedEpisode } == true) {
+                        seasons?.firstOrNull { it > watchedSeason } ?: watchedSeason
+                    } else watchedSeason
+                    if (season != targetSeason) {
+                        season = targetSeason
+                        return@LaunchedEffect
+                    }
+                    if (episodes == null && message.isBlank()) return@LaunchedEffect
+                    val next = episodes?.firstOrNull { targetSeason != watchedSeason || it.number > watchedEpisode }
+                    if (next != null) {
+                        onFocusPlaced()
+                        releases(next)
+                        return@LaunchedEffect
+                    }
+                }
                 listState.scrollToItem(1)
                 if (tv) withFrameNanos {}
                 if (!tv || seasonFocus.requestFocus()) onFocusPlaced()
