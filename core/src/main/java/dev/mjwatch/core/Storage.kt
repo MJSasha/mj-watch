@@ -37,8 +37,22 @@ data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedA
         upsertMetadata(listOf(entry))
         pruneMetadata()
     }
+    @Transaction suspend fun cacheTitle(key: String, item: Metadata, now: Long, artworkChecked: Boolean = false): Metadata {
+        val merged = preserveArtwork(key, item)
+        val json = JSONObject(merged.json()).put("artworkChecked", artworkChecked)
+        put(CachedMetadata(key, json.toString(), now))
+        return merged
+    }
+    private suspend fun preserveArtwork(key: String, item: Metadata): Metadata {
+        if (item.poster != null && item.backdrop != null) return item
+        val previous = metadata(key)?.let { metadataFromJson(it.json) } ?: return item
+        return item.copy(poster = item.poster ?: previous.poster, backdrop = item.backdrop ?: previous.backdrop)
+    }
     @Transaction suspend fun cacheMetadata(query:String,items:List<Metadata>,now:Long,namespace:String="") {
-        val entries=items.map {CachedMetadata(if(namespace.isBlank())it.id else "$namespace:${it.id}",it.json(),now)}
+        val entries = items.map { item ->
+            val key = if (namespace.isBlank()) item.id else "$namespace:${item.id}"
+            CachedMetadata(key, preserveArtwork(key, item).json(), now)
+        }
         val index=CachedMetadata("query:$query",org.json.JSONArray(entries.map {it.id}).toString(),now)
         upsertMetadata(entries+index)
         pruneMetadata()

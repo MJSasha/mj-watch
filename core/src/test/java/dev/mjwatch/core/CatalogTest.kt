@@ -102,6 +102,36 @@ class CatalogTest {
         })
     }
 
+    @Test fun historyRepairsMissingArtworkAndSparseUpdatesKeepIt() = runBlocking {
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            org.robolectric.RuntimeEnvironment.getApplication(), WatchDatabase::class.java
+        ).build()
+        try {
+            val dao = db.dao()
+            val title = Metadata("tmdb:tv:42", "Series", null, null, kind = "tv", tmdbRating = 8.3)
+            val artwork = title.copy(poster = "https://image.tmdb.org/t/p/w500/poster.jpg",
+                backdrop = "https://image.tmdb.org/t/p/w1280/backdrop.jpg")
+            val key = "account:${title.id}"
+            val now = System.currentTimeMillis()
+            dao.put(CachedMetadata(key, title.json(), now))
+            var requests = 0
+            val adapter = object : MetadataAdapter {
+                override suspend fun search(query: String) = listOf(title)
+                override suspend fun details(id: String) = artwork.also { requests++ }
+            }
+            val repository = MetadataRepository(adapter, dao, "account")
+            assertEquals(artwork, repository.details(title.id, refreshIncomplete = true))
+            assertEquals(artwork, repository.details(title.id, refreshIncomplete = true))
+            assertEquals(1, requests)
+            assertEquals(artwork, dao.cacheTitle(key, title, now))
+            repository.search("fixture")
+            assertEquals(artwork, repository.search("fixture").items.single())
+            assertEquals(artwork, repository.details(title.id))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun categoryCachesDoNotOverwriteEachOtherAndWorkOffline()=runBlocking {
         val context=org.robolectric.RuntimeEnvironment.getApplication()
         val db=androidx.room.Room.inMemoryDatabaseBuilder(context,WatchDatabase::class.java).allowMainThreadQueries().build()

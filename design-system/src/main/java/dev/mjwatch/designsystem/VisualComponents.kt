@@ -186,12 +186,19 @@ import kotlinx.coroutines.launch
         if(demo) Image(painterResource(R.drawable.demo_orbit),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop,alignment=alignment ?: if(backdrop) BiasAlignment(.38f,0f) else Alignment.CenterEnd)
         else {
             Icon(Icons.Outlined.Movie,null,Modifier.align(Alignment.Center).size(40.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-            val useBackdrop=backdrop&&(!posterFirst||metadata?.poster.isNullOrBlank())
-            val uri=if(config.metadataProvider=="tmdb") if(useBackdrop) metadata?.backdrop ?: metadata?.poster else metadata?.poster else null
-            if(uri!=null) {
+            if(config.metadataProvider=="tmdb") {
+                val poster = metadata?.poster?.takeIf(String::isNotBlank)
+                val background = metadata?.backdrop?.takeIf(String::isNotBlank)?.takeIf { backdrop }
+                val primary = if (posterFirst) poster ?: background else background ?: poster
+                val fallback = listOfNotNull(poster, background).firstOrNull { it != primary }
+                var primaryFailed by remember(config, primary, fallback) { mutableStateOf(false) }
+                val uri = if (primaryFailed) fallback else primary
+                if (uri == null) return@Box
+                val useBackdrop = uri == background
                 val context=LocalContext.current
                 val request=remember(context,uri) {ImageRequest.Builder(context).data(uri).crossfade(220).build()}
-                AsyncImage(model=request,imageLoader=LocalImages.current,contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=if(useBackdrop) ContentScale.Crop else ContentScale.Fit,alignment=alignment ?: if(useBackdrop) BiasAlignment(.38f,0f) else Alignment.Center)
+                AsyncImage(model=request,imageLoader=LocalImages.current,contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=if(useBackdrop) ContentScale.Crop else ContentScale.Fit,alignment=alignment ?: if(useBackdrop) BiasAlignment(.38f,0f) else Alignment.Center,
+                    onError={if(uri==primary&&fallback!=null) primaryFailed=true})
             }
         }
     }

@@ -114,7 +114,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     init {viewModelScope.launch {
         combine(settings.config,scopedLibrary) {c,snapshot->Triple(c,snapshot.context,snapshot.entries.mapNotNull {it.metadataId}.distinct())}.distinctUntilChanged().collectLatest {(c,context,ids)->
             if(context==c.profileKey&&c.metadataProvider=="tmdb"&&!c.demo) for(id in ids) {
-                try {withContext(Dispatchers.IO) {metadataRepository(c).details(id,refreshMissingRating=true)}}
+                try {withContext(Dispatchers.IO) {metadataRepository(c).details(id,refreshIncomplete=true)}}
                 catch(e:CancellationException){throw e}catch(_:Exception) { /* Cached title remains available offline. */ }
             }
         }
@@ -199,6 +199,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             val selected = current.selectedMetadata
             if (current.config != config || selected?.id != item.id || current.page != "detail") current
             else current.copy(selectedMetadata = selected.copy(
+                poster = detail.poster ?: selected.poster, backdrop = detail.backdrop ?: selected.backdrop,
                 genre = detail.genre ?: selected.genre, runtimeMinutes = detail.runtimeMinutes ?: selected.runtimeMinutes,
                 logo = detail.logo ?: selected.logo, originalTitle = detail.originalTitle ?: selected.originalTitle,
                 tmdbRating = detail.tmdbRating ?: selected.tmdbRating
@@ -323,7 +324,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         detailOrigin=null
         cancel();update {it.copy(selectedMetadata=item,selected=null,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,releaseSeason=null,releaseEpisode=null,page="detail",originPage=if(it.page in setOf("home","search","library","history")||LibrarySection.fromRoute(it.page)!=null) it.page else it.originPage,focusKey=focusKey,handle=null)}
         val c=state.value.config
-        viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled){if(cache)dao.put(CachedMetadata("${c.scope}:${item.id}",item.json(),System.currentTimeMillis()));managed.record(c,"opening",item.id,LibraryEntry(item.id,item.title,"TMDB",System.currentTimeMillis(),metadataId=item.id).syncJson())}}
+        viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled){if(cache)dao.cacheTitle("${c.scope}:${item.id}",item,System.currentTimeMillis());managed.record(c,"opening",item.id,LibraryEntry(item.id,item.title,"TMDB",System.currentTimeMillis(),metadataId=item.id).syncJson())}}
     }
     private data class DetailOrigin(val release:Release?, val focusKey:String)
     private var detailOrigin:DetailOrigin?=null

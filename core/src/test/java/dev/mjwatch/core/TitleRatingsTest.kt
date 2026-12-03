@@ -139,10 +139,10 @@ class TitleRatingsTest {
             }
             val repository = MetadataRepository(adapter, db.dao(), "direct")
             assertNull(repository.details(series.id)?.tmdbRating)
-            assertEquals(series, repository.details(series.id, refreshMissingRating = true))
-            assertEquals(series, repository.details(series.id, refreshMissingRating = true))
-            assertEquals(unrated, repository.details(unrated.id, refreshMissingRating = true))
-            assertEquals(unrated, repository.details(unrated.id, refreshMissingRating = true))
+            assertEquals(series, repository.details(series.id, refreshIncomplete = true))
+            assertEquals(series, repository.details(series.id, refreshIncomplete = true))
+            assertEquals(unrated, repository.details(unrated.id, refreshIncomplete = true))
+            assertEquals(unrated, repository.details(unrated.id, refreshIncomplete = true))
             assertEquals(2, requests)
         } finally {
             db.close()

@@ -103,17 +103,21 @@ fun metadataFromJson(raw:String):Metadata {val j=JSONObject(raw)
 }
 data class MetadataResult(val items:List<Metadata>,val cached:Boolean)
 class MetadataRepository(private val adapter:MetadataAdapter,private val dao:WatchDao,private val namespace:String="") {
-    suspend fun details(id:String,withArtwork:Boolean=false,refreshMissingRating:Boolean=false):Metadata? {
+    suspend fun details(id:String,withArtwork:Boolean=false,refreshIncomplete:Boolean=false):Metadata? {
         if(withArtwork) return titleFacts(id,withArtwork=true)
         val key=if(namespace.isBlank())id else "$namespace:$id"
         val cached = dao.metadata(key)
         val stored = cached?.let { metadataFromJson(it.json) }
         if (cached != null && stored != null) {
-            val recentlyChecked = !refreshMissingRating || stored.tmdbRating != null ||
-                (System.currentTimeMillis() - cached.updatedAt < 86_400_000L && JSONObject(cached.json).has("tmdbRating"))
-            if (recentlyChecked) return stored
+            if (!refreshIncomplete) return stored
+            val fresh = System.currentTimeMillis() - cached.updatedAt < 86_400_000L
+            val json = JSONObject(cached.json)
+            val ratingChecked = stored.tmdbRating != null || (fresh && json.has("tmdbRating"))
+            val artworkChecked = stored.poster != null || (fresh && json.optBoolean("artworkChecked"))
+            if (ratingChecked && artworkChecked) return stored
         }
-        return adapter.details(id)?.also { dao.put(CachedMetadata(key,it.json(),System.currentTimeMillis())) } ?: stored
+        val detail = adapter.details(id) ?: return stored
+        return dao.cacheTitle(key, detail, System.currentTimeMillis(), artworkChecked = true)
     }
     suspend fun titleFacts(id: String, withArtwork:Boolean=false): Metadata? {
         // Catalogue entries and detail responses have different fields. Keep the richer
