@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="watch_release_notifications">Release notifications</string>
+    <string name="watch_notify_new_releases">Notify me about new episodes and movies</string>
+    <string name="watch_release_notifications_history">Episodes from your watchlist and viewing history, and movies from your watchlist.</string>
+    <string name="watch_release_notifications_bookmarks">Episodes and movies from your watchlist.</string>
     <string name="watch_home">"Home"</string>
     <string name="watch_search">"Search"</string>
     <string name="watch_my_library">"My Library"</string>

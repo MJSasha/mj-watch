@@ -1,4 +1,7 @@
 <resources>
+    <string name="core_release_notifications">New episodes and movies</string>
+    <string name="core_movie_release_available">A digital release is available</string>
+    <string name="core_episode_release_available">New episode available · Season %1$d, episode %2$d</string>
     <string name="core_mj_watch_updates">"MJ Watch updates"</string>
     <string name="core_mj_watch_update_ready">"MJ Watch update ready"</string>
     <string name="core_version_has_been_downloaded_tap_to_install">"Version %1$s has been downloaded. Tap to install."</string>

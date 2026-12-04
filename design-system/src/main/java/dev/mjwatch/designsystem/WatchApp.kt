@@ -2334,6 +2334,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.managed)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
         item {PlaybackPreferences(false,model)}
+        if (!s.config.demo && s.config.metadataProvider == "tmdb") item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
             SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
             SettingsDivider()

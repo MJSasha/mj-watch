@@ -38,7 +38,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.mjwatch.core.UpdateManager
 import dev.mjwatch.core.BackgroundUpdateJob
+import dev.mjwatch.core.Config
+import dev.mjwatch.core.ReleaseNotifications
 import dev.mjwatch.core.UpdateState
+import dev.mjwatch.core.managed
 import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.*
 
@@ -66,7 +69,7 @@ import kotlinx.coroutines.*
             if(tv) SettingsHint(appText(R.string.watch_mjwatch_checks_github_at_most_once_every))
             else {
                 SettingsHint(appText(R.string.watch_mjwatch_downloads_the_apk_in_the_background))
-                if(state.automatic) UpdateNotificationPermission()
+                if(state.automatic) NotificationPermission(BackgroundUpdateJob.CHANNEL)
             }
             UpdateButton(if(state.checking) appText(R.string.watch_checking) else appText(R.string.watch_check_now),!state.checking&&!state.downloading,loading=state.checking) {manager.check()}
             }
@@ -225,15 +228,27 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
     }
 }
 
-@Composable private fun UpdateNotificationPermission() {
+@Composable internal fun ReleaseNotificationSetting(config: Config) {
+    val context = LocalContext.current
+    var enabled by remember(config) { mutableStateOf(ReleaseNotifications.enabled(context, config)) }
+    SettingsCard(appText(R.string.watch_release_notifications), Icons.Outlined.Notifications, false) {
+        SettingsToggle(appText(R.string.watch_notify_new_releases), enabled, {
+            ReleaseNotifications.setEnabled(context, config, it)
+            enabled = it
+        }, description = appText(if (config.managed) R.string.watch_release_notifications_history else R.string.watch_release_notifications_bookmarks))
+        if (enabled) NotificationPermission(ReleaseNotifications.CHANNEL)
+    }
+}
+
+@Composable private fun NotificationPermission(channelId: String) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val manager = context.getSystemService(NotificationManager::class.java)
     fun enabled() = manager.areNotificationsEnabled() &&
-        manager.getNotificationChannel(BackgroundUpdateJob.CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        manager.getNotificationChannel(channelId)?.importance != NotificationManager.IMPORTANCE_NONE
     var allowed by remember { mutableStateOf(enabled()) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = enabled() }
-    DisposableEffect(owner, manager) {
+    DisposableEffect(owner, manager, channelId) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) allowed = enabled() }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
@@ -246,7 +261,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
             prefs.edit().putBoolean("requested", true).apply()
             launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            val channel = manager.getNotificationChannel(BackgroundUpdateJob.CHANNEL)
+            val channel = manager.getNotificationChannel(channelId)
             val settings = if (channel?.importance == NotificationManager.IMPORTANCE_NONE) {
                 Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, channel.id)
             } else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

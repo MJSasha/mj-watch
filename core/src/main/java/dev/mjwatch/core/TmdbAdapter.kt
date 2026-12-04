@@ -51,10 +51,15 @@ class TmdbAdapter(private val token:String,private val client:OkHttpClient):Meta
     private suspend fun details(id:String,artwork:Boolean):Metadata? {
         require(id.matches(Regex("tmdb:(movie|tv):[0-9]+")))
         val (_,kind,number)=id.split(':')
-        val url=endpoint("https://api.themoviedb.org").child("3/$kind/$number").newBuilder().addQueryParameter("language","ru-RU")
-            .apply {if(artwork) addQueryParameter("append_to_response","images").addQueryParameter("include_image_language","ru,en,null")}.build()
-        val item=JSONObject(fetch(url)).put("media_type",kind)
+        val item=titleJson("$kind/$number", artwork).put("media_type",kind)
         return parseItems(JSONArray().put(item)).singleOrNull()
+    }
+
+    suspend fun titleJson(path: String, artwork: Boolean = false): JSONObject {
+        require(path.matches(Regex("(?:movie/[0-9]+|tv/[0-9]+(?:/season/[0-9]+)?)")))
+        val url=endpoint("https://api.themoviedb.org").child("3/$path").newBuilder().addQueryParameter("language","ru-RU")
+            .apply {if(artwork) addQueryParameter("append_to_response","images").addQueryParameter("include_image_language","ru,en,null")}.build()
+        return JSONObject(fetch(url))
     }
     companion object {
         fun parse(raw:String,defaultKind:String?=null):List<Metadata> {

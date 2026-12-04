@@ -1,4 +1,7 @@
 <resources>
+    <string name="core_release_notifications">Новые серии и фильмы</string>
+    <string name="core_movie_release_available">Цифровой релиз уже доступен</string>
+    <string name="core_episode_release_available">Доступна новая серия · Сезон %1$d, серия %2$d</string>
     <string name="core_mj_watch_updates">"Обновления MJ Watch"</string>
     <string name="core_mj_watch_update_ready">"Обновление MJ Watch готово"</string>
     <string name="core_version_has_been_downloaded_tap_to_install">"Версия %1$s загружена. Нажмите, чтобы установить."</string>

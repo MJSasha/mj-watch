@@ -37,6 +37,31 @@ fun seasonNumbers(title:String):Set<Int> {
 }
 
 data class EpisodeNumber(val season:Int?,val episode:Int?)
+
+private val markedReleaseEpisodes = Regex(
+    """(?i)(?<![a-z0-9])(?:S(\d{1,2})[ ._-]*E|(\d{1,2})x)(\d{1,4})((?:[ ._]*E\d{1,4}|[ ._]*[-–][ ._]*E?\d{1,4})*)(?![a-z0-9])"""
+)
+private val listedReleaseEpisodes = Regex(
+    """(?iu)(?<![\p{L}\p{N}])(\d{1,4}(?:\s*[-–]\s*\d{1,4})?)\s*(?:серия|серии|серий|эпизод(?:ы|ов)?|episodes?)(?!\p{L})"""
+)
+private val episodeRangeSuffix = Regex("""[ ._]*[-–][ ._]*[Ee]?(\d{1,4})""")
+private val episodeListSuffix = Regex("""[Ee](\d{1,4})""")
+
+internal fun releaseContainsEpisode(title: String, episode: EpisodeNumber): Boolean {
+    val number = episode.episode ?: return false
+    if (markedReleaseEpisodes.findAll(title).any { match ->
+            val (_, s, x, first, suffix) = match.groupValues
+            val start = first.toInt()
+            val end = episodeRangeSuffix.matchEntire(suffix)?.groupValues?.get(1)?.toInt()
+            (s.ifEmpty { x }.toInt() == episode.season) &&
+                (number == start || (end != null && end - start <= 500 && number in start..end) ||
+                    (end == null && '-' !in suffix && '–' !in suffix &&
+                        episodeListSuffix.findAll(suffix).any { it.groupValues[1].toInt() == number }))
+        }) return true
+    return seasonNumbers(title).singleOrNull() == episode.season &&
+        listedReleaseEpisodes.findAll(title).any { number in numberList(it.groupValues[1], 9999) }
+}
+
 fun episodeNumber(path:String):EpisodeNumber {
     val normalized=path.replace('\\','/')
     val name=normalized.substringAfterLast('/').substringBeforeLast('.')

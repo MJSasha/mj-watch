@@ -104,6 +104,21 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         else if(releaseId.isNotBlank())open(Release(releaseId,title,"MJWatch"))
         }
     }
+    fun openReleaseNotification(profile: String, id: String, title: String, season: Int, episode: Int) {
+        if (!id.matches(Regex("tmdb:(movie|tv):[0-9]+"))) return
+        viewModelScope.launch {
+            val config = state.first { !it.initializing }.config
+            if (profile != config.profileKey) return@launch
+            val kind = id.split(':')[1]
+            val item = withContext(Dispatchers.IO) {
+                val namespace = if (config.managed) config.scope else "direct"
+                dao.metadata("$namespace:$id")?.let { runCatching { metadataFromJson(it.json) }.getOrNull() }
+            } ?: Metadata(id, title, null, null, kind)
+            if (state.value.config.profileKey != profile) return@launch
+            metadata(item, cache = false)
+            if (kind == "tv" && season > 0 && episode > 0) findSeriesReleases(item, season, episode)
+        }
+    }
     fun openInvitation(raw:String){invitation.open(raw);page("invitation-register")}
     var draftConfig:Config?=null; var draftKey="";var draftUser="";var draftPassword="";var draftMetadata=""
     private var cachedConfig:Config?=null

@@ -46,7 +46,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import okhttp3.Request
 import org.json.JSONObject
 
 internal data class Episode(val number: Int, val name: String, val minutes: Int = 0, val image: String? = null)
@@ -79,10 +78,8 @@ private suspend fun fetchTvMetadata(item: Metadata, config: Config, model: Watch
     if (config.managed) {
         return ManagedApi(config, model.secrets).authorized("metadata/tv/$id" + (season?.let { "/seasons/$it" } ?: ""))
     }
-    val url = endpoint("https://api.themoviedb.org").child("3/tv/$id" + (season?.let { "/season/$it" } ?: ""))
-        .newBuilder().addQueryParameter("language", "ru-RU").build()
-    val request = Request.Builder().url(url).header("Authorization", "Bearer ${model.secrets.get("tmdb")}").build()
-    return JSONObject(String(guardedClient(config).bytes(request)))
+    return TmdbAdapter(model.secrets.get("tmdb"), guardedClient(config))
+        .titleJson("tv/$id" + (season?.let { "/season/$it" } ?: ""))
 }
 
 private fun episodeStill(path: String, config: Config): String? {

@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="watch_release_notifications">Уведомления о релизах</string>
+    <string name="watch_notify_new_releases">Сообщать о новых сериях и фильмах</string>
+    <string name="watch_release_notifications_history">Серии из списка просмотра и истории, фильмы из списка просмотра.</string>
+    <string name="watch_release_notifications_bookmarks">Серии и фильмы из списка просмотра.</string>
     <string name="watch_home">"Главная"</string>
     <string name="watch_search">"Поиск"</string>
     <string name="watch_my_library">"Моё"</string>

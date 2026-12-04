@@ -18,7 +18,11 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.mjwatch.core.OfflineDownloads
 import dev.mjwatch.core.BackgroundUpdateJob
+import dev.mjwatch.core.ReleaseNotifications
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import dev.mjwatch.designsystem.WatchApp
 import dev.mjwatch.designsystem.WatchModel
 import dev.mjwatch.designsystem.coldStartupWindow
@@ -36,7 +40,11 @@ class MainActivity:ComponentActivity() {
             }
         }
         val model=ViewModelProvider(this)[WatchModel::class.java]
-        if(savedInstanceState==null)handleInvitation(intent,model)
+        lifecycleScope.launch {
+            model.state.filter { !it.initializing }.map { it.config }.distinctUntilChanged()
+                .collect { ReleaseNotifications.schedule(this@MainActivity, it) }
+        }
+        if(savedInstanceState==null)handleIntent(intent,model)
         val scanner=registerForActivityResult(ScanContract()) {result->
             val contents=result.contents
             if(contents!=null)model.managed.qr.scan(contents)
@@ -59,8 +67,13 @@ class MainActivity:ComponentActivity() {
         lifecycleScope.launch { OfflineDownloads.get(this@MainActivity).resumePending() }
     }
 
-    override fun onNewIntent(intent:android.content.Intent){super.onNewIntent(intent);setIntent(intent);handleInvitation(intent,ViewModelProvider(this)[WatchModel::class.java])}
-    private fun handleInvitation(value:android.content.Intent,model:WatchModel){
+    override fun onNewIntent(intent:android.content.Intent){super.onNewIntent(intent);setIntent(intent);handleIntent(intent,ViewModelProvider(this)[WatchModel::class.java])}
+    private fun handleIntent(value:android.content.Intent,model:WatchModel){
+        if (value.action == ReleaseNotifications.OPEN_RELEASE) {
+            model.openReleaseNotification(value.getStringExtra("profile").orEmpty(),
+                value.getStringExtra("titleId").orEmpty(), value.getStringExtra("title").orEmpty(),
+                value.getIntExtra("season", 0), value.getIntExtra("episode", 0))
+        }
         if (value.action == BackgroundUpdateJob.OPEN_UPDATES) {
             lifecycleScope.launch {
                 model.state.first { !it.initializing }
