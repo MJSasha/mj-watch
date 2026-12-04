@@ -41,7 +41,6 @@ import dev.mjwatch.core.BackgroundUpdateJob
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.ReleaseNotifications
 import dev.mjwatch.core.UpdateState
-import dev.mjwatch.core.managed
 import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.*
 
@@ -235,7 +234,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
         SettingsToggle(appText(R.string.watch_notify_new_releases), enabled, {
             ReleaseNotifications.setEnabled(context, config, it)
             enabled = it
-        }, description = appText(if (config.managed) R.string.watch_release_notifications_history else R.string.watch_release_notifications_bookmarks))
+        })
         if (enabled) NotificationPermission(ReleaseNotifications.CHANNEL)
     }
 }

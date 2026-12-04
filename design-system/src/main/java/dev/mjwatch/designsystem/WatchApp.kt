@@ -2383,7 +2383,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
             SettingsToggle(
                 appText(R.string.watch_suggest_connecting_to_a_tv), suggestTv, model::setTvSuggestions,
                 modifier = Modifier.testTag("settings-tv-suggestions"),
-                description = appText(R.string.watch_show_available_screens_and_playback_controls_in),
                 icon = Icons.Outlined.Tv,
             )
         }
