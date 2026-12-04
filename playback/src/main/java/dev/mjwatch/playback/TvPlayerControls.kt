@@ -109,6 +109,7 @@ import kotlinx.coroutines.delay
     var footerHeight by remember { mutableIntStateOf(0) }
     fun interact() {remote.interact(now())}
     fun openPanel(target:FocusRequester,action:()->Unit) {
+        requestedFocus=target
         modalReturn=target;modalNavigationVersion=navigationVersion;modalEpisodeIndex=episodeIndex;action()
     }
     fun focusPlayback() {requestedFocus=playFocus;onVisibility(true);interact()}
