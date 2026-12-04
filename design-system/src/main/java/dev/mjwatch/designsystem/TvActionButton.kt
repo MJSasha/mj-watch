@@ -2,6 +2,8 @@ package dev.mjwatch.designsystem
 
 import dev.mjwatch.core.appText
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -44,6 +46,7 @@ internal val TvPosterClearance=8.dp
     val shape=MaterialTheme.shapes.medium
     val source=interactionSource ?: remember {MutableInteractionSource()}
     val focused by source.collectIsFocusedAsState()
+    val focusInk = animateFloatAsState(if (focused) 1f else 0f, tween(120), label = "TV action inset")
     val blocked=!enabled||loading
     val baseContainer=if(secondary) colors.surface else colors.primary
     val baseForeground=if(secondary) colors.onSurface else colors.onPrimary
@@ -56,9 +59,9 @@ internal val TvPosterClearance=8.dp
         modifier=modifier.heightIn(min=if(secondary) 48.dp else 52.dp).drawWithContent {
             drawContent()
             // Keep the focus stroke distinct from the filled action without growing the button.
-            if(focused) {
+            if(focusInk.value > 0f) {
                 val inset=4.dp.toPx()
-                drawRoundRect(colors.background,Offset(inset,inset),Size(size.width-2*inset,size.height-2*inset),
+                drawRoundRect(colors.background.copy(alpha=focusInk.value),Offset(inset,inset),Size(size.width-2*inset,size.height-2*inset),
                     CornerRadius(12.dp.toPx()),style=Stroke(4.dp.toPx()))
             }
         }.semantics {

@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,14 +56,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,6 +99,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class Destination(val id:String,val titleId:Int,val icon:ImageVector) {
     val title get()=appText(titleId)
@@ -432,34 +438,8 @@ private fun Modifier.swipeBetweenDestinations(
                             val shape=RoundedCornerShape(22.dp)
                             Column(Modifier.fillMaxWidth().windowInsetsPadding(floatingInset)
                                 .padding(horizontal=8.dp).border(1.dp,colors.outline.copy(alpha=.35f),shape).clip(shape)) {
-                                NavigationBar(
-                                    modifier=Modifier.fillMaxWidth().height(52.dp).testTag("bottom-navigation"),
-                                    containerColor=colors.surface,
-                                    tonalElevation=0.dp,
-                                    windowInsets=WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
-                                ) {
-                                    destinations.forEach { destination ->
-                                        val selected=destination.id==activeDestination
-                                        NavigationBarItem(
-                                            selected=selected,
-                                            enabled=showBottomBar,
-                                            onClick={model.page(destination.id)},
-                                            colors=NavigationBarItemDefaults.colors(
-                                                selectedIconColor=colors.primary,
-                                                unselectedIconColor=colors.onSurfaceVariant,
-                                                indicatorColor=Color.Transparent,
-                                            ),
-                                            icon={
-                                                Box(
-                                                    Modifier.size(60.dp,32.dp)
-                                                        .then(if(selected) Modifier.background(colors.primaryContainer,CircleShape) else Modifier),
-                                                    contentAlignment=Alignment.Center,
-                                                ) {
-                                                    Icon(destination.icon,destination.title,Modifier.size(24.dp))
-                                                }
-                                            },
-                                        )
-                                    }
+                                PhoneNavigation(activeDestination, swipeRequest?.destination, showBottomBar) {
+                                    model.page(it)
                                 }
                             }
                         }
@@ -691,6 +671,77 @@ private fun Modifier.swipeBetweenDestinations(
         }
     }}
 }
+
+@Composable
+private fun PhoneNavigation(active: String, swipeTarget: String?, enabled: Boolean, onSelect: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val target = destinations.indexOfFirst { it.id == (swipeTarget ?: active) }.coerceAtLeast(0).toFloat()
+    val leading = animateFloatAsState(target, tween(230, easing = LinearOutSlowInEasing), label = "Navigation leading edge")
+    val trailing = animateFloatAsState(target, tween(295, delayMillis = 24, easing = LinearOutSlowInEasing), label = "Navigation trailing edge")
+
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(52.dp).background(colors.surface)
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+            .testTag("bottom-navigation"),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val slotWidth = maxWidth / destinations.size
+        val pillWidth = minOf(60.dp, slotWidth)
+        Box(
+            Modifier.offset {
+                val center = (leading.value + trailing.value) / 2f
+                IntOffset((slotWidth.toPx() * (center + .5f) - pillWidth.toPx() / 2f).roundToInt(), 0)
+            }.size(pillWidth, 32.dp).drawWithCache {
+                val shape = Path()
+                val radius = minOf(size.width, size.height) / 2f
+                val stretchLimit = minOf(36.dp.toPx(), size.width * .6f)
+                val slot = slotWidth.toPx()
+                onDrawBehind {
+                    val separation = (leading.value - trailing.value) * slot
+                    val stretch = abs(separation).coerceAtMost(stretchLimit)
+                    if (stretch < .5f) {
+                        drawRoundRect(colors.primaryContainer, cornerRadius = CornerRadius(radius))
+                    } else {
+                        val deformation = stretch / stretchLimit
+                        val tailRadius = radius * (1f - .36f * deformation)
+                        val waistRadius = radius * (1f - .58f * deformation)
+                        val tail = -stretch / 2f
+                        val nose = size.width + stretch / 2f
+                        val tailCenter = tail + tailRadius
+                        val noseCenter = nose - radius
+                        val waist = tailCenter + (noseCenter - tailCenter) * .45f
+                        val y = center.y
+                        shape.reset()
+                        shape.arcTo(Rect(tail, y - tailRadius, tailCenter + tailRadius, y + tailRadius), 90f, 180f, true)
+                        shape.cubicTo(waist, y - tailRadius, waist, y - waistRadius, noseCenter, y - radius)
+                        shape.arcTo(Rect(noseCenter - radius, y - radius, nose, y + radius), -90f, 180f, false)
+                        shape.cubicTo(waist, y + waistRadius, waist, y + tailRadius, tailCenter, y + tailRadius)
+                        shape.close()
+                        val towardsRight = (separation > 0f) == (layoutDirection == LayoutDirection.Ltr)
+                        scale(if (towardsRight) 1f else -1f, 1f) {
+                            drawPath(shape, colors.primaryContainer)
+                        }
+                    }
+                }
+            }.testTag("bottom-navigation-indicator"),
+        )
+        Row(Modifier.fillMaxSize().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            destinations.forEach { destination ->
+                val selected = destination.id == active
+                val tint by animateColorAsState(
+                    if (selected) colors.primary else colors.onSurfaceVariant,
+                    tween(150), label = "Navigation icon",
+                )
+                NavigationBarItem(
+                    selected = selected, enabled = enabled, onClick = { onSelect(destination.id) },
+                    colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
+                    icon = { Icon(destination.icon, destination.title, Modifier.size(24.dp), tint = tint) },
+                )
+            }
+        }
+    }
+}
+
 @Composable private fun Heading(text:String) {Text(text,fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold,modifier=Modifier.semantics {heading()})}
 @Composable internal fun Action(text:String,tv:Boolean,modifier:Modifier=Modifier,enabled:Boolean=true,secondary:Boolean=false,icon:ImageVector?=null,loading:Boolean=false,pill:Boolean=false,trailingIcon:ImageVector?=null,onClick:()->Unit) {
     if(tv) {TvActionButton(text,modifier,enabled,secondary,icon,loading,onClick=onClick);return}
@@ -911,8 +962,15 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
                                 Modifier.fillMaxWidth().heightIn(min=if(compact) 226.dp else 296.dp)
                                     .clip(RoundedCornerShape(topStart=20.dp,topEnd=20.dp)),
                             ) {
-                                Artwork(hero,s.config,Modifier.matchParentSize().blurPosterCaption(blurHeight),
-                                    backdrop=true,demo=hero==null&&s.config.demo)
+                                Crossfade(
+                                    targetState = hero,
+                                    modifier = Modifier.matchParentSize().blurPosterCaption(blurHeight),
+                                    animationSpec = tween(240),
+                                    label = "Featured backdrop",
+                                ) { featuredTitle ->
+                                    Artwork(featuredTitle, s.config, Modifier.fillMaxSize(),
+                                        backdrop = true, demo = featuredTitle == null && s.config.demo)
+                                }
                                 Box(Modifier.matchParentSize().drawWithCache {
                                     val shadeEnd=(size.height-captionHeight+20.dp.toPx()).coerceIn(1f,size.height)
                                     val shade=Brush.verticalGradient(
@@ -2475,5 +2533,16 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
 @Composable private fun RailButton(tv:Boolean,icon:ImageVector,label:String,selected:Boolean,modifier:Modifier,previewOnFocus:Boolean,onClick:()->Unit) {
     val colors=MaterialTheme.colorScheme;val shape=RoundedCornerShape(12.dp)
     if(tv) androidx.tv.material3.IconButton(onClick=onClick,modifier=modifier.semantics {this.selected=selected;role=Role.Tab},shape=androidx.tv.material3.IconButtonDefaults.shape(shape=shape),scale=androidx.tv.material3.IconButtonDefaults.scale(focusedScale=1f,pressedScale=1f),colors=androidx.tv.material3.IconButtonDefaults.colors(containerColor=if(selected) colors.primaryContainer else colors.background,contentColor=if(selected) colors.primary else colors.onSurface,focusedContainerColor=if(selected||previewOnFocus) colors.primaryContainer else colors.surfaceContainerHigh,focusedContentColor=if(selected||previewOnFocus) colors.primary else colors.onSurface),border=androidx.tv.material3.IconButtonDefaults.border(focusedBorder=tvFocusBorder(12.dp))) {Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)) {Icon(icon,label,Modifier.size(24.dp),tint=androidx.tv.material3.LocalContentColor.current);Text(label,fontSize=11.sp,color=androidx.tv.material3.LocalContentColor.current,maxLines=1)}}
-    else Surface(onClick=onClick,modifier=modifier.tvFocusRing(true,shape).semantics {this.selected=selected;role=Role.Tab},shape=shape,color=if(selected) colors.primaryContainer else colors.background,contentColor=if(selected) colors.primary else colors.onSurface) {Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {Icon(icon,label,Modifier.size(24.dp))}}
+    else {
+        val container by animateColorAsState(
+            if (selected) colors.primaryContainer else colors.background, tween(200), label = "Rail selection",
+        )
+        val foreground by animateColorAsState(
+            if (selected) colors.primary else colors.onSurface, tween(150), label = "Rail icon",
+        )
+        Surface(onClick=onClick,modifier=modifier.tvFocusRing(true,shape).semantics {this.selected=selected;role=Role.Tab},
+            shape=shape,color=container,contentColor=foreground) {
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {Icon(icon,label,Modifier.size(24.dp))}
+        }
+    }
 }

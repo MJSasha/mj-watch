@@ -5,6 +5,8 @@ import dev.mjwatch.core.appText
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +16,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -22,6 +25,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -30,9 +35,10 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
@@ -49,13 +55,15 @@ import coil.request.ImageRequest
 import dev.mjwatch.core.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // Only the active screen handles input and runs effects during navigation.
 @Composable internal fun Modifier.softEntrance(contentKey: Any, offset: Dp = 8.dp): Modifier {
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return this
     val progress = remember(contentKey) { Animatable(0f) }
-    LaunchedEffect(progress) { progress.animateTo(1f, tween(240)) }
+    LaunchedEffect(progress) { progress.animateTo(1f, tween(220, easing = LinearOutSlowInEasing)) }
     return graphicsLayer {
-        alpha = .7f + .3f * progress.value
+        alpha = .82f + .18f * progress.value
         translationY = offset.toPx() * (1f - progress.value)
     }
 }
@@ -106,12 +114,17 @@ import kotlinx.coroutines.launch
     if(tv) TvSelection(text, selected, modifier, role = Role.Button, onClick = onClick)
     else {
         val shape = RoundedCornerShape(12.dp)
+        val container by animateColorAsState(
+            if (selected) colors.primaryContainer else colors.surface, tween(180), label = "Chip selection",
+        )
+        val label by animateColorAsState(
+            if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant, tween(150), label = "Chip label",
+        )
         FilterChip(
             selected=selected,onClick=onClick,modifier=modifier.heightIn(min=48.dp).tvFocusRing(true,shape),
             label={Text(text,fontSize=14.sp,lineHeight=20.sp)},
             shape=shape,border=null,colors=FilterChipDefaults.filterChipColors(
-                containerColor=colors.surface,labelColor=colors.onSurfaceVariant,
-                selectedContainerColor=colors.primaryContainer,selectedLabelColor=colors.onPrimaryContainer,
+                containerColor=container,labelColor=label,selectedContainerColor=container,selectedLabelColor=label,
             ),
         )
     }
@@ -213,16 +226,41 @@ internal fun fileLabel(path:String):String=path.substringAfterLast('/').substrin
 internal fun sizeLabel(bytes:Long?)=bytes?.let {if(it>=1_000_000_000) appText(R.string.watch_1f_gb,it/1e9) else appText(R.string.watch_1f_mb,it/1e6)} ?: appText(R.string.watch_size_unknown)
 internal fun titleKind(m:Metadata) = if(m.kind=="tv") appText(R.string.watch_series) else appText(R.string.watch_movie)
 @Composable internal fun WatchTabs(labels:List<String>,selected:String,tv:Boolean=false,selectedFocus:FocusRequester?=null,onSelect:(String)->Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(if(tv) 16.dp else 20.dp)) {
+    val tabBounds = remember(labels) { mutableStateMapOf<String, IntOffset>() }
+    val target = tabBounds[selected]
+    val indicator = if (target == null) null else animateIntOffsetAsState(
+        target, tween(220, easing = LinearOutSlowInEasing), label = "Tab underline",
+    )
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).selectableGroup().drawWithContent {
+            drawContent()
+            val edges = indicator?.value ?: return@drawWithContent
+            val height = 3.dp.toPx()
+            drawRoundRect(
+                colors.primary, Offset(edges.x.toFloat(), size.height - height),
+                Size((edges.y - edges.x).toFloat().coerceAtLeast(0f), height), CornerRadius(height / 2f),
+            )
+        },
+        horizontalArrangement=Arrangement.spacedBy(if(tv) 16.dp else 20.dp),
+    ) {
         labels.forEach {label->
             val active=selected==label
             val modifier = if(active && selectedFocus != null) Modifier.focusRequester(selectedFocus) else Modifier
             if (tv) TvSelection(label, active, modifier) { onSelect(label) }
             else {
-                val indicator by animateColorAsState(if(active) MaterialTheme.colorScheme.primary else Color.Transparent,tween(160),label="Tab indicator")
-                Column(modifier.width(IntrinsicSize.Max).heightIn(min=48.dp).selectableTab(active) {onSelect(label)},horizontalAlignment=Alignment.CenterHorizontally) {
-                    Text(label,color=if(active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium,modifier=Modifier.padding(vertical=12.dp))
-                    Box(Modifier.height(3.dp).widthIn(min=32.dp).fillMaxWidth().background(indicator))
+                val tint by animateColorAsState(
+                    if (active) colors.onSurface else colors.onSurfaceVariant, tween(150), label = "Tab label",
+                )
+                Column(
+                    modifier.width(IntrinsicSize.Max).heightIn(min=48.dp).onPlaced { coordinates ->
+                        val left = coordinates.positionInParent().x.roundToInt()
+                        tabBounds[label] = IntOffset(left, left + coordinates.size.width)
+                    }.selectableTab(active) {onSelect(label)},
+                    horizontalAlignment=Alignment.CenterHorizontally,
+                ) {
+                    Text(label,color=tint,fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium,modifier=Modifier.padding(vertical=12.dp))
+                    Spacer(Modifier.height(3.dp).widthIn(min=32.dp).fillMaxWidth())
                 }
             }
         }
@@ -244,17 +282,19 @@ internal fun titleKind(m:Metadata) = if(m.kind=="tv") appText(R.string.watch_ser
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
     val base = if (selected) colors.primaryContainer else colors.surface
-    val foreground = when {
+    val targetForeground = when {
         selected -> colors.onPrimaryContainer
         focused || hovered -> colors.onSurface
         else -> colors.onSurfaceVariant
     }
-    val container = when {
-        pressed -> foreground.copy(alpha = .12f).compositeOver(base)
+    val targetContainer = when {
+        pressed -> targetForeground.copy(alpha = .12f).compositeOver(base)
         selected || focused -> base
         hovered -> colors.surfaceContainerHigh
         else -> base
     }
+    val container by animateColorAsState(targetContainer, tween(120), label = "TV selection surface")
+    val foreground by animateColorAsState(targetForeground, tween(120), label = "TV selection label")
     Box(modifier.heightIn(min = 48.dp).tvFocusRing(true, shape).clip(shape).background(container)
         .selectable(selected = selected, interactionSource = interactions, indication = null, role = role, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {

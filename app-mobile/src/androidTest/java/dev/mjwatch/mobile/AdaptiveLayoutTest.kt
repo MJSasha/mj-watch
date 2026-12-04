@@ -194,20 +194,25 @@ class AdaptiveLayoutTest {
    val home=ui.onNodeWithTag("home-list")
    val search=ui.onNodeWithTag("search-field")
    val bar=ui.onNodeWithTag("bottom-navigation")
+   val indicator=ui.onNodeWithTag("bottom-navigation-indicator")
    val homeStart=home.getUnclippedBoundsInRoot().left
    val barStart=bar.getUnclippedBoundsInRoot()
+   val indicatorStart=indicator.getUnclippedBoundsInRoot().left
    ui.mainClock.autoAdvance=false
    try {
     swipeBetweenTabs(left=true)
     ui.mainClock.advanceTimeBy(64)
     Assert.assertEquals("home",model.state.value.page)
     Assert.assertTrue(home.getUnclippedBoundsInRoot().left<homeStart)
+    val indicatorInTransit=indicator.getUnclippedBoundsInRoot().left
+    Assert.assertTrue(indicatorInTransit>indicatorStart)
     ui.mainClock.advanceTimeUntil(1000) { model.state.value.page=="search" }
     ui.mainClock.advanceTimeByFrame()
     val searchEntering=search.getUnclippedBoundsInRoot().left
     Assert.assertEquals(barStart,bar.getUnclippedBoundsInRoot())
     ui.mainClock.advanceTimeBy(250)
     Assert.assertTrue(searchEntering>search.getUnclippedBoundsInRoot().left)
+    Assert.assertTrue(indicator.getUnclippedBoundsInRoot().left>indicatorInTransit)
    } finally {
     ui.mainClock.autoAdvance=true
    }
