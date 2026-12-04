@@ -490,8 +490,6 @@
     <string name="watch_resume_on_tv_1">"Resume on TV · %1$s"</string>
     <string name="watch_remove_from_watchlist">"Remove from Watchlist"</string>
     <string name="watch_add_to_watchlist">"Add to Watchlist"</string>
-    <string name="watch_in_my_library">"In My Library"</string>
-    <string name="watch_add_to_my_library">"Add to My Library"</string>
     <string name="watch_my_rating_1_10">"My rating · %1$s/10"</string>
     <string name="watch_no_releases_found_yet">"No releases found yet."</string>
     <string name="watch_no_ratings_yet">"No ratings yet"</string>

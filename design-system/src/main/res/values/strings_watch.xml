@@ -490,8 +490,6 @@
     <string name="watch_resume_on_tv_1">"Продолжить на ТВ · %1$s"</string>
     <string name="watch_remove_from_watchlist">"Убрать из «Буду смотреть»"</string>
     <string name="watch_add_to_watchlist">"В «Буду смотреть»"</string>
-    <string name="watch_in_my_library">"В моём"</string>
-    <string name="watch_add_to_my_library">"В моё"</string>
     <string name="watch_my_rating_1_10">"Моя оценка · %1$s/10"</string>
     <string name="watch_no_releases_found_yet">"Раздачи пока не найдены."</string>
     <string name="watch_no_ratings_yet">"Мой топ пока пуст"</string>

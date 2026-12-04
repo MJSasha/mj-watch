@@ -373,7 +373,7 @@ private fun DetailHero(
                         }
                         val bookmarkLabel = if (bookmarked) appText(R.string.watch_remove_from_watchlist) else appText(R.string.watch_add_to_watchlist)
                         val bookmarkIcon = if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder
-                        HeroAction(if(wide || compact) { if(bookmarked) appText(R.string.watch_in_my_library) else appText(R.string.watch_add_to_my_library) } else null,bookmarkIcon,
+                        HeroAction(null,bookmarkIcon,
                             Modifier.testTag("detail-bookmark").semantics {contentDescription=bookmarkLabel},
                             primary=false,wide=wide,onClick=model::bookmark)
                         if (ratingTitle != null) {
