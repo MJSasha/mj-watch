@@ -63,8 +63,9 @@ class ControlsUiTest {
             writeBytes(ByteArray(512 * 1024))
         }
         try {
-            compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Хранилище и кеш"))
-            compose.onNodeWithText("Хранилище и кеш").performClick()
+            // Scroll past the storage row so its tap target clears the floating navigation bar.
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Выйти из приложения"))
+            compose.onNodeWithText("Хранилище и кеш").assertIsDisplayed().performClick()
             compose.waitUntil(10_000) {
                 compose.onAllNodesWithText("Файлы обновлений").fetchSemanticsNodes().isNotEmpty()
             }
