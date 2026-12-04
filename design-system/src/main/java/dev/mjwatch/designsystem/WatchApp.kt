@@ -1928,16 +1928,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         minLines=if(alignResumeGrid) 2 else 1,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     tmdbRating?.let { TmdbRatingBadge(it) }
                 }
-                if(cardSubtitle.isNotEmpty()) Row(
+                if(cardSubtitle.isNotEmpty()) Text(cardSubtitle,
                     modifier=if(compactEpisode!=null) Modifier.clearAndSetSemantics {contentDescription=subtitle} else Modifier,
-                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp),
-                ) {
-                    if(compactEpisode!=null) Icon(Icons.Outlined.Layers,null,tint=secondary,
-                        modifier=Modifier.size(if(tv) tvUnit(18f) else 14.dp))
-                    Text(cardSubtitle,fontSize=if(tv) tvUnit(18f).value.sp else 14.sp,
-                        lineHeight=if(tv) tvUnit(24f).value.sp else 18.sp,color=secondary,
-                        maxLines=if(alignResumeGrid) 1 else Int.MAX_VALUE,overflow=if(alignResumeGrid) TextOverflow.Ellipsis else TextOverflow.Clip)
-                }
+                    fontSize=if(tv) tvUnit(18f).value.sp else 14.sp,
+                    lineHeight=if(tv) tvUnit(24f).value.sp else 18.sp,color=secondary,
+                    maxLines=if(alignResumeGrid) 1 else Int.MAX_VALUE,overflow=if(alignResumeGrid) TextOverflow.Ellipsis else TextOverflow.Clip)
                 playbackProgress?.invoke()
             }
             if(showMenu&&!tv) IconButton(onClick={menu=true}) {Icon(Icons.Outlined.MoreVert,appText(R.string.watch_actions_for_1, e.title))}
