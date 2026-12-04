@@ -40,8 +40,8 @@ class OpenIssuesUiTest {
         ui.runOnIdle {model=ViewModelProvider(ui.activity)[WatchModel::class.java]}
         ui.waitUntil(10000) {model.scopedLibrary.value.entries.size==2}
         ui.onNodeWithTag("home-list").performScrollToNode(hasTestTag("library-demo:series"))
-        ui.onNodeWithText("С2 · Серия 3 · 1:00").assertExists()
-        ui.onNodeWithText("1:00").assertExists()
+        ui.onNodeWithContentDescription("Сезон 2 · Серия 3",substring=true).assertExists()
+        ui.onNodeWithText("1:00",substring=true).assertExists()
         val film=ui.onNodeWithTag("library-demo:film").getUnclippedBoundsInRoot()
         val series=ui.onNodeWithTag("library-demo:series").getUnclippedBoundsInRoot()
         Assert.assertEquals((film.bottom-film.top).value,(series.bottom-series.top).value,1f)

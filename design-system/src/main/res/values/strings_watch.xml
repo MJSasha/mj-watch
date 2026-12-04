@@ -153,8 +153,8 @@
     <string name="watch_remove_from_the_list">"Убрать из подборки?"</string>
     <string name="watch_your_viewing_progress_will_be_removed_the">"Позиция просмотра будет удалена. Фильм останется доступен в каталоге."</string>
     <string name="watch_delete">"Удалить"</string>
-    <string name="watch_e_1">"С%1$s"</string>
     <string name="watch_1_of_2">"%1$s из %2$s"</string>
+    <string name="watch_library_season_episode">"С%1$s · Серия %2$s"</string>
     <string name="watch_actions_for_1">"Действия с «%1$s»"</string>
     <string name="watch_loading_library">"Загружаем библиотеку…"</string>
     <string name="watch_movies_and_series_you_start_watching_will">"Здесь появятся фильмы и сериалы, которые вы начали смотреть."</string>

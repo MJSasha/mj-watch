@@ -153,8 +153,8 @@
     <string name="watch_remove_from_the_list">"Remove from the list?"</string>
     <string name="watch_your_viewing_progress_will_be_removed_the">"Your viewing progress will be removed. The title will remain in the catalog."</string>
     <string name="watch_delete">"Delete"</string>
-    <string name="watch_e_1">"E%1$s"</string>
     <string name="watch_1_of_2">"%1$s of %2$s"</string>
+    <string name="watch_library_season_episode">"S%1$s · E%2$s"</string>
     <string name="watch_actions_for_1">"Actions for “%1$s”"</string>
     <string name="watch_loading_library">"Loading library…"</string>
     <string name="watch_movies_and_series_you_start_watching_will">"Movies and series you start watching will appear here."</string>

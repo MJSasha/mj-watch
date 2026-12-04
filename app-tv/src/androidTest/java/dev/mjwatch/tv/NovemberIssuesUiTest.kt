@@ -76,7 +76,7 @@ class NovemberIssuesUiTest {
     }
     @Test fun episodeAndHistoryDeletion() {
         val m=model()
-        compose.onNodeWithText("С2 · Серия 3",substring=true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Сезон 2 · Серия 3",substring=true).assertIsDisplayed()
         capture("history-episode")
         val card=compose.onNodeWithText("Тест истории")
         card.performSemanticsAction(SemanticsActions.RequestFocus)

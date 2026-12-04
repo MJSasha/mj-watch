@@ -1858,15 +1858,19 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         val watched=it.coerceAtMost(duration ?: it)
         if(compact) android.text.format.DateUtils.formatElapsedTime(watched/1000) else time(watched)
     }
+    val episode=p?.episodeLabel()
     val number=p?.let {episodeNumber(it.path)}
-    val episode=number?.episode?.let {index->listOfNotNull(number.season?.let {appText(R.string.watch_e_1, it)},appText(R.string.watch_episode_1, index)).joinToString(" · ")}
-    val progressText=if(episode!=null&&p?.completed==true) appText(R.string.watch_watched)
+    val compactEpisode=number?.season?.let { season ->
+        number.episode?.let { appText(R.string.watch_library_season_episode, season, it) }
+    }
+    val progressText=if(episode!=null&&p.completed) appText(R.string.watch_watched)
     else if(compact&&episode==null&&elapsed!=null&&duration!=null) {
         appText(R.string.watch_1_of_2, elapsed, android.text.format.DateUtils.formatElapsedTime(duration/1000))
     } else elapsed
     val subtitle=listOfNotNull(episode,progressText).joinToString(" · ").ifEmpty {
         metadata?.let(::titleSubtitle) ?: e.source
     }
+    val cardSubtitle=compactEpisode?.let { listOfNotNull(it,progressText).joinToString(" · ") } ?: subtitle
     val colors=MaterialTheme.colorScheme
     val surface=colors.surface
     val secondary=colors.onSurfaceVariant
@@ -1924,9 +1928,16 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         minLines=if(alignResumeGrid) 2 else 1,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     tmdbRating?.let { TmdbRatingBadge(it) }
                 }
-                if(subtitle.isNotEmpty()) Text(subtitle,fontSize=if(tv) tvUnit(18f).value.sp else 14.sp,
-                    lineHeight=if(tv) tvUnit(24f).value.sp else 18.sp,color=secondary,
-                    maxLines=if(alignResumeGrid) 1 else Int.MAX_VALUE,overflow=if(alignResumeGrid) TextOverflow.Ellipsis else TextOverflow.Clip)
+                if(cardSubtitle.isNotEmpty()) Row(
+                    modifier=if(compactEpisode!=null) Modifier.clearAndSetSemantics {contentDescription=subtitle} else Modifier,
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp),
+                ) {
+                    if(compactEpisode!=null) Icon(Icons.Outlined.Layers,null,tint=secondary,
+                        modifier=Modifier.size(if(tv) tvUnit(18f) else 14.dp))
+                    Text(cardSubtitle,fontSize=if(tv) tvUnit(18f).value.sp else 14.sp,
+                        lineHeight=if(tv) tvUnit(24f).value.sp else 18.sp,color=secondary,
+                        maxLines=if(alignResumeGrid) 1 else Int.MAX_VALUE,overflow=if(alignResumeGrid) TextOverflow.Ellipsis else TextOverflow.Clip)
+                }
                 playbackProgress?.invoke()
             }
             if(showMenu&&!tv) IconButton(onClick={menu=true}) {Icon(Icons.Outlined.MoreVert,appText(R.string.watch_actions_for_1, e.title))}
