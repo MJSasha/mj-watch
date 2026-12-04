@@ -43,12 +43,22 @@ class TvPlayerBehaviorTest {
     private fun activity():PlaybackActivity?=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<PlaybackActivity>().firstOrNull()
     private fun field(a:PlaybackActivity,name:String):Any?=PlaybackActivity::class.java.getDeclaredField(name).apply {isAccessible=true}.get(a)
     private fun key(code:Int) {
+        val dpadKey = when(code) {
+            KeyEvent.KEYCODE_DPAD_UP -> Key.DirectionUp
+            KeyEvent.KEYCODE_DPAD_DOWN -> Key.DirectionDown
+            KeyEvent.KEYCODE_DPAD_LEFT -> Key.DirectionLeft
+            KeyEvent.KEYCODE_DPAD_RIGHT -> Key.DirectionRight
+            KeyEvent.KEYCODE_DPAD_CENTER -> Key.DirectionCenter
+            else -> null
+        }
+        var playerOwnsInput=false
         // Compose focus returns before Android finishes transferring input from a closing dialog.
         compose.waitUntil(5000) {
             val composeDialog=compose.onAllNodes(isDialog()).fetchSemanticsNodes().isNotEmpty()
             var focused=false
             instrumentation.runOnMainSync {activity()?.let {a ->
                 val dialog=field(a,"panel") as? android.app.AlertDialog
+                playerOwnsInput=dialog==null&&!composeDialog
                 focused=when {
                     dialog!=null -> dialog.window?.decorView?.hasWindowFocus()==true
                     composeDialog -> android.os.Build.VERSION.SDK_INT<29||android.view.inspector.WindowInspector.getGlobalWindowViews().any {it!==a.window.decorView&&it.hasWindowFocus()}
@@ -57,7 +67,10 @@ class TvPlayerBehaviorTest {
             }}
             focused
         }
-        instrumentation.sendKeyDownUpSync(code);compose.waitForIdle()
+        // Send D-pad events to the Compose window that owns focus.
+        if(dpadKey!=null&&playerOwnsInput) compose.onRoot().performKeyInput {pressKey(dpadKey)}
+        else instrumentation.sendKeyDownUpSync(code)
+        compose.waitForIdle()
     }
     private fun focus(node:SemanticsNodeInteraction) {
         // Android may still own the dismissed dialog's window after Compose becomes idle.
