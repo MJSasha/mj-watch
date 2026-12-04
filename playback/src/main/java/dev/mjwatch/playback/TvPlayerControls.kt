@@ -201,7 +201,7 @@ import kotlinx.coroutines.delay
             if(startup?.loading==true && code in listOf(AndroidKey.KEYCODE_DPAD_CENTER,AndroidKey.KEYCODE_ENTER,AndroidKey.KEYCODE_NUMPAD_ENTER,
                     AndroidKey.KEYCODE_DPAD_UP,AndroidKey.KEYCODE_DPAD_DOWN,AndroidKey.KEYCODE_DPAD_LEFT,AndroidKey.KEYCODE_DPAD_RIGHT)) return@onPreviewKeyEvent true
 
-            if(down) {interact();requestedFocus=lastFocused}
+            if(down) interact()
             if(code in listOf(AndroidKey.KEYCODE_DPAD_UP,AndroidKey.KEYCODE_DPAD_DOWN,AndroidKey.KEYCODE_DPAD_LEFT,AndroidKey.KEYCODE_DPAD_RIGHT)) {
                 navigating=down
                 if(down)navigationVersion++
@@ -234,17 +234,27 @@ import kotlinx.coroutines.delay
                     IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel;down=if(ready)playFocus else FocusRequester.Cancel}.tvPlayerFocus(!modal),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
                     PlayerHeader(title,episodeLabel,Modifier.weight(1f))
                     if(ready) {
-                        @Composable fun headerButton(target:FocusRequester)=Modifier.size(48.dp).then(controlFocus(target))
+                        @Composable fun headerButton(target:FocusRequester,activate:()->Unit)=Modifier.size(48.dp).then(controlFocus(target))
                             .focusProperties {down=playFocus}
                             .onPreviewKeyEvent {event->
-                                if(event.nativeKeyEvent.keyCode!=AndroidKey.KEYCODE_DPAD_UP) false else {
-                                    if(event.type==KeyEventType.KeyDown)onVisibility(false)
-                                    true
+                                when(event.nativeKeyEvent.keyCode) {
+                                    AndroidKey.KEYCODE_DPAD_UP -> {
+                                        if(event.type==KeyEventType.KeyDown)onVisibility(false)
+                                        true
+                                    }
+                                    AndroidKey.KEYCODE_DPAD_CENTER,AndroidKey.KEYCODE_ENTER,AndroidKey.KEYCODE_NUMPAD_ENTER -> {
+                                        if(event.type==KeyEventType.KeyUp&&!event.nativeKeyEvent.isCanceled)activate()
+                                        true
+                                    }
+                                    else -> false
                                 }
                             }.tvPlayerFocus(!modal)
-                        if(episodes.size>1) IconButton(modifier=Modifier.testTag("player-episodes").then(headerButton(episodesFocus)),onClick={interact();openPanel(episodesFocus,onEpisodes)}) {Icon(Icons.Outlined.List,appText(R.string.player_choose_episode))}
-                        IconButton(modifier=Modifier.testTag("player-tracks").then(headerButton(tracksFocus)),onClick={interact();openPanel(tracksFocus,onTracks)}) {Icon(Icons.Outlined.Subtitles,appText(R.string.player_audio_and_subtitles))}
-                        IconButton(modifier=Modifier.testTag("player-video").focusProperties {right=FocusRequester.Cancel}.then(headerButton(videoFocus)),onClick={interact();openPanel(videoFocus,onVideo)}) {Icon(Icons.Outlined.Settings,appText(R.string.player_video_settings))}
+                        val openEpisodes={interact();openPanel(episodesFocus,onEpisodes)}
+                        val openTracks={interact();openPanel(tracksFocus,onTracks)}
+                        val openVideo={interact();openPanel(videoFocus,onVideo)}
+                        if(episodes.size>1) IconButton(modifier=Modifier.testTag("player-episodes").then(headerButton(episodesFocus,openEpisodes)),onClick=openEpisodes) {Icon(Icons.Outlined.List,appText(R.string.player_choose_episode))}
+                        IconButton(modifier=Modifier.testTag("player-tracks").then(headerButton(tracksFocus,openTracks)),onClick=openTracks) {Icon(Icons.Outlined.Subtitles,appText(R.string.player_audio_and_subtitles))}
+                        IconButton(modifier=Modifier.testTag("player-video").focusProperties {right=FocusRequester.Cancel}.then(headerButton(videoFocus,openVideo)),onClick=openVideo) {Icon(Icons.Outlined.Settings,appText(R.string.player_video_settings))}
                     }
                 }
             }
@@ -275,7 +285,17 @@ import kotlinx.coroutines.delay
                         Text(playerTime(duration,shown),fontSize=12.sp,color=Color(0xFFF4F4FA),modifier=Modifier.widthIn(min=40.dp).testTag("player-duration"))
                     }
                     Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        @Composable fun buttonModifier(target:FocusRequester=remember {FocusRequester()})=Modifier.size(48.dp).then(controlFocus(target)).focusProperties {up=if(seekable)timelineFocus else backFocus;down=FocusRequester.Cancel}.tvPlayerFocus(!modal)
+                        @Composable fun buttonModifier(target:FocusRequester=remember {FocusRequester()})=Modifier.size(48.dp).then(controlFocus(target))
+                            .focusProperties {up=if(seekable)timelineFocus else backFocus;down=FocusRequester.Cancel}
+                            .onPreviewKeyEvent {event ->
+                                if(event.nativeKeyEvent.keyCode!=AndroidKey.KEYCODE_DPAD_UP) false else {
+                                    if(event.type==KeyEventType.KeyDown) {
+                                        val above=if(seekable&&duration>0)timelineFocus else backFocus
+                                        above.requestFocus()
+                                    }
+                                    true
+                                }
+                            }.tvPlayerFocus(!modal)
                         if(episodes.size>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.testTag("player-previous-episode").focusProperties {left=FocusRequester.Cancel}.then(buttonModifier()),onClick={interact();onEpisode(episodeIndex-1)}) {Icon(Icons.Rounded.SkipPrevious,appText(R.string.player_previous_episode))}
                         IconButton(modifier=Modifier.focusProperties {if(episodeIndex<=0)left=FocusRequester.Cancel}.then(buttonModifier()),enabled=seekable,onClick={interact();seek(-1)}) {Icon(Icons.Rounded.Replay10,appText(R.string.player_seek_back_ten))}
                         IconButton(onClick={interact();player()?.let {if(it.playWhenReady)it.pause() else it.play()}},modifier=Modifier.size(width=52.dp,height=48.dp).testTag("player-play").then(buttonModifier(playFocus))) {Icon(if(playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,if(playing) appText(R.string.player_pause) else appText(R.string.player_play),Modifier.size(24.dp))}
