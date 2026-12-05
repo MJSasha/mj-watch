@@ -2,18 +2,25 @@ package dev.mjwatch.mobile
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.ViewModelStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
+import dev.mjwatch.playback.R as PlaybackR
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SessionTest {
+ @get:Rule val compose = createEmptyComposeRule()
+
  @Test fun cancellationAndSecrets()=runBlocking {
     val i=InstrumentationRegistry.getInstrumentation(); val app=i.targetContext.applicationContext as Application
     Settings(app).save(Config(demo=true))
@@ -30,8 +37,11 @@ class SessionTest {
     i.runOnMainSync {store.clear()}
     Settings(app).save(Config(torrServer="https://new.invalid"))
     ActivityScenario.launch<dev.mjwatch.playback.PlaybackActivity>(android.content.Intent(app,dev.mjwatch.playback.PlaybackActivity::class.java).putExtra("uri","https://old.invalid/video.mp4")).use {scenario->
-        val device=androidx.test.uiautomator.UiDevice.getInstance(i)
-        Assert.assertNotNull(device.wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Подключение изменено")),5000))
+        val connectionChanged = appText(PlaybackR.string.player_connection_changed)
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(connectionChanged).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(connectionChanged).assertIsDisplayed()
         scenario.onActivity {Assert.assertFalse(it.firstFrameSeen)}
     }
     Unit

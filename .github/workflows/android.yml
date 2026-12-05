@@ -120,15 +120,16 @@ jobs:
           pre-emulator-launch-script: adb start-server
           script: >-
             sh scripts/check-runtime-emulator.sh ${{ matrix.module }} ${{ matrix.shards }} ${{ matrix.shard }}
-      - name: Preserve failures after startup
+      - name: Distinguish test failures from emulator failures
         if: steps.runtime.outcome == 'failure'
         run: |
-          if [ -f "$RUNNER_TEMP/mjwatch-runtime-started" ]; then
-            echo "::error::Runtime checks failed after emulator startup"
+          if [ -f "$RUNNER_TEMP/mjwatch-runtime-started" ] &&
+             [ ! -f "$RUNNER_TEMP/mjwatch-runtime-device-lost" ]; then
+            echo "::error::Runtime checks failed on the emulator"
             exit 1
           fi
           adb kill-server || true
-      - name: Retry emulator startup once
+      - name: Retry the emulator once after startup or ADB loss
         if: steps.runtime.outcome == 'failure'
         uses: reactivecircus/android-emulator-runner@v2
         with:

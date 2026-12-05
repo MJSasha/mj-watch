@@ -1,9 +1,13 @@
 package dev.mjwatch.mobile
 
 import android.content.pm.ActivityInfo
-import androidx.compose.ui.semantics.SemanticsActions
+import android.content.res.Configuration
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.mjwatch.core.*
@@ -39,11 +43,24 @@ class UiAuditRegressionTest {
             model.page("search");model.search("orbit")
             compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
-        compose.waitUntil(10000) {compose.activity.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE}
-        compose.onNodeWithTag("search-field").performSemanticsAction(SemanticsActions.RequestFocus)
-        compose.onNodeWithTag("search-field").performClick()
-        compose.waitUntil(5000) {androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==true}
-        compose.onNodeWithTag("search-field").assertHeightIsAtLeast(androidx.compose.ui.unit.Dp(64f)).assertTextContains("orbit")
-        compose.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        try {
+            compose.waitUntil(10_000) {
+                compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                    compose.activity.hasWindowFocus()
+            }
+            val search = compose.onNodeWithTag("search-field")
+            search.performTouchInput { click() }.assertIsFocused()
+            val ime = WindowInsetsCompat.Type.ime()
+            compose.runOnIdle {
+                val window = compose.activity.window
+                WindowCompat.getInsetsController(window, window.decorView).show(ime)
+            }
+            compose.waitUntil(10_000) {
+                ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(ime) == true
+            }
+            search.assertHeightIsAtLeast(64.dp).assertTextContains("orbit")
+        } finally {
+            compose.runOnIdle { compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        }
     }
 }

@@ -4,7 +4,35 @@ set -eu
 module=$1
 shards=$2
 shard=$3
-touch "$RUNNER_TEMP/mjwatch-runtime-started"
+started="$RUNNER_TEMP/mjwatch-runtime-started"
+device_lost="$RUNNER_TEMP/mjwatch-runtime-device-lost"
+rm -f "$device_lost"
+touch "$started"
+
+record_runtime_exit() {
+    [ "$1" -ne 0 ] || return 0
+    # The emulator runner stops the device after this script exits. Check ADB while it is still running.
+    [ "$(adb get-state 2>/dev/null || true)" != device ] || return 0
+    if python3 - "$module/build/outputs/androidTest-results" "$started" <<'PY'
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+started = Path(sys.argv[2]).stat().st_mtime
+for report in Path(sys.argv[1]).rglob("TEST-*.xml"):
+    if report.stat().st_mtime < started:
+        continue
+    for failure in ET.parse(report).iter("failure"):
+        if failure.attrib or (failure.text or "").strip():
+            sys.exit(1)
+PY
+    then
+        echo "::warning::Emulator disconnected during runtime checks before a test failure was reported"
+        touch "$device_lost"
+    fi
+}
+trap 'record_runtime_exit "$?"' EXIT
+
 echo "Emulator ready at $(date -u +%FT%TZ)"
 
 if [ "$module" = core ]; then
