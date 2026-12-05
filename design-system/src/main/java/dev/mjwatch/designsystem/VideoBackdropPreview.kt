@@ -44,13 +44,13 @@ internal fun VideoBackdropPreview(enabled: Boolean, brightness: Int, transitionM
         Box(Modifier.fillMaxWidth().aspectRatio(frameRatio).clip(MaterialTheme.shapes.large)
             .background(Color.Black).testTag("video-backdrop-preview")) {
             Canvas(Modifier.matchParentSize()) {
-                val bandHeight = size.height * (1f - frameRatio / imageRatio) / 2f
-                val bandSize = Size(size.width, bandHeight)
+                // Paint beneath the image as well, so rounding its layout cannot expose a seam.
+                val half = Size(size.width, size.height / 2f)
                 val amount = intensity
                 val topColors = top.map { Color(ColorUtils.blendARGB(android.graphics.Color.BLACK, it, amount)) }
                 val bottomColors = bottom.map { Color(ColorUtils.blendARGB(android.graphics.Color.BLACK, it, amount)) }
-                drawRect(Brush.horizontalGradient(topColors), size = bandSize)
-                drawRect(Brush.horizontalGradient(bottomColors), topLeft = Offset(0f, size.height - bandHeight), size = bandSize)
+                drawRect(Brush.horizontalGradient(topColors), size = half)
+                drawRect(Brush.horizontalGradient(bottomColors), topLeft = Offset(0f, half.height), size = half)
             }
             Image(image, contentDescription = null, Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(imageRatio))
         }
