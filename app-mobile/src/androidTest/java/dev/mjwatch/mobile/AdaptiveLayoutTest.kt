@@ -3,8 +3,6 @@ package dev.mjwatch.mobile
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -68,8 +66,11 @@ class AdaptiveLayoutTest {
    ui.onNodeWithTag("library-overview").performScrollToNode(hasTestTag("library-${entry.id}"))
    val artwork=ui.onNodeWithTag("library-poster-${entry.id}",useUnmergedTree=true).assertIsDisplayed()
    ui.waitUntil(10000) {
-    val pixels=artwork.captureToImage().toPixelMap()
-    pixels[pixels.width/2,(pixels.height*.05f).toInt()]==Color(color)
+    val bounds=artwork.fetchSemanticsNode().boundsInWindow
+    val screenshot=checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+    try {
+     screenshot.getPixel(bounds.center.x.toInt(),(bounds.top+bounds.height*.05f).toInt())==color
+    } finally {screenshot.recycle()}
    }
   } finally {
    runBlocking {settings.save(Config(demo=true,theme="dark"))}
