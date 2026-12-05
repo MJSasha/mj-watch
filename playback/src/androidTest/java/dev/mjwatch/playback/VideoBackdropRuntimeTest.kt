@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
@@ -14,7 +15,7 @@ import org.junit.Test
 
 class VideoBackdropRuntimeTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
-    @Test fun animatesRealSurfaceColoursFromBlackToTheSampledEdges() {
+    @Test fun samplesRealSurfaceColoursAndHonorsTheSystemAnimationSetting() {
         lateinit var backdrop:VideoBackdrop
         lateinit var surface:SurfaceView
         compose.runOnUiThread {
@@ -40,7 +41,9 @@ class VideoBackdropRuntimeTest {
             compose.runOnUiThread {
                 backdrop.sample(surface)
                 val colors=(backdrop.background as GradientDrawable).colors!!
-                sampled=Color.red(colors[0]) in 1..228&&Color.blue(colors[1]) in 1..228
+                // With animations disabled, the first update is already the final colour.
+                val maxSample=if(ValueAnimator.areAnimatorsEnabled())228 else 229
+                sampled=Color.red(colors[0]) in 1..maxSample&&Color.blue(colors[1]) in 1..maxSample
             }
             sampled
         }
