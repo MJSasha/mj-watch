@@ -1128,7 +1128,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     val context=LocalContext.current
     val voice=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {result -> if(result.resultCode==android.app.Activity.RESULT_OK) result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(model::search)}
     val voiceAvailable=remember {context.packageManager.resolveActivity(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),0)!=null}
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("search-viewport")) {
     val posterColumns=if(tv) 4 else (maxWidth/180.dp).toInt().coerceIn(2,6)
     val posterRows=remember(s.metadata,posterColumns) {s.metadata.chunked(posterColumns)}
     Column(Modifier.fillMaxSize().padding(top=if(tv) 24.dp else 0.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
