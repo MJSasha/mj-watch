@@ -6,7 +6,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -118,7 +117,13 @@ class SettingsUiTest {
         openSettingsRow("Подсветка видео")
         compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
         val preview=compose.onNodeWithTag("video-backdrop-preview").assertIsDisplayed()
-        fun previewBarColor():Color=preview.captureToImage().toPixelMap().let {it[it.width/2,it.height/16]}
+        fun previewBarColor():Color {
+            val bounds=preview.fetchSemanticsNode().boundsInWindow
+            val screenshot=checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            return try {
+                Color(screenshot.getPixel(bounds.center.x.toInt(),(bounds.top+bounds.height/16f).toInt()))
+            } finally {screenshot.recycle()}
+        }
         toggle.assertExists()
         if (!initialEnabled) toggle.performClick()
         list.performScrollToNode(hasText("Плавность перехода"))
