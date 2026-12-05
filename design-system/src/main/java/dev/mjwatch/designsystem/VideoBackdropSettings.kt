@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -138,6 +139,7 @@ private fun BackdropBrightnessSlider(brightness: Int, onSelect: (Int) -> Unit) {
             Slider(
                 state = slider,
                 thumb = { Canvas(Modifier.size(18.dp)) { drawPlayerSliderThumb(accent) } },
+                track = { SliderDefaults.Track(it, Modifier.height(6.dp), thumbTrackGapSize = 0.dp) },
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = title
                     stateDescription = percentage
