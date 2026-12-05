@@ -1,7 +1,11 @@
 package dev.mjwatch.designsystem
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -11,17 +15,29 @@ import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.appText
 import dev.mjwatch.playback.VideoBackdropPreferences
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private val backdropBrightnessLevels = listOf(25, 50, 75, 90, 100)
 
 @Composable
 internal fun VideoBackdropSettings(tv: Boolean) {
@@ -51,10 +67,15 @@ private fun VideoBackdropControls(tv: Boolean) {
         }, icon = Icons.Outlined.Palette)
         if (enabled) {
             SettingsDivider()
-            BackdropChoice(Icons.Outlined.Brightness6, appText(R.string.watch_backdrop_brightness),
-                brightness, listOf(25, 50, 75, 90, 100).associateWith { appText(R.string.watch_brightness_percent, it) }, tv) {
+            val setBrightness: (Int) -> Unit = {
                 brightness = it
                 prefs.brightness = it
+            }
+            if (tv) {
+                BackdropChoice(Icons.Outlined.Brightness6, appText(R.string.watch_backdrop_brightness), brightness,
+                    backdropBrightnessLevels.associateWith { appText(R.string.watch_brightness_percent, it) }, true, setBrightness)
+            } else {
+                BackdropBrightnessSlider(brightness, setBrightness)
             }
             SettingsDivider()
             BackdropChoice(Icons.Outlined.Speed, appText(R.string.watch_backdrop_transition), transition, mapOf(
@@ -65,6 +86,36 @@ private fun VideoBackdropControls(tv: Boolean) {
                 transition = it
                 prefs.transitionMs = it
             }
+        }
+    }
+}
+
+@Composable
+private fun BackdropBrightnessSlider(brightness: Int, onSelect: (Int) -> Unit) {
+    val title = appText(R.string.watch_backdrop_brightness)
+    val levels = backdropBrightnessLevels
+    val step = levels.indices.minBy { abs(levels[it] - brightness) }
+    val percentage = appText(R.string.watch_brightness_percent, levels[step])
+
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Icon(Icons.Outlined.Brightness6, null, Modifier.padding(top = 2.dp))
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(percentage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Slider(
+                value = step.toFloat(),
+                onValueChange = { onSelect(levels[it.roundToInt()]) },
+                valueRange = 0f..levels.lastIndex.toFloat(),
+                steps = levels.size - 2,
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = title
+                    stateDescription = percentage
+                },
+            )
         }
     }
 }

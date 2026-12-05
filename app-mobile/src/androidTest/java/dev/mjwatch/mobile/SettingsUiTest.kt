@@ -3,6 +3,7 @@ package dev.mjwatch.mobile
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -116,9 +117,11 @@ class SettingsUiTest {
         if (!initialEnabled) toggle.performClick()
         list.performScrollToNode(hasText("Плавность перехода"))
         screenshot("video-backdrop-settings")
-        openSettingsRow("Яркость")
-        compose.onNode(hasText("50%") and isSelectable()).performClick()
+        val brightness=compose.onNodeWithContentDescription("Яркость")
+        brightness.assertIsDisplayed().performTouchInput {click(Offset(width*.25f, height*.5f))}
         Assert.assertEquals(50, prefs.brightness)
+        brightness.performSemanticsAction(SemanticsActions.SetProgress) {it(4f)}
+        Assert.assertEquals(100, prefs.brightness)
         openSettingsRow("Плавность перехода")
         compose.onNode(hasText("Очень плавно") and isSelectable()).performClick()
         Assert.assertEquals(1500, prefs.transitionMs)
@@ -127,12 +130,12 @@ class SettingsUiTest {
         compose.onNodeWithText("Яркость").assertDoesNotExist()
         Assert.assertFalse(prefs.enabled)
         toggle.performClick()
-        compose.onNodeWithText("50%").assertExists()
+        compose.onNodeWithText("100%").assertExists()
         compose.onNodeWithText("Очень плавно").assertExists()
         compose.onNodeWithContentDescription("Назад").performClick()
         toggle.assertDoesNotExist()
         openSettingsRow("Подсветка видео")
-        compose.onNodeWithText("50%").assertExists()
+        compose.onNodeWithText("100%").assertExists()
         compose.onNodeWithText("Очень плавно").assertExists()
     } finally {
         prefs.enabled=initialEnabled
