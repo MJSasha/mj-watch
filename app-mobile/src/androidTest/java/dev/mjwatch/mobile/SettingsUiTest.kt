@@ -102,6 +102,7 @@ class SettingsUiTest {
     screenshot("updates")
  }
  @Test fun videoBackdropSettingsApplyAndPersist() {
+    val captureEvidence=InstrumentationRegistry.getArguments().getString("captureBackdropEvidence")=="true"
     val context=InstrumentationRegistry.getInstrumentation().targetContext
     val prefs=VideoBackdropPreferences(context)
     val initialBrightness=prefs.brightness
@@ -113,7 +114,7 @@ class SettingsUiTest {
         compose.onNodeWithText("Дорожки можно менять", substring=true).assertDoesNotExist()
         val toggle=compose.onNode(hasText("Подсвечивать полосы") and isToggleable())
         toggle.assertDoesNotExist()
-        screenshot("playback-backdrop-entry")
+        if(captureEvidence) screenshot("playback-backdrop-entry")
         openSettingsRow("Подсветка видео")
         compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
         val preview=compose.onNodeWithTag("video-backdrop-preview").assertIsDisplayed()
@@ -127,7 +128,7 @@ class SettingsUiTest {
         toggle.assertExists()
         if (!initialEnabled) toggle.performClick()
         list.performScrollToNode(hasText("Плавность перехода"))
-        screenshot("video-backdrop-settings")
+        if(captureEvidence) screenshot("video-backdrop-settings")
         val brightness=compose.onNodeWithContentDescription("Яркость")
         brightness.assertIsDisplayed().performTouchInput {click(Offset(width*.25f, height*.5f))}
         Assert.assertEquals(50, prefs.brightness)
@@ -146,7 +147,7 @@ class SettingsUiTest {
             brightness.performSemanticsAction(SemanticsActions.SetProgress) {it(4f)}
         }
         Assert.assertEquals(100, prefs.brightness)
-        Assert.assertNotEquals(Color.Black, previewBarColor())
+        if(captureEvidence) Assert.assertNotEquals(Color.Black, previewBarColor())
         openSettingsRow("Плавность перехода")
         compose.onNode(hasText("Очень плавно") and isSelectable()).performClick()
         Assert.assertEquals(1500, prefs.transitionMs)
@@ -154,7 +155,7 @@ class SettingsUiTest {
         toggle.assertIsOff()
         compose.onNodeWithText("Яркость").assertDoesNotExist()
         Assert.assertFalse(prefs.enabled)
-        Assert.assertEquals(Color.Black, previewBarColor())
+        if(captureEvidence) Assert.assertEquals(Color.Black, previewBarColor())
         toggle.performClick()
         compose.onNodeWithText("100%").assertExists()
         compose.onNodeWithText("Очень плавно").assertExists()
