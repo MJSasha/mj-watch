@@ -539,7 +539,7 @@ private fun Modifier.swipeBetweenDestinations(
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back))}
-                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"connections"->appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-server"->"TorrServer";"settings-catalog"->appText(R.string.watch_catalog);"settings-updates"->appText(R.string.watch_mjwatch_update);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
+                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"connections"->appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-server"->"TorrServer";"settings-catalog"->appText(R.string.watch_catalog);"settings-updates"->appText(R.string.watch_mjwatch_update);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
                                 val libraryOverview=page=="library"
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
@@ -608,7 +608,7 @@ private fun Modifier.swipeBetweenDestinations(
                                 .then(if(releaseSheet) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                         ) {
                             val bounded=if(tv) page=="settings-search"||page=="settings-server"&&!state.config.managed
-                                else page in setOf("settings","connections","settings-search","settings-server","settings-catalog","settings-updates","settings-storage","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")&&!(page=="settings-server"&&state.config.managed)
+                                else page in setOf("settings","connections","settings-search","settings-server","settings-catalog","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")&&!(page=="settings-server"&&state.config.managed)
                             BoundedPane(bounded,maxWidth=if(tv) tvUnit(720f) else if(page=="releases"||page=="files") 840.dp else 640.dp) {
                             CompositionLocalProvider(LocalFloatingNavigationClearance provides clearance) {
                             saved.SaveableStateProvider(screenKey) {
@@ -619,6 +619,7 @@ private fun Modifier.swipeBetweenDestinations(
                                     "managed-account","managed-devices","managed-pairing"->AccountScreen(state,model,tv,scanQr)
                                     "settings-device"->DeviceSettings(model,tv)
                                     "settings-storage"->StorageSettings(model)
+                                    "settings-backdrop"->VideoBackdropSettings(tv)
                                     "server-users","server-user","server-user-create","server-user-invite","server-user-devices"->UsersScreen(state,model,tv)
                                     "connection-choice","managed-login","server-overview","server-resources","server-tmdb","server-history","server-retention","server-torr","server-jacred","server-install","server-maintenance","server-update","server-migration"->ServerScreen(state,model,tv,onBack={
                                         if(tv&&!state.configured&&page=="connection-choice") exitRequested=true else model.back()
@@ -2392,7 +2393,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.managed)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
         item {PlaybackPreferences(false,model)}
-        item {VideoBackdropSettings(false)}
         if (!s.config.demo && s.config.metadataProvider == "tmdb") item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
             SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
@@ -2435,6 +2435,10 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         SettingsDivider()
         SettingsActionRow(Icons.Outlined.Subtitles,appText(R.string.watch_subtitles),subtitleLabel,tv) {subtitleDialog=true}
         if (!tv) {
+            SettingsDivider()
+            SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_video_backdrop),null,false) {
+                model.page("settings-backdrop")
+            }
             val suggestTv by model.tvSuggestions.collectAsStateWithLifecycle()
             SettingsDivider()
             SettingsToggle(
@@ -2447,10 +2451,10 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 
-@Composable internal fun SettingsRow(icon:ImageVector,title:String,value:String,modifier:Modifier=Modifier,chevron:Boolean=true,expanded:Boolean?=null) {
+@Composable internal fun SettingsRow(icon:ImageVector,title:String,value:String?,modifier:Modifier=Modifier,chevron:Boolean=true,expanded:Boolean?=null) {
     Row(modifier.fillMaxWidth().heightIn(min=48.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {
         Icon(icon,null,tint=MaterialTheme.colorScheme.onSurface)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {Text(title,fontWeight=FontWeight.Medium,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurface);Text(value.ifBlank {appText(R.string.watch_not_configured)},fontSize=13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2)}
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {Text(title,fontWeight=FontWeight.Medium,lineHeight=20.sp,color=MaterialTheme.colorScheme.onSurface);if(value!=null)Text(value.ifBlank {appText(R.string.watch_not_configured)},fontSize=13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=2)}
         if(chevron) Icon(if(expanded==true)Icons.Outlined.ExpandLess else if(expanded==false)Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -2495,9 +2499,9 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     Column(Modifier.fillMaxWidth().then(background).then(if(tv) Modifier else Modifier.clip(shape)),content=content)
 }
 @Composable internal fun SettingsDivider() {HorizontalDivider(Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.outline.copy(alpha=.18f))}
-@Composable internal fun SettingsActionRow(icon:ImageVector,title:String,value:String,tv:Boolean,onClick:()->Unit) =
+@Composable internal fun SettingsActionRow(icon:ImageVector,title:String,value:String?,tv:Boolean,onClick:()->Unit) =
     SettingsActionRow(icon,title,value,tv,expanded=null,onClick=onClick)
-@Composable internal fun SettingsActionRow(icon:ImageVector,title:String,value:String,tv:Boolean,expanded:Boolean?,onClick:()->Unit) {
+@Composable internal fun SettingsActionRow(icon:ImageVector,title:String,value:String?,tv:Boolean,expanded:Boolean?,onClick:()->Unit) {
     if(tv) NativeCard(true,Modifier.fillMaxWidth(),onClick=onClick) {SettingsRow(icon,title,value,Modifier.padding(16.dp),expanded=expanded)}
     else Surface(onClick=onClick,color=androidx.compose.ui.graphics.Color.Transparent,modifier=Modifier.fillMaxWidth()) {SettingsRow(icon,title,value,Modifier.padding(horizontal=16.dp,vertical=8.dp),expanded=expanded)}
 }
