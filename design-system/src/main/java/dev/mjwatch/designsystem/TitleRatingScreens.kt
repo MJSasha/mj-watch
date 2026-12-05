@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -27,7 +25,6 @@ import dev.mjwatch.core.titleRatingScope
 import java.io.IOException
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun rememberTitleRatings(config: Config, ratings: TitleRatings): State<Result<List<TitleRating>>?> {
@@ -114,31 +111,4 @@ internal fun RatedTitleCard(
                 color = MaterialTheme.colorScheme.primary)
         }
     }
-}
-
-@Composable
-internal fun MovieRatingToggle(tv: Boolean, ratings: TitleRatings) {
-    val scope = rememberCoroutineScope()
-    val enabled by remember(ratings) {
-        ratings.promptEnabled.catch { if (it is IOException) emit(true) else throw it }
-    }.collectAsState(initial = true)
-    var error by remember { mutableStateOf(false) }
-    SettingsToggle(
-        label = appText(R.string.watch_movie_rating),
-        checked = enabled,
-        onCheckedChange = { value ->
-            scope.launch {
-                try {
-                    ratings.setPromptEnabled(value)
-                    error = false
-                } catch (_: IOException) {
-                    error = true
-                }
-            }
-        },
-        description = appText(R.string.watch_ask_after_playback),
-        icon = Icons.Outlined.StarBorder,
-        contentPadding = if (tv) PaddingValues(16.dp) else PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-    )
-    if (error) OperationMessage(appText(R.string.watch_could_not_save_setting), error = true)
 }

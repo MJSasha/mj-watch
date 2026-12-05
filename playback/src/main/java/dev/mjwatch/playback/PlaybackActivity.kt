@@ -207,8 +207,12 @@ class PlaybackActivity : ComponentActivity() {
         db=Room.databaseBuilder(applicationContext, WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
         window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
         val root=FrameLayout(this).apply {setBackgroundColor(android.graphics.Color.BLACK)}
-        val backdrop=VideoBackdrop(this)
-        root.addView(backdrop,FrameLayout.LayoutParams(-1,-1))
+        val backdropPreferences=VideoBackdropPreferences(this)
+        val backdrop=if(backdropPreferences.enabled) {
+            VideoBackdrop(this,backdropPreferences.brightness,backdropPreferences.transitionMs).also {
+                root.addView(it,FrameLayout.LayoutParams(-1,-1))
+            }
+        } else null
         view=PlayerView(this).apply {setBackgroundColor(android.graphics.Color.TRANSPARENT);setShutterBackgroundColor(android.graphics.Color.BLACK);setShowSubtitleButton(true); setShowNextButton(false); setShowPreviousButton(false); setShowFastForwardButton(true); setShowRewindButton(true); controllerShowTimeoutMs=if((getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled) 0 else 4000 }
         val surface = view.videoSurfaceView as SurfaceView
         surface.holder.addCallback(object : SurfaceHolder.Callback {
@@ -244,7 +248,14 @@ class PlaybackActivity : ComponentActivity() {
         }}
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
         setContentView(root)
-        scope.launch {while(isActive) {delay(1000);if(!released&&firstFrame&&lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))backdrop.sample(view.videoSurfaceView)}}
+        if(backdrop!=null) scope.launch {
+            while(isActive) {
+                delay(1000)
+                if(!released&&firstFrame&&lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                    backdrop.sample(view.videoSurfaceView)
+                }
+            }
+        }
         scope.launch {
             while (isActive) {
                 delay(250)
@@ -1218,7 +1229,7 @@ class PlaybackActivity : ComponentActivity() {
         ratingOffered = true
         scope.launch {
             try {
-                if (!ratings.promptEnabled.first() || ratings.observeRating(config, id).first() != null) return@launch
+                if (ratings.observeRating(config, id).first() != null) return@launch
                 if (released || isFinishing) return@launch
                 val namespace = if (config.managed) config.scope else "direct"
                 val movie = (intent.getStringExtra(EXTRA_RATING_MOVIE) ?: try {

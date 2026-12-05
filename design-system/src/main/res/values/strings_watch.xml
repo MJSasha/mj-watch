@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="watch_video_backdrop">Подсветка видео</string>
+    <string name="watch_color_video_bars">Подсвечивать полосы</string>
+    <string name="watch_backdrop_brightness">Яркость</string>
+    <string name="watch_brightness_percent">%1$d%%</string>
+    <string name="watch_backdrop_transition">Плавность перехода</string>
+    <string name="watch_backdrop_quick">Быстро</string>
+    <string name="watch_backdrop_smooth">Плавно</string>
+    <string name="watch_backdrop_extra_smooth">Очень плавно</string>
     <string name="watch_release_notifications">Уведомления о релизах</string>
     <string name="watch_notify_new_releases">Новые серии и фильмы</string>
     <string name="watch_home">"Главная"</string>
@@ -495,9 +503,6 @@
     <string name="watch_no_releases_found_yet">"Раздачи пока не найдены."</string>
     <string name="watch_no_ratings_yet">"Мой топ пока пуст"</string>
     <string name="watch_movies_and_series_you_rate_will_appear_2">"Здесь появятся фильмы и сериалы, которые вы оценили"</string>
-    <string name="watch_movie_rating">"Оценка фильма"</string>
-    <string name="watch_ask_after_playback">"Предлагать после просмотра"</string>
-    <string name="watch_could_not_save_setting">"Не удалось сохранить настройку"</string>
     <string name="watch_verify_server">"Подтвердите сервер"</string>
     <string name="watch_android_will_verify_the_certificate">"Сертификат проверит Android."</string>
     <string name="watch_match_this_fingerprint_to_the_one_on">"Сверьте этот отпечаток с экраном подключения устройства на телефоне:"</string>

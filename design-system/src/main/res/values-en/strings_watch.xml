@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="watch_video_backdrop">Video backlight</string>
+    <string name="watch_color_video_bars">Color the bars</string>
+    <string name="watch_backdrop_brightness">Brightness</string>
+    <string name="watch_brightness_percent">%1$d%%</string>
+    <string name="watch_backdrop_transition">Color transitions</string>
+    <string name="watch_backdrop_quick">Quick</string>
+    <string name="watch_backdrop_smooth">Smooth</string>
+    <string name="watch_backdrop_extra_smooth">Extra smooth</string>
     <string name="watch_release_notifications">Release notifications</string>
     <string name="watch_notify_new_releases">New episodes and movies</string>
     <string name="watch_home">"Home"</string>
@@ -495,9 +503,6 @@
     <string name="watch_no_releases_found_yet">"No releases found yet."</string>
     <string name="watch_no_ratings_yet">"No ratings yet"</string>
     <string name="watch_movies_and_series_you_rate_will_appear_2">"Movies and series you rate will appear here"</string>
-    <string name="watch_movie_rating">"Movie rating"</string>
-    <string name="watch_ask_after_playback">"Ask after playback"</string>
-    <string name="watch_could_not_save_setting">"Could not save setting"</string>
     <string name="watch_verify_server">"Verify server"</string>
     <string name="watch_android_will_verify_the_certificate">"Android will verify the certificate."</string>
     <string name="watch_match_this_fingerprint_to_the_one_on">"Match this fingerprint to the one on the phone’s device connection screen:"</string>

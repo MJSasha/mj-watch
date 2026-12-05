@@ -1,7 +1,6 @@
 package dev.mjwatch.core
 
 import android.content.Context
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -12,7 +11,6 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
 private val Context.movieRatingsStore by preferencesDataStore("movie-ratings")
-private val promptKey = booleanPreferencesKey("prompt-after-playback")
 private val movieId = Regex("tmdb:movie:[0-9]+")
 private val seriesId = Regex("tmdb:tv:[0-9]+")
 
@@ -34,12 +32,6 @@ class TitleRatings(context: Context, private val syncDao: SyncDao? = null) {
     private val store = app.movieRatingsStore
     private fun prefix(config: Config) = "rating:${config.titleRatingScope}:"
     private fun key(config: Config, id: String) = stringPreferencesKey(prefix(config) + id)
-
-    val promptEnabled = store.data.map { it[promptKey] ?: true }.distinctUntilChanged()
-
-    suspend fun setPromptEnabled(enabled: Boolean) {
-        store.edit { it[promptKey] = enabled }
-    }
 
     fun observeRating(config: Config, id: String) = store.data.map { it[key(config, id)]?.let(::decode) }
         .let { local ->

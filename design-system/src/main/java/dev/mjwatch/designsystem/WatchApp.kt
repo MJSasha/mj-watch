@@ -2381,7 +2381,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
                 R.string.watch_connections->SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
                 R.string.watch_account->AccountLinks(s,model,true)
-                R.string.watch_playback->PlaybackPreferences(true,model)
+                R.string.watch_playback->{PlaybackPreferences(true,model);VideoBackdropSettings(true)}
                 R.string.watch_appearance->appearance()
                 else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text(appText(R.string.watch_optional_tmdb_catalog_this_product_uses_the))}
             }}
@@ -2392,6 +2392,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.managed)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
         item {PlaybackPreferences(false,model)}
+        item {VideoBackdropSettings(false)}
         if (!s.config.demo && s.config.metadataProvider == "tmdb") item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
             SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
@@ -2433,8 +2434,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         SettingsActionRow(Icons.Outlined.Translate,appText(R.string.watch_audio_language),when(audio) {"ru"->appText(R.string.watch_russian);"en"->appText(R.string.watch_english);"ja"->appText(R.string.watch_japanese);else->appText(R.string.watch_auto)},tv) {dialog=true}
         SettingsDivider()
         SettingsActionRow(Icons.Outlined.Subtitles,appText(R.string.watch_subtitles),subtitleLabel,tv) {subtitleDialog=true}
-        SettingsDivider()
-        MovieRatingToggle(tv, model.titleRatings)
         if (!tv) {
             val suggestTv by model.tvSuggestions.collectAsStateWithLifecycle()
             SettingsDivider()

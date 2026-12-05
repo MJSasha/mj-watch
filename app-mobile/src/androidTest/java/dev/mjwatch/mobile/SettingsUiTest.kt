@@ -10,8 +10,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
+import dev.mjwatch.playback.VideoBackdropPreferences
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.runner.RunWith
@@ -90,21 +90,45 @@ class SettingsUiTest {
     compose.onNode(hasText("Выключены") and isSelectable()).performClick()
     val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("playback-preferences",0)
     Assert.assertTrue(prefs.getBoolean("subtitles-off",false))
-    val ratings=TitleRatings(InstrumentationRegistry.getInstrumentation().targetContext)
-    val promptEnabled=runBlocking {ratings.promptEnabled.first()}
-    try {
-        openSettingsRow("Оценка фильма")
-        val ratingPrompt=compose.onNode(hasText("Оценка фильма") and isToggleable()).assertIsDisplayed()
-        compose.waitUntil(5000) {
-            runCatching {if(promptEnabled) ratingPrompt.assertIsOff() else ratingPrompt.assertIsOn()}.isSuccess
-        }
-        compose.onNodeWithText("Общие").assertDoesNotExist()
-        screenshot("playback-settings")
-    } finally {runBlocking {ratings.setPromptEnabled(promptEnabled)}}
+    compose.onNodeWithText("Оценка фильма").assertDoesNotExist()
+    compose.onNodeWithText("Общие").assertDoesNotExist()
+    screenshot("playback-settings")
     openSettingsRow("Обновления")
     compose.onNodeWithText("Обновление MJWatch").assertExists()
     compose.onNodeWithText("Проверить сейчас").assertExists()
     screenshot("updates")
+ }
+ @Test fun videoBackdropSettingsApplyAndPersist() {
+    val context=InstrumentationRegistry.getInstrumentation().targetContext
+    val prefs=VideoBackdropPreferences(context)
+    val initialBrightness=prefs.brightness
+    val initialTransition=prefs.transitionMs
+    val initialEnabled=prefs.enabled
+    try {
+        val list=compose.onNodeWithTag("settings-list")
+        list.performScrollToNode(hasText("Подсветка видео"))
+        val toggle=compose.onNode(hasText("Подсвечивать полосы") and isToggleable())
+        if (!initialEnabled) toggle.performClick()
+        list.performScrollToNode(hasText("Плавность перехода"))
+        screenshot("video-backdrop-settings")
+        openSettingsRow("Яркость")
+        compose.onNode(hasText("50%") and isSelectable()).performClick()
+        Assert.assertEquals(50, prefs.brightness)
+        openSettingsRow("Плавность перехода")
+        compose.onNode(hasText("Очень плавно") and isSelectable()).performClick()
+        Assert.assertEquals(1500, prefs.transitionMs)
+        toggle.performClick()
+        toggle.assertIsOff()
+        compose.onNodeWithText("Яркость").assertDoesNotExist()
+        Assert.assertFalse(prefs.enabled)
+        toggle.performClick()
+        compose.onNodeWithText("50%").assertExists()
+        compose.onNodeWithText("Очень плавно").assertExists()
+    } finally {
+        prefs.enabled=initialEnabled
+        prefs.brightness=initialBrightness
+        prefs.transitionMs=initialTransition
+    }
  }
  @Test fun advancedSearchValuesSurviveCollapseAndSave(){
     lateinit var model:WatchModel

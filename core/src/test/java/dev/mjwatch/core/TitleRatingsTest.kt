@@ -22,9 +22,6 @@ class TitleRatingsTest {
         val first = Metadata("tmdb:movie:42", "Film", null, null, year = 2026)
         val second = Metadata("tmdb:movie:43", "Another film", null, null)
 
-        assertTrue(ratings.promptEnabled.first())
-        ratings.setPromptEnabled(false)
-        assertFalse(ratings.promptEnabled.first())
         ratings.setRating(direct, first, 2)
         ratings.setRating(direct, second, 7)
         ratings.setRating(direct, first, 10)

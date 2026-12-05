@@ -14,7 +14,7 @@ import org.junit.Test
 
 class VideoBackdropRuntimeTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
-    @Test fun samplesRealSurfaceAndRetainsBlackUntilAFrameExists() {
+    @Test fun animatesRealSurfaceColoursFromBlackToTheSampledEdges() {
         lateinit var backdrop:VideoBackdrop
         lateinit var surface:SurfaceView
         compose.runOnUiThread {
@@ -40,14 +40,17 @@ class VideoBackdropRuntimeTest {
             compose.runOnUiThread {
                 backdrop.sample(surface)
                 val colors=(backdrop.background as GradientDrawable).colors!!
-                sampled=Color.red(colors[0])>0&&Color.blue(colors[1])>0
+                sampled=Color.red(colors[0]) in 1..228&&Color.blue(colors[1]) in 1..228
             }
             sampled
         }
-        compose.runOnUiThread {
-            val colors=(backdrop.background as GradientDrawable).colors!!
-            assertEquals(0,Color.green(colors[0]));assertEquals(0,Color.blue(colors[0]))
-            assertEquals(0,Color.red(colors[1]));assertEquals(0,Color.green(colors[1]))
+        compose.waitUntil(5000) {
+            var settled=false
+            compose.runOnUiThread {
+                settled=(backdrop.background as GradientDrawable).colors!!
+                    .contentEquals(intArrayOf(Color.rgb(229,0,0),Color.rgb(0,0,229)))
+            }
+            settled
         }
     }
 }
