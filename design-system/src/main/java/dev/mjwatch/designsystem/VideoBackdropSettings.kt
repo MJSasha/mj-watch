@@ -139,7 +139,9 @@ private fun BackdropBrightnessSlider(brightness: Int, onSelect: (Int) -> Unit) {
             Slider(
                 state = slider,
                 thumb = { Canvas(Modifier.size(18.dp)) { drawPlayerSliderThumb(accent) } },
-                track = { SliderDefaults.Track(it, Modifier.height(6.dp), thumbTrackGapSize = 0.dp) },
+                track = {
+                    SliderDefaults.Track(it, Modifier.height(6.dp), thumbTrackGapSize = 0.dp, trackInsideCornerSize = 0.dp)
+                },
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = title
                     stateDescription = percentage
