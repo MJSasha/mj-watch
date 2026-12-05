@@ -4,8 +4,10 @@ package dev.mjwatch.mobile
 
 import android.app.LocaleManager
 import android.os.LocaleList
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -13,8 +15,8 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.mjwatch.core.Config
@@ -82,8 +84,10 @@ class AppLanguageUiTest {
 
     private fun choose(title: String, option: String) {
         showSetting(title)
-        compose.onNodeWithText(title).performClick()
-        compose.onNode(hasText(option) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(hasText(title) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick) { it() }
+        val choice = hasText(option) and hasAnyAncestor(isDialog()) and hasClickAction()
+        compose.waitUntil(5_000) { compose.onAllNodes(choice).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(choice).performSemanticsAction(SemanticsActions.OnClick) { it() }
     }
 
     private fun showSetting(title: String) {
