@@ -1,1 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name="dev.mjwatch.playback.PlaybackActivity" android:exported="false" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode" /></application></manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="dev.mjwatch.playback.PlaybackActivity" android:exported="false"
+            android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode" />
+        <provider android:name="dev.mjwatch.playback.ExternalVideoProvider" android:authorities="${applicationId}.external-video"
+            android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

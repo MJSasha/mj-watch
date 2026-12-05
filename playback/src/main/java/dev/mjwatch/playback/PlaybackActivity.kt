@@ -138,6 +138,8 @@ class PlaybackActivity : ComponentActivity() {
     private var progressSync:Job?=null
     private var episodeCompleted=false
     private val decoderFallback=DecoderFallback()
+    private var playbackSource: DataSource.Factory? = null
+    private var externalVideo: Uri? = null
     private var bufferPlan=PlaybackBuffer(4*1048576,4*1048576)
     private var bufferTargetBytes=4*1048576
     private lateinit var player: ExoPlayer
@@ -315,6 +317,7 @@ class PlaybackActivity : ComponentActivity() {
                 }
                 dataSource=DefaultDataSource.Factory(this@PlaybackActivity,http)
             }
+            playbackSource = dataSource
             if(!offline) { loadArtwork(config); trackLoading(config) }
             val memory=android.app.ActivityManager.MemoryInfo()
             val manager=getSystemService(android.app.ActivityManager::class.java)
@@ -655,6 +658,7 @@ class PlaybackActivity : ComponentActivity() {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
         }
+        revokeExternalVideo()
         episodeIndex=index;path=episode.path;fileId=episode.fileId;contentIdentity=episode.contentKey
         tvSessionPlayer?.episodeChanged()
         remoteContentId=remoteContentId.substringBeforeLast(':',"")+":"+fileId
@@ -662,6 +666,7 @@ class PlaybackActivity : ComponentActivity() {
         intent.putExtra("uri",episode.uri).putExtra("path",path).putExtra("fileId",fileId).putExtra("contentKey",contentIdentity)
         intent.removeExtra("segmentSeason")
         intent.removeExtra("segmentEpisode")
+        intent.removeExtra(EXTRA_FILE_BYTES)
         controlsVisible=true;status=PlaybackStatus(appText(R.string.player_preparing_video),appText(R.string.player_episode_loading),loading=true)
         episodeLoad=scope.launch {
             previousWrite?.join()
@@ -774,7 +779,43 @@ class PlaybackActivity : ComponentActivity() {
         (limitScope ?: streamLimitScope(error))?.let {status=streamLimitStatus(it);return}
         val format=(error as? ExoPlaybackException)?.rendererFormat
         val details=format?.let {f->listOfNotNull(f.codecs,if(f.width>0&&f.height>0) "${f.width}×${f.height}" else null,if(f.channelCount>0) appText(R.string.player_channel_count, f.channelCount) else null,error?.failedMediaCodec()?.name?.let {appText(R.string.player_decoder_name, it)}).joinToString(" · ")}.orEmpty()
-        status=playbackFailureStatus(error?.errorCode,format?.sampleMimeType,details,offline)
+        val failure = playbackFailureStatus(error?.errorCode,format?.sampleMimeType,details,offline)
+        val external = if (error?.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED &&
+            format?.sampleMimeType == MimeTypes.VIDEO_H265 && format.drmInitData == null) externalVideoAction() else null
+        status = if (external == null) failure else failure.copy(
+            message = appText(R.string.player_external_video_guidance),
+            openExternalVideo = external,
+        )
+    }
+
+    private fun externalVideoAction(): (() -> Unit)? {
+        val factory = playbackSource ?: return null
+        val uri = player.currentMediaItem?.localConfiguration?.uri ?: return null
+        val name = path.substringAfterLast('/').substringAfterLast('\\').ifBlank { return null }
+        val size = if (offline) uri.path?.let { java.io.File(it).length() } else
+            contentIdentity.substringAfterLast('|').toLongOrNull()?.takeIf { it > 0 }
+                ?: intent.getLongExtra(EXTRA_FILE_BYTES, 0)
+        if (size == null || size <= 0) return null
+        return {
+            revokeExternalVideo()
+            val link = ExternalVideoProvider.offer(this, uri, name, size, factory)
+            externalVideo = link
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(link, contentResolver.getType(link) ?: "video/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                startActivity(Intent.createChooser(viewIntent, appText(R.string.player_open_external_video)))
+            } catch (_: android.content.ActivityNotFoundException) {
+                revokeExternalVideo()
+                Toast.makeText(this, appText(R.string.player_no_external_video_player), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun revokeExternalVideo() {
+        externalVideo?.let { ExternalVideoProvider.revoke(this, it) }
+        externalVideo = null
     }
     private fun recoverPlayback(automatic:Boolean,restartFromBeginning:Boolean=false) {
         if(!::player.isInitialized||released||recoveryJob?.isActive==true)return
@@ -1263,6 +1304,7 @@ class PlaybackActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(inPictureInPictureMode:Boolean,newConfig:Configuration) { super.onPictureInPictureModeChanged(inPictureInPictureMode,newConfig); inPip=inPictureInPictureMode; if(inPictureInPictureMode){panel?.dismiss();clearPanelFrame()}; overlay.visibility=if(inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE }
     private fun releasePlayer() {if(!released) {released=true;startupJob?.cancel();episodeLoad?.cancel();segmentLookup?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();session?.release();if(::player.isInitialized) player.release()}}
     override fun onDestroy() {
+        revokeExternalVideo()
         panel?.dismiss()
         clearPanelFrame()
         artworkJob?.cancel()

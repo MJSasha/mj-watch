@@ -49,6 +49,9 @@
     <string name="player_episode">Серия %1$d</string>
     <string name="player_episode_loading">Загружаем серию</string>
     <string name="player_error_code">Код: %1$d</string>
+    <string name="player_external_video_guidance">Откройте видео в плеере с программным декодированием, например VLC.</string>
+    <string name="player_open_external_video">Открыть в другом плеере</string>
+    <string name="player_no_external_video_player">Установите видеоплеер с программным декодированием, например VLC.</string>
     <string name="player_exit">Выйти из плеера</string>
     <string name="player_fill">Заполнить</string>
     <string name="player_fit">Вписать</string>

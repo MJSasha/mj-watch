@@ -49,6 +49,9 @@
     <string name="player_episode">Episode %1$d</string>
     <string name="player_episode_loading">Loading episode</string>
     <string name="player_error_code">Code: %1$d</string>
+    <string name="player_external_video_guidance">Open the video in a player with software decoding, such as VLC.</string>
+    <string name="player_open_external_video">Open in another player</string>
+    <string name="player_no_external_video_player">Install a video player with software decoding, such as VLC.</string>
     <string name="player_exit">Exit player</string>
     <string name="player_fill">Fill</string>
     <string name="player_fit">Fit</string>

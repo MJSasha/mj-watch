@@ -48,6 +48,7 @@ internal data class PlaybackStatus(
     val compact:Boolean=false,
     val audioRecovery:Boolean=false,
     val diagnostic:String="",
+    val openExternalVideo: (() -> Unit)? = null,
 )
 
 internal fun bufferingStatus(firstFrame: Boolean, elapsedMs: Long = 0): PlaybackStatus = PlaybackStatus(
@@ -222,8 +223,13 @@ internal fun PlaybackStatusOverlay(
                     modifier = Modifier.focusRequester(focus).playerFocus()) { Text(appText(R.string.player_retry)) }
                 if (status.audioRecovery) TextButton(onClick = onAudioRecovery, colors = actionColors,
                     modifier = Modifier.focusRequester(focus).playerFocus()) { Text(appText(R.string.player_audio_tracks)) }
+                status.openExternalVideo?.let { open ->
+                    TextButton(onClick = open, colors = actionColors,
+                        modifier = Modifier.focusRequester(focus).playerFocus()) { Text(appText(R.string.player_open_external_video)) }
+                }
                 TextButton(onClick = onBack, colors = actionColors,
-                    modifier = (if (status.retry || status.audioRecovery) Modifier else Modifier.focusRequester(focus)).playerFocus()) { Text(appText(R.string.player_exit)) }
+                    modifier = (if (status.retry || status.audioRecovery || status.openExternalVideo != null) Modifier
+                        else Modifier.focusRequester(focus)).playerFocus()) { Text(appText(R.string.player_exit)) }
                 if (status.diagnostic.isNotBlank()) {
                     TextButton(onClick = {
                         restoreDetailsFocus = focusAction
