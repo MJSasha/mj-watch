@@ -2396,14 +2396,22 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         item {PlaybackPreferences(false,model)}
         if (!s.config.demo && s.config.metadataProvider == "tmdb") item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
-            SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
-            SettingsDivider()
-            AppLanguageSetting(false)
+            SettingsGroup(false) {
+                SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
+                SettingsDivider()
+                AppLanguageSetting(false)
+            }
         }}
         item {SettingsCard(appText(R.string.watch_app),Icons.Outlined.Info,false) {
-            SettingsActionRow(Icons.Outlined.Storage,appText(R.string.watch_storage_and_cache),appText(R.string.watch_usage_and_cleanup),false){model.page("settings-storage")}
-            UpdateLink(model,false)
-            if(!s.config.managed)DeviceSettingsLink(model,false)
+            SettingsGroup(false) {
+                SettingsActionRow(Icons.Outlined.Storage,appText(R.string.watch_storage_and_cache),appText(R.string.watch_usage_and_cleanup),false){model.page("settings-storage")}
+                SettingsDivider()
+                UpdateLink(model,false)
+                if(!s.config.managed) {
+                    SettingsDivider()
+                    DeviceSettingsLink(model,false)
+                }
+            }
         }}
         item {Action(appText(R.string.watch_exit_app),false,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)}
         item {Text(appText(R.string.watch_mjwatch_1_noptional_tmdb_catalog_this_product, model.updates.versionName),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}
