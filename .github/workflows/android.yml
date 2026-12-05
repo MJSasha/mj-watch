@@ -116,6 +116,7 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: ${{ matrix.profile }}
+          emulator-options: -no-window -gpu ${{ matrix.device == 'phone' && 'swangle' || 'swiftshader_indirect' }} -no-snapshot -camera-back emulated -noaudio -no-boot-anim
           pre-emulator-launch-script: adb start-server
           script: >-
             sh scripts/check-runtime-emulator.sh ${{ matrix.module }} ${{ matrix.shards }} ${{ matrix.shard }}
@@ -135,6 +136,7 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: ${{ matrix.profile }}
+          emulator-options: -no-window -gpu ${{ matrix.device == 'phone' && 'swangle' || 'swiftshader_indirect' }} -no-snapshot -camera-back emulated -noaudio -no-boot-anim
           pre-emulator-launch-script: adb start-server
           script: >-
             sh scripts/check-runtime-emulator.sh ${{ matrix.module }} ${{ matrix.shards }} ${{ matrix.shard }}
