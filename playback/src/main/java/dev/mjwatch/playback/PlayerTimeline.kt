@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -63,9 +64,13 @@ internal fun PlayerTimelineTrack(
             )
         }
 
-        drawCircle(PlayerMint.copy(alpha = .18f), 9.dp.toPx(), thumb)
-        if (focused) drawCircle(Color.White, 8.dp.toPx(), thumb, style = Stroke(1.5.dp.toPx()))
-        drawCircle(Color.White, 3.5.dp.toPx(), thumb)
-        drawCircle(PlayerMint, 3.5.dp.toPx(), thumb, style = Stroke(.6.dp.toPx()))
+        drawPlayerSliderThumb(PlayerMint, thumb, focused)
     }
+}
+
+fun DrawScope.drawPlayerSliderThumb(accent: Color, position: Offset = center, focused: Boolean = false) {
+    drawCircle(accent.copy(alpha = .18f), 9.dp.toPx(), position)
+    if (focused) drawCircle(Color.White, 8.dp.toPx(), position, style = Stroke(1.5.dp.toPx()))
+    drawCircle(Color.White, 3.5.dp.toPx(), position)
+    drawCircle(accent, 3.5.dp.toPx(), position, style = Stroke(.6.dp.toPx()))
 }

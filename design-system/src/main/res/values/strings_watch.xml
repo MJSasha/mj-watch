@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="watch_backdrop_preview">Предпросмотр</string>
     <string name="watch_video_backdrop">Подсветка видео</string>
     <string name="watch_color_video_bars">Подсвечивать полосы</string>
     <string name="watch_backdrop_brightness">Яркость</string>
@@ -282,7 +283,6 @@
     <string name="watch_off">"Выключены"</string>
     <string name="watch_automatic">"Автоматически"</string>
     <string name="watch_subtitles">"Субтитры"</string>
-    <string name="watch_these_preferences_apply_to_future_playback_you">"Предпочтения для следующих просмотров. Дорожки можно менять и в самом плеере."</string>
     <string name="watch_preferred_quality">"Предпочтительное качество"</string>
     <string name="watch_any">"Любое"</string>
     <string name="watch_suggest_connecting_to_a_tv">"Предлагать подключение к ТВ"</string>

@@ -2427,7 +2427,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         }}
     }},confirmButton={TextButton(onClick={subtitleDialog=false}) {Text(appText(R.string.watch_close))}})
     SettingsCard(appText(R.string.watch_playback),Icons.Outlined.PlayCircleOutline,tv) {
-        Text(appText(R.string.watch_these_preferences_apply_to_future_playback_you),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         SettingsGroup(tv) {
         SettingsActionRow(Icons.Outlined.HighQuality,appText(R.string.watch_preferred_quality),if(quality=="Все") appText(R.string.watch_any) else quality,tv) {qualityDialog=true}
         SettingsDivider()

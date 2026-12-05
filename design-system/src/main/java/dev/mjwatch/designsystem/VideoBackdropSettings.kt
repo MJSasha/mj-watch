@@ -1,11 +1,17 @@
 package dev.mjwatch.designsystem
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -15,9 +21,11 @@ import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -34,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.appText
 import dev.mjwatch.playback.VideoBackdropPreferences
+import dev.mjwatch.playback.drawPlayerSliderThumb
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -47,7 +56,7 @@ internal fun VideoBackdropSettings(tv: Boolean) {
         }
     } else {
         LazyColumn(Modifier.testTag("settings-list"), contentPadding = PaddingValues(vertical = 16.dp)) {
-            item { VideoBackdropControls(false) }
+            item { Column { VideoBackdropControls(false) } }
         }
     }
 }
@@ -88,14 +97,34 @@ private fun VideoBackdropControls(tv: Boolean) {
             }
         }
     }
+    if (!tv) {
+        Spacer(Modifier.height(20.dp))
+        VideoBackdropPreview(enabled, brightness, transition)
+    }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun BackdropBrightnessSlider(brightness: Int, onSelect: (Int) -> Unit) {
     val title = appText(R.string.watch_backdrop_brightness)
     val levels = backdropBrightnessLevels
     val step = levels.indices.minBy { abs(levels[it] - brightness) }
     val percentage = appText(R.string.watch_brightness_percent, levels[step])
+    val accent = MaterialTheme.colorScheme.primary
+    val animatedStep = animateFloatAsState(step.toFloat(), tween(180), label = "Backdrop brightness").value
+    val slider = remember {
+        SliderState(value = step.toFloat(), steps = levels.size - 2, valueRange = 0f..levels.lastIndex.toFloat()).apply {
+            // Gestures still snap to the steps. Only the rendered position can sit between them.
+            shouldAutoSnap = false
+        }
+    }
+    SideEffect {
+        slider.value = animatedStep
+        slider.onValueChange = { value ->
+            val selected = levels[value.roundToInt()]
+            if (selected != brightness) onSelect(selected)
+        }
+    }
 
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -107,10 +136,8 @@ private fun BackdropBrightnessSlider(brightness: Int, onSelect: (Int) -> Unit) {
                 Text(percentage, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Slider(
-                value = step.toFloat(),
-                onValueChange = { onSelect(levels[it.roundToInt()]) },
-                valueRange = 0f..levels.lastIndex.toFloat(),
-                steps = levels.size - 2,
+                state = slider,
+                thumb = { Canvas(Modifier.size(18.dp)) { drawPlayerSliderThumb(accent) } },
                 modifier = Modifier.fillMaxWidth().semantics {
                     contentDescription = title
                     stateDescription = percentage

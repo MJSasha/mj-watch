@@ -3,7 +3,10 @@ package dev.mjwatch.mobile
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -108,11 +111,14 @@ class SettingsUiTest {
     try {
         val list=compose.onNodeWithTag("settings-list")
         list.performScrollToNode(hasText("Подсветка видео"))
+        compose.onNodeWithText("Дорожки можно менять", substring=true).assertDoesNotExist()
         val toggle=compose.onNode(hasText("Подсвечивать полосы") and isToggleable())
         toggle.assertDoesNotExist()
         screenshot("playback-backdrop-entry")
         openSettingsRow("Подсветка видео")
         compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
+        val preview=compose.onNodeWithTag("video-backdrop-preview").assertIsDisplayed()
+        fun previewBarColor():Color=preview.captureToImage().toPixelMap().let {it[it.width/2,it.height/16]}
         toggle.assertExists()
         if (!initialEnabled) toggle.performClick()
         list.performScrollToNode(hasText("Плавность перехода"))
@@ -120,8 +126,22 @@ class SettingsUiTest {
         val brightness=compose.onNodeWithContentDescription("Яркость")
         brightness.assertIsDisplayed().performTouchInput {click(Offset(width*.25f, height*.5f))}
         Assert.assertEquals(50, prefs.brightness)
-        brightness.performSemanticsAction(SemanticsActions.SetProgress) {it(4f)}
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            compose.mainClock.autoAdvance=false
+            try {
+                brightness.performSemanticsAction(SemanticsActions.SetProgress) {it(4f)}
+                compose.mainClock.advanceTimeBy(96)
+                val position=brightness.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+                Assert.assertTrue("Slider animates between the 50% and 100% stops", position>1f&&position<4f)
+                compose.mainClock.advanceTimeBy(200)
+            } finally {
+                compose.mainClock.autoAdvance=true
+            }
+        } else {
+            brightness.performSemanticsAction(SemanticsActions.SetProgress) {it(4f)}
+        }
         Assert.assertEquals(100, prefs.brightness)
+        Assert.assertNotEquals(Color.Black, previewBarColor())
         openSettingsRow("Плавность перехода")
         compose.onNode(hasText("Очень плавно") and isSelectable()).performClick()
         Assert.assertEquals(1500, prefs.transitionMs)
@@ -129,6 +149,7 @@ class SettingsUiTest {
         toggle.assertIsOff()
         compose.onNodeWithText("Яркость").assertDoesNotExist()
         Assert.assertFalse(prefs.enabled)
+        Assert.assertEquals(Color.Black, previewBarColor())
         toggle.performClick()
         compose.onNodeWithText("100%").assertExists()
         compose.onNodeWithText("Очень плавно").assertExists()

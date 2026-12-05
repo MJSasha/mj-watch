@@ -13,6 +13,8 @@ import android.view.View
 import androidx.core.graphics.ColorUtils
 
 private const val EdgeSamples=8
+private const val SampleWidth=32
+private const val SampleHeight=18
 
 /** Low-resolution, local-only video colours for the uncovered player area. */
 internal class VideoBackdrop(
@@ -20,8 +22,8 @@ internal class VideoBackdrop(
     private val brightness:Int=DefaultBackdropBrightness,
     private val transitionMs:Int=DefaultBackdropTransitionMs,
 ):View(context) {
-    private val frame=Bitmap.createBitmap(32,18,Bitmap.Config.ARGB_8888)
-    private val pixels=IntArray(32*18)
+    private val frame=Bitmap.createBitmap(SampleWidth,SampleHeight,Bitmap.Config.ARGB_8888)
+    private val pixels=IntArray(SampleWidth*SampleHeight)
     private val handler=Handler(Looper.getMainLooper())
     private var pending=false
     private var closed=false
@@ -46,8 +48,8 @@ internal class VideoBackdrop(
             pending=false
             if(closed) {frame.recycle();return@request}
             if(result==PixelCopy.SUCCESS) {
-                frame.getPixels(pixels,0,32,0,0,32,18)
-                animateColors(videoBackdropColors(pixels,32,18,brightness))
+                frame.getPixels(pixels,0,SampleWidth,0,0,SampleWidth,SampleHeight)
+                animateColors(videoBackdropColors(pixels,SampleWidth,SampleHeight,brightness))
             }
         },handler)} catch(_:IllegalArgumentException) {pending=false}
     }
@@ -100,6 +102,19 @@ internal class VideoBackdrop(
         if(!pending)frame.recycle()
         super.onDetachedFromWindow()
     }
+}
+
+/** Full-brightness gradients for the upper and lower bars of a still-image preview. */
+fun videoBackdropPreviewColors(frame: Bitmap): Pair<IntArray, IntArray> {
+    val sample = Bitmap.createScaledBitmap(frame, SampleWidth, SampleHeight, true)
+    val pixels = IntArray(SampleWidth * SampleHeight)
+    try {
+        sample.getPixels(pixels, 0, SampleWidth, 0, 0, SampleWidth, SampleHeight)
+    } finally {
+        if (sample !== frame) sample.recycle()
+    }
+    val edges = videoBackdropColors(pixels, SampleWidth, SampleHeight, brightness = 100)
+    return edges[0] to edges[1]
 }
 
 internal fun videoBackdropColors(pixels:IntArray,width:Int,height:Int,brightness:Int=DefaultBackdropBrightness):Array<IntArray> {

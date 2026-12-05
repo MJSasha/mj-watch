@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="watch_backdrop_preview">Preview</string>
     <string name="watch_video_backdrop">Video backlight</string>
     <string name="watch_color_video_bars">Color the bars</string>
     <string name="watch_backdrop_brightness">Brightness</string>
@@ -282,7 +283,6 @@
     <string name="watch_off">"Off"</string>
     <string name="watch_automatic">"Automatic"</string>
     <string name="watch_subtitles">"Subtitles"</string>
-    <string name="watch_these_preferences_apply_to_future_playback_you">"These preferences apply to future playback. You can also change tracks in the player."</string>
     <string name="watch_preferred_quality">"Preferred quality"</string>
     <string name="watch_any">"Any"</string>
     <string name="watch_suggest_connecting_to_a_tv">"Suggest connecting to a TV"</string>
