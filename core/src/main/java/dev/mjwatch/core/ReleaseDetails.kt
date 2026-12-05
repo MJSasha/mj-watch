@@ -12,8 +12,9 @@ private val seasonPatterns=listOf(
 private val seasonBeforeLabel=Regex("(?iu)(?<![\\p{L}\\p{N}])S?($SEASON_NUMBERS)\\s*$")
 private val seasonAfterLabel=Regex("(?iu)^\\s*[: №]*S?($SEASON_NUMBERS)(?![0-9])")
 private val seasonLabel=Regex("(?iu)(?<![\\p{L}\\p{N}])(?:сезон(?:ы|ов|а)?|seasons?)(?!\\p{L})")
-private val episodeMarker=Regex("(?iu)(?:S[0-9]{1,2}\\s*E|(?<![a-z])E|[0-9]{1,2}x|серия\\s*[: №]*|эпизод\\s*[: №]*|episode\\s*[: №]*)([0-9]{1,4})(?![0-9])")
+private val episodeMarker=Regex("(?iu)(?:S[0-9]{1,2}\\s*E|(?<![a-z])E|(?<![0-9])[0-9]{1,2}x|серия\\s*[: №]*|эпизод\\s*[: №]*|episode\\s*[: №]*)([0-9]{1,4})(?![0-9])")
 private val episodePrefix=Regex("^([0-9]{1,3})(?:[ ._-]|$)")
+private val episodeAfterTitle = Regex("""(?i)\s+[-–]\s+(\d{1,3})(?:v\d+)?(?=\s*(?:\[|\(|$))""")
 
 fun releaseResolution(title:String):String {
     val value=resolutionPattern.find(title)?.value?.lowercase()
@@ -67,7 +68,7 @@ fun episodeNumber(path:String):EpisodeNumber {
     val name=normalized.substringAfterLast('/').substringBeforeLast('.')
     val season=normalized.split('/').asReversed().firstNotNullOfOrNull {seasonNumbers(it).singleOrNull()}
     val marked=episodeMarker.find(name)?.groupValues?.get(1)?.toIntOrNull()
-    val plain=episodePrefix.find(name)?.groupValues?.get(1)?.toIntOrNull()
+    val plain=(episodePrefix.find(name) ?: episodeAfterTitle.find(name))?.groupValues?.get(1)?.toIntOrNull()
     return EpisodeNumber(season,marked ?: plain)
 }
 

@@ -37,4 +37,15 @@ class DecoderFallbackTest {
         assertTrue(fallback.tryCompatibility("decoder",false,format))
         assertFalse(fallback.tryCompatibility("decoder",false,format))
     }
+    @Test fun alternateDecoderProbeKeepsHevcStreamParametersAndSkipsOnlyTheClearRangeExtensionsProfile() {
+        val original = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265)
+            .setCodecs("hvc1.4.10.H120.9C.08").setWidth(1920).setHeight(1080)
+            .setInitializationData(listOf(byteArrayOf(1, 2))).build()
+        val probe = original.alternateDecoderCapabilityFormat(secure = false)
+        assertEquals(original.buildUpon().setCodecs(null).build(), probe)
+        assertEquals("hvc1.4.10.H120.9C.08", original.codecs)
+        assertSame(original, original.alternateDecoderCapabilityFormat(secure = true))
+        val main10 = original.buildUpon().setCodecs("hvc1.2.4.L120").build()
+        assertSame(main10, main10.alternateDecoderCapabilityFormat(secure = false))
+    }
 }

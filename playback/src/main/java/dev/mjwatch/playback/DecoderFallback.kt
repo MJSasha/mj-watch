@@ -19,10 +19,6 @@ internal fun PlaybackException.failedMediaCodec()=generateSequence<Throwable>(th
 
 /** Exclusions last only for this file. Reads also happen on ExoPlayer's playback thread. */
 internal class DecoderFallback(private val delegate:MediaCodecSelector=MediaCodecSelector.DEFAULT):MediaCodecSelector {
-    private companion object {
-        val HEVC_RANGE_EXTENSIONS = Regex("^(?:hvc1|hev1)\\.[ABC]?4\\.")
-    }
-
     enum class Recovery { SAME_DECODER, ALTERNATE_DECODER, SOFTWARE_AAC }
     var lastRecovery: Recovery? = null
         private set
@@ -38,9 +34,8 @@ internal class DecoderFallback(private val delegate:MediaCodecSelector=MediaCode
     fun tryCompatibility(name:String?,supported:Boolean,format:Format?=null):Boolean {
         // Media3 rejects HEVC Range Extensions at profile parsing. A runtime error identifies
         // a decoder that already initialized, so allow one synchronous retry for this profile.
-        val hevcRangeExtensions = format?.sampleMimeType == MimeTypes.VIDEO_H265 &&
-            format.codecs?.let { HEVC_RANGE_EXTENSIONS.containsMatchIn(it) } == true
-        if(name.isNullOrBlank()||(!supported&&!hevcRangeExtensions)||compatibilityTried||name in failed)return false
+        if(name.isNullOrBlank()||(!supported&&format?.isClearHevcRangeExtensions()!=true)||
+            compatibilityTried||name in failed)return false
         compatibilityTried=true
         return true
     }
@@ -93,11 +88,23 @@ internal class DecoderFallback(private val delegate:MediaCodecSelector=MediaCode
             return true
         }
         val candidates = runCatching {
+            val capabilityFormat = format.alternateDecoderCapabilityFormat(codec.secure)
             MediaCodecUtil.getDecoderInfosSoftMatch(this,format,codec.secure,codec.tunneling)
-                .filter { it.isFormatSupported(context, format) }.map { it.name }
+                .filter { it.isFormatSupported(context, capabilityFormat) }.map { it.name }
         }.getOrDefault(emptyList())
         return excludeFailed(codec.name, candidates).also {
             if (it) lastRecovery = Recovery.ALTERNATE_DECODER
         }
     }
 }
+
+private val hevcRangeExtensions = Regex("^(?:hvc1|hev1)\\.[ABC]?4\\.")
+
+private fun Format.isClearHevcRangeExtensions(): Boolean =
+    drmInitData == null && sampleMimeType == MimeTypes.VIDEO_H265 &&
+        codecs?.let(hevcRangeExtensions::containsMatchIn) == true
+
+internal fun Format.alternateDecoderCapabilityFormat(secure: Boolean): Format =
+    // Media3 rejects this profile before checking platform capabilities. Probe another HEVC
+    // decoder's size/rate support after a runtime failure, keeping the original stream config.
+    if (!secure && isClearHevcRangeExtensions()) buildUpon().setCodecs(null).build() else this

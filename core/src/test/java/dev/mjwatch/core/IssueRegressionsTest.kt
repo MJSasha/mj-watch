@@ -43,6 +43,18 @@ class IssueRegressionsTest {
         assertEquals(EpisodeNumber(2,10),episodeNumber("Show S01-S03/Season 2/10.mkv"))
         assertEquals(EpisodeNumber(1,10),episodeNumber("Show S01E01-E10/10.mkv"))
     }
+    @Test fun animeEpisodeNumbersAfterTheTitleInheritTheReleaseSeason() {
+        val files = listOf(2, 1).map { episode ->
+            val number = episode.toString().padStart(2, '0')
+            TorrentFile(episode, "Shangri-La Frontier/Shangri-La Frontier - $number [BDRip 1080p HEVC 10bits FLAC].mkv", 10)
+        }
+        val sorted = sortedVideoFiles(files)
+        assertEquals(listOf(1, 2), sorted.map { episodeNumber(it.path).episode })
+        assertEquals(sorted, seasonDownloadFiles(sorted, "Фронтир Шангри-ла (S1) [BDRip]", 1))
+        assertEquals(sorted.last(), nextEpisodeFile(sorted, sorted.first().path))
+        assertEquals(EpisodeNumber(null, 3), episodeNumber("Anime - 03v2 [1920x1080].mkv"))
+        assertEquals(EpisodeNumber(null, null), episodeNumber("Movie - 2026 [1080p].mkv"))
+    }
     @Test fun historyGroupsReleasesUnderFilmAndKeepsLatestProgress() {
         val film=Metadata("tmdb:movie:7","Фильм","poster","Описание")
         val records=listOf(LibraryEntry(film.id,film.title,"TMDB",1,metadataId=film.id),
