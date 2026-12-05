@@ -1228,9 +1228,10 @@ private const val PosterAspectRatio = 2f / 3f
     action:(@Composable BoxScope.()->Unit)?=null,
     progress:(@Composable ()->Unit)?=null,
     compactCaption:Boolean=false,
+    artworkAlignment:Alignment=Alignment.Center,
 ) {
     CinematicArtworkTile(title,subtitle,artworkTag,PosterAspectRatio,action,progress,compactCaption) { modifier ->
-        Artwork(metadata,config,modifier,backdrop=true,demo=demo,alignment=Alignment.Center,posterFirst=true)
+        Artwork(metadata,config,modifier,backdrop=true,demo=demo,alignment=artworkAlignment,posterFirst=true)
     }
 }
 
@@ -1963,7 +1964,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             val frame = if(tv) Modifier.padding(TvPosterClearance).tvPosterFocus(focused) else Modifier
             Box(frame) {
                 CinematicTitleTile(metadata,config,e.title,if(compact) "" else subtitle,"library-poster-${e.id}",demo=demoArt,
-                    compactCaption=compact,
+                    compactCaption=compact,artworkAlignment=Alignment.TopCenter,
                     progress=playbackProgress,action=if(showMenu&&!tv) {{
                         IconButton(onClick={menu=true},modifier=Modifier.align(Alignment.TopEnd)) {
                             Icon(Icons.Outlined.MoreVert,appText(R.string.watch_actions_for_1, e.title),

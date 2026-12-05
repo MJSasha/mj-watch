@@ -1,7 +1,10 @@
 package dev.mjwatch.mobile
 
 import android.animation.ValueAnimator
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -36,6 +39,44 @@ class AdaptiveLayoutTest {
   Assert.assertTrue(device.takeScreenshot(File(dir,"$name.png")))
  }
  @After fun restoreRotation(){device.setOrientationNatural();device.unfreezeRotation()}
+ @Test fun watchlistAlignsShortPostersToTheTopOfTheCard() {
+  val context=InstrumentationRegistry.getInstrumentation().targetContext
+  val settings=Settings(context)
+  val config=Config(demo=true,theme="dark",metadataProvider="tmdb",connectionMode="managed",
+      managedUrl="https://127.0.0.1:1",serverId="poster-alignment",userId="fixture")
+  val color=0xFF297BB5.toInt()
+  val poster=File.createTempFile("short-watchlist-poster", ".png", context.cacheDir)
+  val bitmap=Bitmap.createBitmap(120,140,Bitmap.Config.ARGB_8888)
+  try {
+   bitmap.eraseColor(color)
+   poster.outputStream().use {Assert.assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
+  } finally { bitmap.recycle() }
+  val title=Metadata("tmdb:movie:990000020","Фильм с коротким постером",poster.toURI().toString(),null)
+  val entry=LibraryEntry("short-poster",title.title,"Тестовый каталог",bookmarked=true,metadataId=title.id)
+  val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
+      .addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
+  try {
+   runBlocking {
+    db.dao().put(CachedMetadata("${config.scope}:${title.id}",title.json(),System.currentTimeMillis()))
+    db.syncDao().pull(config.scope,listOf(SyncEntity(config.scope,"favorite",entry.id,entry.syncJson().toString(),1)),
+     SyncCursor(config.scope,"fixture",1))
+    settings.save(config)
+   }
+   val model=ui.runOnIdle {ViewModelProvider(ui.activity)[WatchModel::class.java]}
+   ui.waitUntil(10000) {model.scopedLibrary.value.entries.any {it.id==entry.id}}
+   ui.runOnIdle {model.page("library")}
+   ui.onNodeWithTag("library-overview").performScrollToNode(hasTestTag("library-${entry.id}"))
+   val artwork=ui.onNodeWithTag("library-poster-${entry.id}",useUnmergedTree=true).assertIsDisplayed()
+   ui.waitUntil(10000) {
+    val pixels=artwork.captureToImage().toPixelMap()
+    pixels[pixels.width/2,(pixels.height*.05f).toInt()]==Color(color)
+   }
+  } finally {
+   runBlocking {settings.save(Config(demo=true,theme="dark"))}
+   db.close()
+   poster.delete()
+  }
+ }
  @Test fun wideHomeAndLibraryUseTheAvailableColumns() {
   val resources=ui.activity.resources
   Assume.assumeTrue(resources.configuration.screenWidthDp>=920 && resources.configuration.fontScale<=1f)
