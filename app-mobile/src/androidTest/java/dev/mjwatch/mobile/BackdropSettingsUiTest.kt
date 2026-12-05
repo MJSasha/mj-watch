@@ -23,7 +23,7 @@ class BackdropSettingsUiTest {
 
     @get:Rule(order = 0)
     val seed = object : ExternalResource() {
-        override fun before() = runBlocking {
+        override fun before() = runBlocking<Unit> {
             val context = instrumentation.targetContext
             context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
             Settings(context).apply {
