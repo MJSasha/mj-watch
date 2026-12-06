@@ -40,9 +40,6 @@
     <string name="core_the_link_does_not_match_the_saved_36">"Ссылка не совпадает с сохранённым сертификатом сервера. Попросите владельца проверить приглашение."</string>
     <string name="core_the_server_returned_a_redirect_ask_the">"Сервер перенаправляет запрос. Попросите владельца проверить адрес."</string>
     <string name="core_the_invitation_certificate_could_not_be_verified">"Не удалось проверить сертификат приглашения"</string>
-    <string name="core_the_server_returned_an_unexpected_response_instead">"Ожидался JacRed JSON, получен другой ответ сервера"</string>
-    <string name="core_the_response_has_no_results_field_check">"В ответе нет Results. Проверьте API JacRed"</string>
-    <string name="core_the_jacred_response_exceeds_the_limit_of">"Ответ JacRed превышает лимит 500 раздач"</string>
     <string name="core_season_episode">"Сезон %1$s · Серия %2$s"</string>
     <string name="core_episode">"Серия %1$s"</string>
     <string name="core_mjwatch_requires_https">"MJWatch требует HTTPS"</string>
@@ -95,7 +92,6 @@
     <string name="core_empty_response">"Пустой ответ"</string>
     <string name="core_the_response_exceeds_the_size_limit">"Ответ превышает лимит"</string>
     <string name="core_dtds_are_blocked">"DTD запрещён"</string>
-    <string name="core_expected_torznab_caps_xml_for_jacred_choose">"Ожидался Torznab caps XML. Для JacRed выберите JacRed JSON"</string>
     <string name="core_torznab_check_the_api_key">"Torznab: проверьте API-ключ"</string>
     <string name="core_expected_torznab_rss_check_the_search_api">"Ожидался Torznab RSS. Проверьте API поиска"</string>
     <string name="core_torznab_check_the_api_key_and_access">"Torznab: проверьте API-ключ или доступ к источнику"</string>
@@ -105,13 +101,10 @@
     <string name="core_update_mjwatch_server_to_select_prowlarr">"Для выбора Prowlarr обновите сервер MJWatch"</string>
     <string name="core_the_results_have_expired_search_again">"Результаты устарели. Повторите поиск."</string>
     <string name="core_update_mjwatch_server_to_search_for_releases">"Обновите сервер MJWatch для поиска раздач."</string>
-    <string name="core_check_the_connection_later_or_enter_a">"Проверьте подключение позже или укажите другой адрес Jackett / JacRed."</string>
-    <string name="core_check_the_api_key_and_access_permissions">"Проверьте API-ключ и права доступа в настройках Jackett / JacRed."</string>
+    <string name="core_check_the_api_key_and_access_permissions">"Проверьте API-ключ и права доступа в настройках источника."</string>
     <string name="core_rejected_the_release_search_http">"%1$s отклонил поиск раздач (HTTP %2$s). %3$s"</string>
     <string name="core_invalid_indexer_id">"Некорректный ID индексатора"</string>
     <string name="core_prowlarr_torrent_trackers_are_configured">"Prowlarr: торрент-трекеры настроены"</string>
-    <string name="core_built_in_jacred_is_responding">"Внутренний JacRed отвечает"</string>
-    <string name="core_jacred_json_connection_verified">"JacRed JSON: подключение проверено"</string>
     <string name="core_verified_sources">"%1$s: проверено источников %2$s"</string>
     <string name="core_add_indexers_in_settings">"Добавьте индексаторы в настройках"</string>
     <string name="core_request_timed_out">"%1$s: Время ожидания истекло"</string>
@@ -133,17 +126,10 @@
     <string name="core_enable_a_torrent_tracker_that_supports_search">"Включите торрент-трекер с поддержкой поиска в Prowlarr."</string>
     <string name="core_prowlarr_did_not_return_the_release_search">"Prowlarr не вернул раздачу. Повторите поиск или проверьте настройки трекера."</string>
     <string name="core_set_up_a_release_source_under_my">"Настройте источник раздач в разделе «Мой сервер → Поиск раздач»."</string>
-    <string name="core_built_in_jacred_is_not_responding_check">"Внутренний JacRed не отвечает. Проверьте его состояние в настройках сервера."</string>
-    <string name="core_jacred_did_not_return_catalog_statistics_try">"JacRed не вернул статистику каталога. Повторите попытку."</string>
-    <string name="core_starting_jobs_manually_is_currently_unavailable_load">"Ручной запуск пока недоступен. Загрузите и примените настройки JacRed."</string>
-    <string name="core_enable_tracker_collection_in_jacred_settings">"Включите сбор с трекеров в настройках JacRed."</string>
     <string name="core_collection_is_already_running">"Сбор уже выполняется."</string>
-    <string name="core_jacred_did_not_return_the_list_of">"JacRed не вернул список фоновых задач."</string>
     <string name="core_this_job_cannot_be_started_manually">"Ручной запуск этой задачи недоступен."</string>
     <string name="core_this_tracker_cannot_be_started_right_now">"Для этого трекера запуск сейчас недоступен. Проверьте настройки сбора."</string>
     <string name="core_a_background_job_is_already_running_for">"На этом трекере уже выполняется фоновая задача."</string>
-    <string name="core_jacred_could_not_sign_in_to_the">"JacRed не смог войти на трекер. Проверьте учётные данные в админке JacRed."</string>
-    <string name="core_jacred_did_not_confirm_the_start_check">"JacRed не подтвердил запуск. Проверьте список фоновых задач."</string>
     <string name="core_tmdb_rejected_the_key_the_previous_key">"TMDB отклонил ключ. Прежний ключ не заменён."</string>
     <string name="core_tmdb_rate_limit_reached_try_again_in">"TMDB ограничил запросы. Повторите через %1$s с."</string>
     <string name="core_tmdb_rate_limit_reached_try_again_later">"TMDB ограничил запросы. Повторите позже."</string>
@@ -275,4 +261,6 @@
     <string name="core_release_voice_two">Двухголосая</string>
     <string name="core_release_voice_one">Одноголосая</string>
     <string name="core_release_voice_original">Оригинал</string>
+    <string name="core_expected_torznab_caps_xml">Ожидался Torznab caps XML.</string>
+    <string name="core_prowlarr_tracker_update_failed">Prowlarr не подтвердил изменение. Обновите список трекеров.</string>
 </resources>

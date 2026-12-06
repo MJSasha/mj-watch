@@ -7,12 +7,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.*
 import org.json.JSONObject
@@ -27,12 +24,8 @@ import org.json.JSONObject
  val selectedMode=torrCacheUsesDisk(draft)
  val budget=torrCacheBudget(snapshot,draft)
  SettingsCard(appText(R.string.management_video_cache),Icons.Outlined.Memory,tv){
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-   Text(appText(R.string.management_mode_reported_by_the_server),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-   Text(when(savedMode){true->appText(R.string.management_disk);false->appText(R.string.management_ram);null->appText(R.string.management_unknown)},style=MaterialTheme.typography.labelLarge)
-  }
-  Text(appText(R.string.management_where_to_store_downloaded_video_segments),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
   SettingsChoiceTabs(appText(R.string.management_in_memory),Icons.Outlined.Memory,appText(R.string.management_on_disk),Icons.Outlined.Storage,selectedMode,tv){change("UseDisk",it)}
+  if(selectedMode==true)field("TorrentsSavePath")
   if(selectedMode!=savedMode)Text(appText(R.string.management_the_mode_will_change_after_saving),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
   if(budget!=null){
    val free=budget.optLong("availableBytes")/1048576
@@ -58,18 +51,18 @@ import org.json.JSONObject
   snapshot.optJSONObject("resources")?.optInt("plannedTorrents",0)?.takeIf{budget!=null&&it>0}?.let{count->Text(appText(R.string.management_the_estimated_maximum_assumes_releases_and, count.toString()),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
   field("PreloadCache")
  }
- var network by rememberSaveable{mutableStateOf(false)}
- SettingsGroup(tv){
-  SettingsActionRow(Icons.Outlined.Lan,appText(R.string.management_network),if(network)appText(R.string.management_hide_options) else appText(R.string.management_connections_and_speed),tv){network=!network}
-  if(network)Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){field("ConnectionsLimit");field("DownloadRateLimit");field("UploadRateLimit")}
+ SettingsDisclosure(appText(R.string.management_network),appText(R.string.management_connections_and_speed),Icons.Outlined.Lan,tv) {
+  field("ConnectionsLimit")
+  field("DownloadRateLimit")
+  field("UploadRateLimit")
  }
- var advanced by rememberSaveable{mutableStateOf(false)}
- val basic=setOf("UseDisk","CacheSize","PreloadCache","ConnectionsLimit","DownloadRateLimit","UploadRateLimit")
- SettingsGroup(tv){
-  SettingsActionRow(Icons.Outlined.Tune,appText(R.string.management_advanced_settings),if(advanced)appText(R.string.management_hide_options) else appText(R.string.management_read_ahead_protocols_and_storage),tv){advanced=!advanced}
-  if(advanced)Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-   all.filter{it.optString("name") !in basic&&draft.has(it.optString("name"))}.forEach{TorrInput(snapshot,draft,it,tv){value->change(it.getString("name"),value)}}
-   TextButton(onClick=onDefaults,modifier=Modifier.tvFocusRing(tv)){Icon(Icons.Outlined.RestartAlt,null);Spacer(Modifier.width(8.dp));Text(appText(R.string.management_factory_settings))}
+ val grouped=setOf("UseDisk","TorrentsSavePath","CacheSize","PreloadCache","ConnectionsLimit","DownloadRateLimit","UploadRateLimit")
+ SettingsDisclosure(appText(R.string.management_advanced_settings),appText(R.string.management_read_ahead_protocols_and_storage),Icons.Outlined.Tune,tv) {
+  all.map {it.getString("name")}.filterNot {it in grouped}.forEach {field(it)}
+  TextButton(onClick=onDefaults,modifier=Modifier.tvFocusRing(tv)) {
+   Icon(Icons.Outlined.RestartAlt,null)
+   Spacer(Modifier.width(8.dp))
+   Text(appText(R.string.management_factory_settings))
   }
  }
 }

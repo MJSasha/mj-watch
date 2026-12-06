@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install and select the managed Prowlarr service over owner SSH."""
+"""Install and inspect the managed Prowlarr service."""
 import grp
 import hashlib
 import json
@@ -14,8 +14,6 @@ import sys
 import tempfile
 import time
 from urllib.request import ProxyHandler, Request, build_opener
-
-from jacred import atomic, load
 
 VERSION = '3.1.0.5799'
 ASSETS = {
@@ -32,6 +30,26 @@ ENV = CONTROL / 'environment'
 OPERATION = CONTROL / 'status.json'
 ACCESS = Path('/etc/mjwatch/search-provider.json')
 JOB = 'mjwatch-prowlarr-install.service'
+
+
+def atomic(path, content, mode=0o600, group=0):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        temp = Path(f.name)
+        try:
+            os.fchmod(f.fileno(), mode)
+            os.fchown(f.fileno(), 0, group)
+            f.write(content.encode())
+            f.flush()
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def load(path, default):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return default
 
 
 def systemctl(*args):
@@ -60,6 +78,7 @@ def status():
     installed = BINARY.is_file() and UNIT.is_file()
     running = installed and active(UNIT.name)
     ready = False
+    trackers = []
     configured = False
     if running:
         try:
@@ -75,7 +94,10 @@ def status():
     elif operation.get('state') == 'running':
         operation = dict(state='failed', code='interrupted')
     return dict(installed=installed, running=running, ready=ready, configured=configured,
-                provider=load(ACCESS, {}).get('provider', 'jacred'), operation=operation)
+                trackers=[dict(id=item['id'], name=item.get('name', ''), enabled=item.get('enable', False),
+                               supportsSearch=item.get('supportsSearch', False))
+                          for item in trackers if item.get('protocol') == 'torrent'],
+                operation=operation)
 
 
 def install():
@@ -163,6 +185,7 @@ WantedBy=multi-user.target
         while time.monotonic() < deadline:
             try:
                 indexers()
+                publish_key()
                 report('complete')
                 return
             except (OSError, ValueError):
@@ -174,20 +197,23 @@ WantedBy=multi-user.target
         report('failed', 'install_failed')
 
 
-def select(provider):
-    current = load(ACCESS, {})
-    if provider == 'prowlarr':
-        if not status()['configured']:
-            return dict(error='indexer_required')
-        current['apiKey'] = key()
-    elif not active('mjwatch-jacred.service') or not load(ACCESS.with_name('jacred-access.json'), {}).get('apiKey'):
-        return dict(error='jacred_unavailable')
-    current['provider'] = provider
-    atomic(ACCESS, json.dumps(current), 0o640, grp.getgrnam('mjwatch').gr_gid)
-    return status()
+def publish_key():
+    atomic(ACCESS, json.dumps(dict(provider='prowlarr', apiKey=key())), 0o640, grp.getgrnam('mjwatch').gr_gid)
 
 
 def main(action):
+    if action == 'migrate':
+        if ENV.is_file() and UNIT.is_file():
+            # Preserve the previously selected provider if this release is rolled back.
+            current = load(ACCESS, {})
+            if current.get('apiKey') != key():
+                current['apiKey'] = key()
+                atomic(ACCESS, json.dumps(current), 0o640, grp.getgrnam('mjwatch').gr_gid)
+        systemctl('disable', '--now', 'mjwatch-jacred-index.timer', 'mjwatch-jacred-index.path',
+                  'mjwatch-jacred-index.service', 'mjwatch-jacred.service')
+        systemctl('stop', 'mjwatch-jacred-operation.service')
+        return {}
+
     if action == 'install':
         CONTROL.mkdir(mode=0o700, exist_ok=True)
         if not active(JOB):
@@ -200,8 +226,6 @@ def main(action):
     if action == 'run':
         install()
         return {}
-    if action in ('prowlarr', 'jacred'):
-        return select(action)
     return status()
 
 

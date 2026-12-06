@@ -30,7 +30,6 @@ fun HttpUrl.child(path: String): HttpUrl = newBuilder().addPathSegments(path.tri
 fun HttpUrl.origin() = "$scheme://$host:$port"
 private fun localAddress(a: InetAddress) = a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress
 class NetworkPolicyFailure(message:String):IOException(message)
-fun Config.usesJacred():Boolean = releaseApi=="jacred" || (releaseApi=="auto" && runCatching {endpoint(jackett).host in setOf("jac.red","www.jac.red")}.getOrDefault(false))
 internal fun defaultTorznabPath(api:String, source:String) =
     if(api=="prowlarr") "/$source/api" else "/api/v2.0/indexers/$source/results/torznab/api"
 internal fun Config.searchIndexerIds() = indexers.split(',').map {it.trim()}.filter {it.isNotEmpty()}.distinct()
@@ -112,7 +111,7 @@ object TorznabXml {
     }
     fun caps(xml: String): Caps {
         val p=parser(xml); var max=50; var offset=false; val categories=mutableListOf<String>()
-        p.nextTag();require(p.name in setOf("caps","error")) {appTextOr(R.string.core_expected_torznab_caps_xml_for_jacred_choose, "Ожидался Torznab caps XML. Для JacRed выберите JacRed JSON")}
+        p.nextTag();require(p.name in setOf("caps","error")) {appTextOr(R.string.core_expected_torznab_caps_xml, "Ожидался Torznab caps XML.")}
         while(p.eventType!=XmlPullParser.END_DOCUMENT) {
             if(p.eventType==XmlPullParser.START_TAG) when(p.name) {
                 "error" -> error(appTextOr(R.string.core_torznab_check_the_api_key, "Torznab: проверьте API-ключ"))
@@ -166,28 +165,19 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
         val encoded=java.net.URLEncoder.encode(query,"UTF-8")
         val next=cursor?.let {"&cursor="+java.net.URLEncoder.encode(it,"UTF-8")}.orEmpty()
         val raw=if(config.releaseSearchMode==ReleaseSearchMode.Raw) "&raw=1" else ""
-        if(config.managedSearchProvider==ManagedSearchProvider.JacRed)
-            return api.authorized("search/jacred?indexer=all&query=$encoded$raw")
-        val prowlarr=config.managedSearchProvider==ManagedSearchProvider.Prowlarr
-        val provider=if(prowlarr) "&provider=prowlarr" else ""
         try {
-            val result=api.authorized("search/releases?query=$encoded&pageSize=20$provider$raw$next")
-            if(prowlarr&&result.optString("provider")!="prowlarr") error(appTextOr(R.string.core_update_mjwatch_server_to_select_prowlarr, "Для выбора Prowlarr обновите сервер MJWatch"))
+            val result=api.authorized("search/releases?query=$encoded&pageSize=20&provider=prowlarr$raw$next")
+            check(result.optString("provider")=="prowlarr") {
+                appTextOr(R.string.core_update_mjwatch_server_to_search_for_releases, "Обновите сервер MJWatch для поиска раздач.")
+            }
             return result
-        }
-        catch(e:HttpFailure) {
+        } catch(e:HttpFailure) {
             if(cursor!=null&&e.status==409) throw IOException(appTextOr(R.string.core_the_results_have_expired_search_again, "Результаты устарели. Повторите поиск."),e)
-            if(e.status!=404||cursor!=null)throw e
+            if(e.status==404) throw IOException(appTextOr(R.string.core_update_mjwatch_server_to_search_for_releases, "Обновите сервер MJWatch для поиска раздач."),e)
+            throw e
         }
-        if(prowlarr) error(appTextOr(R.string.core_update_mjwatch_server_to_select_prowlarr, "Для выбора Prowlarr обновите сервер MJWatch"))
-        try {return api.authorized("search/jacred?indexer=all&query=$encoded$raw")}
-        catch(e:HttpFailure) {if(e.status!=404)throw e}
-        error(appTextOr(R.string.core_update_mjwatch_server_to_search_for_releases, "Обновите сервер MJWatch для поиска раздач."))
     }
 
-    private suspend fun jacredReleases(source:String,query:String):List<Release> {
-        return JacredJson.releases(String(read(url(source,"search",query))),source)
-    }
     private suspend fun read(url:HttpUrl):ByteArray {
         val request=Request.Builder().url(url).build()
         return try {
@@ -199,22 +189,18 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
             }
         } catch(e:HttpFailure) {
             if (e.status != 401 && e.status != 403) throw e
-            val guidance = if (url.host.removePrefix("www.") == "jac.red" && apiKey.isBlank() && e.status == 403) {
-                appTextOr(R.string.core_check_the_connection_later_or_enter_a, "Проверьте подключение позже или укажите другой адрес Jackett / JacRed.")
-            } else {
-                appTextOr(R.string.core_check_the_api_key_and_access_permissions, "Проверьте API-ключ и права доступа в настройках Jackett / JacRed.")
-            }
+            val guidance = appTextOr(R.string.core_check_the_api_key_and_access_permissions, "Проверьте API-ключ и права доступа в настройках источника.")
             throw IOException(appTextOr(R.string.core_rejected_the_release_search_http, "${url.host} отклонил поиск раздач (HTTP ${e.status}). $guidance", url.host, e.status, guidance), e)
         }
     }
     private fun url(source: String, type: String, query: String? = null): HttpUrl {
         require(Regex("[A-Za-z0-9_-]+").matches(source)) { appTextOr(R.string.core_invalid_indexer_id, "Некорректный ID индексатора") }
-        val path=if(config.usesJacred()) "/api/v2.0/indexers/$source/results" else config.torznabPaths[source] ?: defaultTorznabPath(config.releaseApi,source);validateTorznabPath(path)
+        val path=config.torznabPaths[source] ?: defaultTorznabPath(config.releaseApi,source);validateTorznabPath(path)
         return endpoint(config.jackett).child(path).newBuilder()
             .apply {
-                if(!config.usesJacred()) addQueryParameter("t",type)
+                addQueryParameter("t",type)
                 if(apiKey.isNotBlank()) addQueryParameter("apikey",apiKey)
-                if(query!=null) addQueryParameter(if(config.usesJacred()) "Query" else "q",query)
+                if(query!=null) addQueryParameter("q",query)
             }.build()
     }
     private suspend fun capabilities(source: String): Caps {
@@ -223,14 +209,8 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
     }
     override suspend fun check(): String {
         if(internalSearch!=null) {
-            val result=managedSearch(internalSearch,"")
-            if(result.optString("provider")=="prowlarr") return appTextOr(R.string.core_prowlarr_torrent_trackers_are_configured, "Prowlarr: торрент-трекеры настроены")
-            JacredJson.releases(result.toString(),"all")
-            return appTextOr(R.string.core_built_in_jacred_is_responding, "Внутренний JacRed отвечает")
-        }
-        if(config.usesJacred()) {
-            sources.forEach {jacredReleases(it,"")}
-            return appTextOr(R.string.core_jacred_json_connection_verified, "JacRed JSON: подключение проверено")
+            managedSearch(internalSearch,"")
+            return appTextOr(R.string.core_prowlarr_torrent_trackers_are_configured, "Prowlarr: торрент-трекеры настроены")
         }
         sources.forEach { capabilities(it) }; return appTextOr(R.string.core_verified_sources, "${if(config.releaseApi=="prowlarr") "Prowlarr" else "Torznab"}: проверено источников ${sources.size}", if(config.releaseApi=="prowlarr") "Prowlarr" else "Torznab", sources.size)
     }
@@ -247,12 +227,8 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
                     if(page>0&&cursor==null) return@withTimeout SearchResult(emptyList())
                     val data=managedSearch(internalSearch,query,cursor)
                     val next=data.optString("nextCursor").takeIf {it.isNotBlank()}
-                    val releases=if(data.optString("provider")=="prowlarr") prowlarrReleases(data)
-                        else JacredJson.releases(data.toString(),source)
+                    val releases=prowlarrReleases(data)
                     return@withTimeout SearchResult(releases,more=next!=null,nextCursor=next)
-                }
-                if(config.usesJacred()) {
-                    return@withTimeout SearchResult(if(page==0) jacredReleases(source,query) else emptyList())
                 }
                 val cap=capabilities(source)
                 if(page>0&&!cap.offset) return@withTimeout SearchResult(emptyList())
@@ -436,19 +412,8 @@ fun safeError(e: Throwable): String = when(e) {
         "prowlarr_unavailable"->appTextOr(R.string.core_prowlarr_is_not_responding_check_the_service, "Prowlarr не отвечает. Проверьте службу на сервере.")
         "prowlarr_not_configured"->appTextOr(R.string.core_ask_your_administrator_to_configure_and_enable, "Попросите администратора настроить и активировать Prowlarr на сервере.")
         "prowlarr_indexer_required"->appTextOr(R.string.core_enable_a_torrent_tracker_that_supports_search, "Включите торрент-трекер с поддержкой поиска в Prowlarr.")
+        "prowlarr_tracker_update_failed"->appTextOr(R.string.core_prowlarr_tracker_update_failed, "Prowlarr не подтвердил изменение. Обновите список трекеров.")
         "prowlarr_download_failed","invalid_release"->appTextOr(R.string.core_prowlarr_did_not_return_the_release_search, "Prowlarr не вернул раздачу. Повторите поиск или проверьте настройки трекера.")
-        "jacred_not_installed"->appTextOr(R.string.core_set_up_a_release_source_under_my, "Настройте источник раздач в разделе «Мой сервер → Поиск раздач».")
-        "jacred_unavailable"->appTextOr(R.string.core_built_in_jacred_is_not_responding_check, "Внутренний JacRed не отвечает. Проверьте его состояние в настройках сервера.")
-        "jacred_stats_unavailable"->appTextOr(R.string.core_jacred_did_not_return_catalog_statistics_try, "JacRed не вернул статистику каталога. Повторите попытку.")
-        "jacred_collect_unavailable"->appTextOr(R.string.core_starting_jobs_manually_is_currently_unavailable_load, "Ручной запуск пока недоступен. Загрузите и примените настройки JacRed.")
-        "jacred_collect_disabled"->appTextOr(R.string.core_enable_tracker_collection_in_jacred_settings, "Включите сбор с трекеров в настройках JacRed.")
-        "jacred_collect_running"->appTextOr(R.string.core_collection_is_already_running, "Сбор уже выполняется.")
-        "jacred_jobs_unavailable"->appTextOr(R.string.core_jacred_did_not_return_the_list_of, "JacRed не вернул список фоновых задач.")
-        "jacred_job_unsupported"->appTextOr(R.string.core_this_job_cannot_be_started_manually, "Ручной запуск этой задачи недоступен.")
-        "jacred_job_disabled"->appTextOr(R.string.core_this_tracker_cannot_be_started_right_now, "Для этого трекера запуск сейчас недоступен. Проверьте настройки сбора.")
-        "jacred_job_busy"->appTextOr(R.string.core_a_background_job_is_already_running_for, "На этом трекере уже выполняется фоновая задача.")
-        "jacred_job_login_required"->appTextOr(R.string.core_jacred_could_not_sign_in_to_the, "JacRed не смог войти на трекер. Проверьте учётные данные в админке JacRed.")
-        "jacred_job_start_failed"->appTextOr(R.string.core_jacred_did_not_confirm_the_start_check, "JacRed не подтвердил запуск. Проверьте список фоновых задач.")
         "credential_rejected","provider_credential_rejected"->appTextOr(R.string.core_tmdb_rejected_the_key_the_previous_key, "TMDB отклонил ключ. Прежний ключ не заменён.")
         "provider_rate_limited"->e.retryAfterSeconds?.let {appTextOr(R.string.core_tmdb_rate_limit_reached_try_again_in, "TMDB ограничил запросы. Повторите через $it с.", it)}
             ?: appTextOr(R.string.core_tmdb_rate_limit_reached_try_again_later, "TMDB ограничил запросы. Повторите позже.")

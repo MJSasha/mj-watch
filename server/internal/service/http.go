@@ -47,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.34"
+var Version = "0.1.35"
 
 type Server struct {
 	maxStreams         int
@@ -70,11 +70,8 @@ type Server struct {
 	tmdbImagePause    time.Time
 	remoteMu          sync.Mutex
 	cpu               resources.CPUSampler
-	jacredStatsMu     sync.Mutex
-	jacredRefresh     string
 	prowlarrPages     map[string]prowlarrSnapshot
 	managementSocket  string
-	searchWebSessions map[string]searchWebSession
 	searchWebClients  map[string]int
 	clientDiagnostics chan diagnosticBatch
 }
@@ -248,8 +245,6 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.releaseSearch(w, r, i)
 	case path == "search/prowlarr-download" && r.Method == "GET":
 		s.prowlarrDownload(w, r)
-	case path == "search/jacred" && r.Method == "GET":
-		s.jacredSearch(w, r)
 	case path == "me" && r.Method == "GET":
 		var name string
 		s.DB.QueryRow("SELECT name FROM users WHERE id=?", i.User).Scan(&name)

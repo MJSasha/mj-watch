@@ -331,12 +331,9 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
   }
  }
 
- internal fun searchAdminSocket(service:String,id:String?,listener:WebSocketListener):WebSocket {
-  require(service in setOf("jacred","prowlarr"))
-  val url=base.child("api/v1/admin/host/$service/websocket").newBuilder()
-   .apply {if(id!=null)addQueryParameter("id",id)}.build()
-  return client.newWebSocket(Request.Builder().url(url).header("Authorization","Bearer ${access()}").build(),listener)
- }
+ internal fun searchAdminSocket(listener:WebSocketListener):WebSocket =
+  client.newWebSocket(Request.Builder().url(base.child("api/v1/admin/host/prowlarr/websocket"))
+   .header("Authorization","Bearer ${access()}").build(),listener)
 
  internal suspend fun prowlarrTorrent(token:String):ByteArray {
   require(token.length<=8192&&token.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) {appTextOr(R.string.core_invalid_release_link, "Некорректная ссылка на раздачу")}

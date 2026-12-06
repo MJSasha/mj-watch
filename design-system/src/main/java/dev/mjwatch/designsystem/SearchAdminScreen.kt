@@ -48,7 +48,6 @@ import kotlinx.coroutines.CancellationException
 @Composable
 internal fun SearchAdminScreen(
     tv: Boolean,
-    service: String,
     onClose: () -> Unit,
     connect: suspend ((SearchAdminAddress) -> Unit) -> Unit,
 ) {
@@ -93,12 +92,12 @@ internal fun SearchAdminScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(appText(R.string.management_admin_console, service.toString()), style = MaterialTheme.typography.titleLarge)
+                Text(appText(R.string.management_prowlarr_tracker_settings), style = MaterialTheme.typography.titleLarge)
                 Action(appText(R.string.management_close), tv, Modifier.tvDialogStartFocus(tv), secondary = true, onClick = onClose)
             }
             val connection = address
             if (connection != null && error.isBlank()) {
-                SearchAdminWebView(connection, service, Modifier.weight(1f)) { error = it }
+                SearchAdminWebView(connection, Modifier.weight(1f)) { error = it }
             } else if (error.isNotBlank()) {
                 Text(error, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
             } else {
@@ -111,7 +110,7 @@ internal fun SearchAdminScreen(
 
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun SearchAdminWebView(address: SearchAdminAddress, service: String, modifier: Modifier, onError: (String) -> Unit) {
+private fun SearchAdminWebView(address: SearchAdminAddress, modifier: Modifier, onError: (String) -> Unit) {
     val cookies = remember { CookieManager.getInstance() }
     fun belongsToTunnel(uri: Uri): Boolean =
         uri.scheme == "http" && uri.host == "127.0.0.1" && uri.port == address.port && uri.userInfo == null
@@ -136,13 +135,13 @@ private fun SearchAdminWebView(address: SearchAdminAddress, service: String, mod
                         )
 
                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                        if (request.isForMainFrame) onError(appText(R.string.management_could_not_open_the_web_admin, service.toString()))
+                        if (request.isForMainFrame) onError(appText(R.string.management_could_not_open_the_web_admin, "Prowlarr"))
                     }
 
                     override fun onReceivedHttpError(
                         view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse,
                     ) {
-                        if (request.isForMainFrame) onError(appText(R.string.management_the_web_admin_console_returned_http, service.toString(), (errorResponse.statusCode).toString()))
+                        if (request.isForMainFrame) onError(appText(R.string.management_the_web_admin_console_returned_http, "Prowlarr", (errorResponse.statusCode).toString()))
                     }
                 }
                 val browser = this
@@ -152,18 +151,18 @@ private fun SearchAdminWebView(address: SearchAdminAddress, service: String, mod
                     address.origin, "${address.cookie}=${address.token}; Path=/; HttpOnly; SameSite=Strict",
                 ) { stored ->
                     if (browser.tag == true) {
-                        if (stored) browser.loadUrl(if (service == "JacRed") "${address.origin}/settings" else address.origin)
-                        else onError(appText(R.string.management_the_device_could_not_save_the, service.toString()))
+                        if (stored) browser.loadUrl("${address.origin}/indexers")
+                        else onError(appText(R.string.management_the_device_could_not_save_the, "Prowlarr"))
                     }
                 }
             }
         },
         onRelease = { browser ->
             browser.tag = false
-            val names = address.cookie?.takeIf { service == "JacRed" }?.let(::listOf) ?: cookies.getCookie(address.origin).orEmpty()
+            val names = cookies.getCookie(address.origin).orEmpty()
                 .split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
             names.forEach { cookies.setCookie(address.origin, "$it=; Path=/; Max-Age=0") }
-            if (service == "Prowlarr") android.webkit.WebStorage.getInstance().deleteOrigin(address.origin)
+            android.webkit.WebStorage.getInstance().deleteOrigin(address.origin)
             browser.stopLoading()
             browser.destroy()
         },

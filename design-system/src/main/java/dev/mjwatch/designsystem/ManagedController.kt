@@ -111,15 +111,8 @@ class ManagedController(private val context:android.content.Context,private val 
  fun load(path:String)=run {
   val api=api();val me=api.authorized("me")
   if(config().scope!=api.config.scope)throw CancellationException("Account changed")
-  val jacred=path.substringBefore('?')=="admin/jacred"
-  if(jacred&&me.optString("role")!="admin") {mutable.update {it.copy(me=me,data=null)};return@run}
-  val data=try {api.authorized(path)} catch(e:HttpFailure) {
-   if(jacred&&e.status==404&&config().scope==api.config.scope) {
-    mutable.update {it.copy(me=me,data=null)}
-    throw java.io.IOException(appText(R.string.management_for_jacred_diagnostics_update_the_mjwatch),e)
-   }
-   throw e
-  }
+  if(config().scope!=api.config.scope)throw CancellationException("Account changed")
+  val data=api.authorized(path)
   if(config().scope!=api.config.scope)throw CancellationException("Account changed")
   mutable.update {it.copy(me=me,data=data,statusCheckedAt=if(path=="admin/status")System.currentTimeMillis() else it.statusCheckedAt)}
  }
@@ -128,12 +121,6 @@ class ManagedController(private val context:android.content.Context,private val 
   val data=if(path=="history"&&method=="DELETE") SyncEngine(api,db.syncDao()).clearHistory()
    else api.authorized(path,method,body,revision)
   if(config().scope!=api.config.scope)throw CancellationException("Account changed")
-  if(path=="admin/jacred/collect"&&reload!=null) {
-   val fresh=api.authorized(reload)
-   if(config().scope!=api.config.scope)throw CancellationException("Account changed")
-   mutable.update {it.copy(data=fresh)}
-   return@run
-  }
   mutable.update {it.copy(data=data,message=appText(R.string.management_operation_confirmed_by_the_server))}
   if(reload!=null){val fresh=api.authorized(reload);mutable.update {it.copy(data=fresh)}}
  }

@@ -142,7 +142,7 @@ class UiAuditRegressionTest {
         val realHandlers=context.packageManager.queryIntentActivities(intent,0).filter {it.activityInfo.packageName!="com.android.tv.frameworkpackagestubs"}
         Assume.assumeTrue("This case needs a TV without a document provider",realHandlers.isEmpty())
         compose.runOnIdle {model.page("connections")}
-        compose.onNodeWithText("Адрес Jackett / JacRed").assertIsFocused()
+        compose.onNodeWithText("Адрес Prowlarr").assertIsFocused()
         compose.runOnIdle {
             Assert.assertFalse(compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true)
         }

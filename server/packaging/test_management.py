@@ -4,9 +4,11 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from management import execute
+import prowlarr
 from update_supply import unpack
 
 
@@ -21,6 +23,32 @@ class ManagementTests(unittest.TestCase):
             execute('maintenance/status', {'operationId': '../fixture-id'})
         with self.assertRaises(ValueError):
             execute('jacred/exec', {'command': 'synthetic'})
+
+    def test_prowlarr_status_and_key_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('unit', 'binary'):
+                (root / name).touch()
+            (root / 'env').write_text('PROWLARR__AUTH__APIKEY=test-key')
+            upstream = [
+                {'id': 2, 'name': 'Test tracker', 'protocol': 'torrent', 'enable': True,
+                 'supportsSearch': True, 'fields': [{'value': 'private'}]},
+                {'id': 3, 'protocol': 'usenet'},
+            ]
+            with (patch.multiple(prowlarr, ACCESS=root / 'access', ENV=root / 'env',
+                                 UNIT=root / 'unit', BINARY=root / 'binary', OPERATION=root / 'operation'),
+                  patch.object(prowlarr, 'active', return_value=True),
+                  patch.object(prowlarr, 'indexers', return_value=upstream),
+                  patch.object(prowlarr, 'systemctl', return_value=subprocess.CompletedProcess([], 0, b'')),
+                  patch.object(prowlarr.grp, 'getgrnam', return_value=type('Group', (), {'gr_gid': 0})()),
+                  patch.object(prowlarr.os, 'fchown')):
+                prowlarr.publish_key()
+                self.assertEqual(json.loads((root / 'access').read_text())['apiKey'], 'test-key')
+                state = prowlarr.status()
+                self.assertTrue(state['configured'])
+                self.assertEqual(state['trackers'], [
+                    {'id': 2, 'name': 'Test tracker', 'enabled': True, 'supportsSearch': True},
+                ])
 
     def test_bundle_rejects_modified_payload_with_valid_manifest_signature(self):
         with tempfile.TemporaryDirectory() as directory:

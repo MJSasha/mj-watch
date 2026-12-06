@@ -390,7 +390,8 @@ class OfflineDownloads private constructor(private val app: Context) {
         while (true) {
             val stream = gateway.stream(handle, selected)
             val url = if (view == null) stream.uri else stream.uri.toHttpUrl().newBuilder()
-                .setQueryParameter("view", view).setQueryParameter("download", "1").build().toString()
+                .setQueryParameter("view", view).setQueryParameter("download", "1")
+                .setQueryParameter("title", row.item.title.take(160)).build().toString()
             val request = Request.Builder().url(url).apply {
                 stream.headers.forEach { (key, value) -> header(key, value) }
             }.build()

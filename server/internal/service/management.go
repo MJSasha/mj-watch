@@ -23,10 +23,6 @@ var managementRoutes = map[string]string{
 	"maintenance/status": http.MethodGet,
 	"prowlarr/status":    http.MethodGet,
 	"prowlarr/install":   http.MethodPost,
-	"prowlarr/prowlarr":  http.MethodPost,
-	"prowlarr/jacred":    http.MethodPost,
-	"jacred/status":      http.MethodGet,
-	"jacred/start":       http.MethodPost,
 }
 
 func (s *Server) management(w http.ResponseWriter, r *http.Request, route string, i identity) {

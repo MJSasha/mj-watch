@@ -140,7 +140,7 @@ def main():
   unit('mjwatch-torrserver.service','mjwatch-torr',f"/opt/mjwatch/current/torrserver --ip 127.0.0.1 --port {plan['torrPort']} --path /var/lib/torrserver-mjwatch --httpauth",'/var/lib/torrserver-mjwatch')
   unit('mjwatch.service','mjwatch','/opt/mjwatch/current/mjwatch serve /etc/mjwatch/config.json','/var/lib/mjwatch /var/backups/mjwatch')
   for helper in ['maintenance.py','renew.py']:shutil.copyfile(UPLOAD/helper,release/helper);(release/helper).chmod(0o700)
-  for helper in ('jacred.py','prowlarr.py','management.py','update_supply.py'):
+  for helper in ('prowlarr.py','management.py','update_supply.py'):
    if any(entry['path']==helper for entry in manifest['files']):
     shutil.copyfile(UPLOAD/helper,release/helper);(release/helper).chmod(0o700)
   shutil.copyfile(UPLOAD/'operation.py','/opt/mjwatch/operation.py');pathlib.Path('/opt/mjwatch/operation.py').chmod(0o700)

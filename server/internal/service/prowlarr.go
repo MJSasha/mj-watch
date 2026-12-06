@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -24,17 +25,20 @@ const prowlarrPageSize = 20
 
 var prowlarrDownloadPath = regexp.MustCompile(`^/[1-9][0-9]*/download$`)
 
-type searchProvider struct {
-	Provider string
-	APIKey   string
-}
-
-func (s *Server) searchProvider() searchProvider {
-	var provider searchProvider
-	if s.Config.SecretKey != "" {
-		readJacredFile(filepath.Join(filepath.Dir(s.Config.SecretKey), "search-provider.json"), &provider)
+func (s *Server) prowlarrAPIKey() string {
+	if s.Config.SecretKey == "" {
+		return ""
 	}
-	return provider
+	file, err := os.Open(filepath.Join(filepath.Dir(s.Config.SecretKey), "search-provider.json"))
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	var config struct{ APIKey string }
+	if json.NewDecoder(io.LimitReader(file, 64<<10)).Decode(&config) != nil {
+		return ""
+	}
+	return config.APIKey
 }
 
 func prowlarrGet(ctx context.Context, client *http.Client, key, path string) (*http.Response, error) {
@@ -47,27 +51,15 @@ func prowlarrGet(ctx context.Context, client *http.Client, key, path string) (*h
 }
 
 func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identity) {
-	provider := s.searchProvider()
+	key := s.prowlarrAPIKey()
 	params := r.URL.Query()
 	cursor := params.Get("cursor")
 	raw := params.Get("raw") == "1"
-	switch requested := params.Get("provider"); requested {
-	case "":
-	case "prowlarr":
-		provider.Provider = requested
-	default:
+	if requested := params.Get("provider"); requested != "" && requested != "prowlarr" {
 		fail(w, 400, "invalid_search_provider")
 		return
 	}
-	if provider.Provider != "prowlarr" {
-		if cursor != "" {
-			fail(w, 409, "search_expired")
-			return
-		}
-		s.searchJacred(w, r, "all")
-		return
-	}
-	if provider.APIKey == "" {
+	if key == "" {
 		fail(w, 503, "prowlarr_not_configured")
 		return
 	}
@@ -86,7 +78,7 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 		return
 	}
 	owner := i.Session
-	upstream := Hash(provider.APIKey)
+	upstream := Hash(key)
 	if cursor != "" {
 		id, offset, separator := strings.Cut(cursor, ".")
 		start, err := strconv.Atoi(offset)
@@ -114,7 +106,7 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 			Enable, SupportsSearch bool
 			Protocol               string
 		}
-		resp, err := prowlarrGet(ctx, s.Client, provider.APIKey, "/api/v1/indexer")
+		resp, err := prowlarrGet(ctx, s.Client, key, "/api/v1/indexer")
 		if readJSONResponse(resp, err, &indexers) != nil {
 			fail(w, 503, "prowlarr_unavailable")
 			return
@@ -139,7 +131,7 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 		defer cancel()
 		client := *s.Client
 		client.Timeout = 0 // Use the search deadline instead of the shared client timeout.
-		resp, err := prowlarrGet(ctx, &client, provider.APIKey, "/api/v1/search?"+parameters.Encode())
+		resp, err := prowlarrGet(ctx, &client, key, "/api/v1/search?"+parameters.Encode())
 		if readJSONResponse(resp, err, &rows) != nil || rows == nil {
 			fail(w, 503, "prowlarr_unavailable")
 			return
@@ -160,7 +152,7 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 					break
 				}
 				if path := prowlarrProxyPath(raw); path != "" && item.Download == "" {
-					item.Download = prowlarrDownloadToken(provider.APIKey, path)
+					item.Download = prowlarrDownloadToken(key, path)
 				}
 			}
 			if item.Magnet != "" || item.Download != "" {
@@ -261,7 +253,7 @@ func prowlarrDownloadToken(key, path string) string {
 }
 
 func (s *Server) prowlarrDownload(w http.ResponseWriter, r *http.Request) {
-	key := s.searchProvider().APIKey
+	key := s.prowlarrAPIKey()
 	token := r.URL.Query().Get("token")
 	if key == "" || len(token) > 8192 {
 		fail(w, 400, "invalid_release")
@@ -310,4 +302,55 @@ func (s *Server) prowlarrDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(data)
+}
+
+// changeProwlarrTracker updates only the enabled flag, leaving credentials and other settings upstream.
+func (s *Server) changeProwlarrTracker(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ID      int   `json:"id"`
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeLimit(w, r, &input, 1024) {
+		return
+	}
+	if input.ID < 1 || input.Enabled == nil {
+		fail(w, 400, "invalid_request")
+		return
+	}
+	key := s.prowlarrAPIKey()
+	if key == "" {
+		fail(w, 503, "prowlarr_not_configured")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	var indexer struct{ Protocol string }
+	resp, err := prowlarrGet(ctx, s.Client, key, "/api/v1/indexer/"+strconv.Itoa(input.ID))
+	if readJSONResponse(resp, err, &indexer) != nil || indexer.Protocol != "torrent" {
+		fail(w, 502, "prowlarr_tracker_update_failed")
+		return
+	}
+
+	body, _ := json.Marshal(map[string]any{"ids": []int{input.ID}, "enable": *input.Enabled})
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPut, prowlarrOrigin+"/api/v1/indexer/bulk", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Api-Key", key)
+	resp, err = s.Client.Do(req)
+	if err != nil {
+		fail(w, 502, "prowlarr_tracker_update_failed")
+		return
+	}
+	defer resp.Body.Close()
+	var updated []struct {
+		ID     int
+		Enable bool
+	}
+	if resp.StatusCode != http.StatusAccepted ||
+		json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&updated) != nil ||
+		len(updated) != 1 || updated[0].ID != input.ID || updated[0].Enable != *input.Enabled {
+		fail(w, 502, "prowlarr_tracker_update_failed")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	respond(w, 200, map[string]bool{"enabled": *input.Enabled})
 }

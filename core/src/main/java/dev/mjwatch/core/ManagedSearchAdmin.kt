@@ -10,7 +10,6 @@ import java.net.SocketTimeoutException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -25,50 +24,41 @@ import okio.ByteString
 import okio.ByteString.Companion.toByteString
 
 class ManagedSearchAdmin(private val api: ManagedApi) {
-    suspend fun open(prowlarr: Boolean, onReady: (SearchAdminAddress) -> Unit) {
-        val service = if (prowlarr) "prowlarr" else "jacred"
-        val session = if (prowlarr) {
-            check(api.authorized("admin/host/prowlarr/status").optBoolean("ready")) { appTextOr(R.string.core_start_prowlarr_on_the_server, "Запустите Prowlarr на сервере.") }
-            null
-        } else api.authorized("admin/host/jacred/web", "POST")
-        val id = session?.getString("id")
-        try {
-            withContext(Dispatchers.IO) {
-                ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).use { listener ->
-                    listener.soTimeout = 500
-                    val cookie = session?.getString("cookie") ?: "mjwatch_admin_${listener.localPort}"
-                    val token = session?.getString("token") ?: UUID.randomUUID().toString()
-                    val localHost = "127.0.0.1:${listener.localPort}"
-                    onReady(SearchAdminAddress(listener.localPort, cookie, token))
-                    val connections = Semaphore(8)
-                    coroutineScope {
-                        while (isActive) {
-                            val socket = try { listener.accept() } catch (_: SocketTimeoutException) { continue }
-                            if (!connections.tryAcquire()) {
-                                socket.close()
-                                continue
-                            }
-                            launch {
-                                try {
-                                    socket.use { relay(it, service, id, localHost, "$cookie=$token") }
-                                } catch (_: IOException) {
-                                    // A failed WebView connection does not end the administration session.
-                                } finally {
-                                    connections.release()
-                                }
+    suspend fun open(onReady: (SearchAdminAddress) -> Unit) {
+        check(api.authorized("admin/host/prowlarr/status").optBoolean("ready")) {
+            appTextOr(R.string.core_start_prowlarr_on_the_server, "Запустите Prowlarr на сервере.")
+        }
+        withContext(Dispatchers.IO) {
+            ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).use { listener ->
+                listener.soTimeout = 500
+                val cookie = "mjwatch_admin_${listener.localPort}"
+                val token = UUID.randomUUID().toString()
+                val localHost = "127.0.0.1:${listener.localPort}"
+                onReady(SearchAdminAddress(listener.localPort, cookie, token))
+                val connections = Semaphore(8)
+                coroutineScope {
+                    while (isActive) {
+                        val socket = try { listener.accept() } catch (_: SocketTimeoutException) { continue }
+                        if (!connections.tryAcquire()) {
+                            socket.close()
+                            continue
+                        }
+                        launch {
+                            try {
+                                socket.use { relay(it, localHost, "$cookie=$token") }
+                            } catch (_: IOException) {
+                                // A failed WebView connection does not end the administration session.
+                            } finally {
+                                connections.release()
                             }
                         }
                     }
                 }
             }
-        } finally {
-            if (id != null) withContext(NonCancellable) {
-                runCatching { withTimeout(3_000) { api.authorized("admin/host/jacred/web?id=$id", "DELETE") } }
-            }
         }
     }
 
-    private suspend fun relay(socket: Socket, service: String, id: String?, host: String, cookie: String) {
+    private suspend fun relay(socket: Socket, host: String, cookie: String) {
         socket.soTimeout = 5_000
         val input = socket.getInputStream().buffered()
         val header = readHeader(input)
@@ -84,7 +74,7 @@ class ManagedSearchAdmin(private val api: ManagedApi) {
         }
         val opened = CompletableDeferred<Unit>()
         val output = socket.getOutputStream()
-        val ws = api.searchAdminSocket(service, id, object : WebSocketListener() {
+        val ws = api.searchAdminSocket(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { opened.complete(Unit) }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 try { output.write(bytes.toByteArray()) } catch (_: IOException) { webSocket.cancel() }

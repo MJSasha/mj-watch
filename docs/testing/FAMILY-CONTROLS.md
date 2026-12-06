@@ -38,7 +38,6 @@ CI релизного commit отдельно выполняет полный ph
 | Экран | До | После |
 | --- | --- | --- |
 | Обновления | ![Обновления до](family-controls/before/updates.png) | ![Обновления после](family-controls/after/updates.png) |
-| TorrServer | ![TorrServer до](family-controls/before/torrserver.png) | ![TorrServer после](family-controls/after/torrserver.png) |
 
 ### Постоянный градиент и крупный текст
 

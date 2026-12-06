@@ -621,7 +621,7 @@ private fun Modifier.swipeBetweenDestinations(
                                     "settings-storage"->StorageSettings(model)
                                     "settings-backdrop"->VideoBackdropSettings(tv)
                                     "server-users","server-user","server-user-create","server-user-invite","server-user-devices"->UsersScreen(state,model,tv)
-                                    "connection-choice","managed-login","server-overview","server-resources","server-tmdb","server-history","server-retention","server-torr","server-jacred","server-install","server-maintenance","server-update","server-migration"->ServerScreen(state,model,tv,onBack={
+                                    "connection-choice","managed-login","server-overview","server-resources","server-tmdb","server-history","server-retention","server-torr","server-prowlarr","server-install","server-maintenance","server-update","server-migration"->ServerScreen(state,model,tv,onBack={
                                         if(tv&&!state.configured&&page=="connection-choice") exitRequested=true else model.back()
                                     },registerBack={editorBack=it})
                                     "connections"->SettingsScreen(state,model,tv,registerBack={editorBack=it})
@@ -2265,19 +2265,17 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }} else if(section==null)item{Heading(appText(R.string.watch_connections))}
         if(searchSettings) {
             item {ReleaseSearchModeSettings(c,tv,searchModeFocus,::changed)}
-            item {ReleaseSearchProviderSettings(c,tv,::changed)}
         }
         if((!setup||setupStep==1)&&(section==null||searchSettings))item {SettingsCard(if(searchSettings) appText(R.string.watch_connection) else appText(R.string.watch_release_source),Icons.Outlined.Search,tv){
             if(c.managed) {
                 val account by model.managed.state.collectAsStateWithLifecycle()
                 SettingsHint(appText(R.string.watch_the_mjwatch_server_administrator_configures_the_available))
                 if(account.scope==c.scope&&account.me?.optString("role")=="admin") {
-                    Action(appText(R.string.watch_manage_search),tv,secondary=true,icon=Icons.Outlined.Tune){model.page("server-jacred")}
+                    Action(appText(R.string.watch_manage_search),tv,secondary=true,icon=Icons.Outlined.Tune){model.page("server-prowlarr")}
                 }
             } else {
-            if(!searchSettings) Text(appText(R.string.watch_jackett_jacred_finds_releases_to_watch),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(!searchSettings) Text(appText(R.string.watch_search_finds_releases_to_watch),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             val addressLabel=when {
-                !searchSettings -> appText(R.string.watch_jackett_jacred_address)
                 c.releaseApi=="prowlarr" -> appText(R.string.watch_prowlarr_address)
                 else -> appText(R.string.watch_search_provider_address)
             }
@@ -2285,10 +2283,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 urlError(c.jackett) -> appText(R.string.watch_enter_an_http_or_https_address_without)
                 c.releaseApi=="prowlarr" -> appText(R.string.watch_enter_your_prowlarr_base_url)
                 c.releaseApi=="torznab" -> appText(R.string.watch_enter_your_jackett_base_url)
-                else -> appText(R.string.watch_for_example_https_jac_red)
+                else -> appText(R.string.watch_enter_your_jackett_base_url)
             })},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
             SecretField(key,{key=it;model.invalidateChecks()},appText(R.string.watch_api_key_if_required))
-            if(searchSettings&&c.releaseApi=="prowlarr") {
+            if(c.releaseApi=="prowlarr") {
                 NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_prowlarr_indexer_ids))},
                     isError=c.indexers.isNotBlank()&&!c.hasSearchIndexerIds(),supportingText={Text(appText(R.string.watch_enter_numeric_ids_separated_by_commas_for))},
                     modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
@@ -2323,9 +2321,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }}
         if(setup&&setupStep==1&&!c.demo)item {Action(appText(R.string.watch_next_torrserver),false,Modifier.fillMaxWidth(),enabled=!urlError(c.jackett),icon=Icons.Outlined.ArrowForward){setupStep=2}}
         if(section==null)item {SettingsDisclosure(appText(R.string.watch_advanced_settings),appText(R.string.watch_protocol_authentication_catalog_and_theme),Icons.Outlined.Tune,tv){
-            Text(appText(R.string.watch_search_protocol),style=MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("auto" to appText(R.string.watch_auto),"torznab" to "Torznab","jacred" to "JacRed JSON").forEach{(id,label)->Pill(label,c.releaseApi==id,tv){changed(c.copy(releaseApi=id))}}}
-            NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_indexers_optional))},supportingText={Text(appText(R.string.watch_leave_blank_to_use_all_sources))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
+            if(c.releaseApi!="prowlarr") NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_indexers_optional))},supportingText={Text(appText(R.string.watch_leave_blank_to_use_all_sources))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
             NavigationTextField(user,{user=it;model.invalidateChecks()},label={Text(appText(R.string.watch_basic_auth_username_optional))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
             SecretField(password,{password=it;model.invalidateChecks()},appText(R.string.watch_torrserver_password))
             SettingsToggle(appText(R.string.watch_tmdb_catalog),c.metadataProvider=="tmdb",{changed(c.copy(metadataProvider=if(it)"tmdb" else "none"))})

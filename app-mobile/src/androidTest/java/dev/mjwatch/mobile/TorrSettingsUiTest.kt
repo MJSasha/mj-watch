@@ -59,7 +59,7 @@ class TorrSettingsUiTest {
     TorrServerEditor(confirmed,draft,tv,{draft=it;observed=it},{})
    }}
   }}}
-  ui.onNodeWithText("ОЗУ").assertExists()
+  ui.onNodeWithText("В памяти").assertIsSelected()
   ui.onNodeWithText("Свободно в ОЗУ").assertExists()
   ui.onNodeWithText("160 МиБ").assertExists()
   ui.onNodeWithContentDescription("Размер кэша").performTextReplacement("256")
@@ -69,7 +69,7 @@ class TorrSettingsUiTest {
   capture("memory")
   ui.onNodeWithText("На диске").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) {it()}
   ui.onNodeWithText("Режим изменится после сохранения").assertExists()
-  ui.onNodeWithText("ОЗУ").assertExists()
+  ui.onNodeWithText("На диске").assertIsSelected()
   ui.onNodeWithText("Свободно в ОЗУ").assertDoesNotExist()
   ui.onNodeWithText("Свободно на диске").assertExists()
   ui.onNodeWithText("4096 МиБ").assertExists()
@@ -77,8 +77,7 @@ class TorrSettingsUiTest {
   ui.onNodeWithText("256 МиБ").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) {it()}
   ui.runOnIdle{Assert.assertTrue(observed.getBoolean("UseDisk"));Assert.assertEquals(268435456L,observed.getLong("CacheSize"))}
   ui.runOnIdle{confirmed=JSONObject(snapshot.toString()).put("settings",JSONObject(observed.toString()))}
-  ui.onNodeWithText("ОЗУ").assertDoesNotExist()
-  ui.onNodeWithText("Диск").assertExists()
+  ui.onNodeWithText("На диске").assertIsSelected()
   ui.onNodeWithText("Режим изменится после сохранения").assertDoesNotExist()
   capture("disk")
   ui.onNodeWithTag("torr-editor-test").performScrollToNode(hasText("Сеть"))

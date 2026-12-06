@@ -26,12 +26,22 @@ class ContractsTest {
     @Test fun searchPreferencesPreserveLegacyDefaultsAndRoundTripEveryMode() {
         val legacy = decodeConfig("{}")
         assertEquals(ReleaseSearchMode.Balanced, legacy.releaseSearchMode)
-        assertEquals(ManagedSearchProvider.Default, legacy.managedSearchProvider)
-        for (mode in ReleaseSearchMode.entries) for (provider in ManagedSearchProvider.entries) {
-            val config = legacy.copy(releaseSearchMode = mode, managedSearchProvider = provider)
+        for (mode in ReleaseSearchMode.entries) {
+            val config = legacy.copy(releaseSearchMode = mode)
             assertEquals(config, decodeConfig(encodeConfig(config)))
         }
         assertEquals(legacy, decodeConfig("""{"releaseSearch":{"mode":"future","managedProvider":"future"}}"""))
+    }
+    @Test fun retiredSearchConfigKeepsServerAndSearchMode() {
+        val migrated = decodeConfig("""{"jackett":{"baseUrl":"https://jac.red","api":"auto",
+            "indexers":[{"id":"all"}]},"torrServer":{"baseUrl":"http://192.168.0.1:8090"},
+            "releaseSearch":{"mode":"raw","managedProvider":"jacred"}}""")
+        assertEquals("prowlarr", migrated.releaseApi)
+        assertEquals("", migrated.jackett)
+        assertEquals("", migrated.indexers)
+        assertEquals("http://192.168.0.1:8090", migrated.torrServer)
+        assertEquals(ReleaseSearchMode.Raw, migrated.releaseSearchMode)
+        assertEquals(migrated, decodeConfig(encodeConfig(migrated)))
     }
     @Test fun directProwlarrUsesItsTorznabPathsAndKeepsTheLiteralQuery() = runBlocking {
         MockWebServer().use { server ->
@@ -58,55 +68,19 @@ class ContractsTest {
             assertEquals(query, search.queryParameter("q"))
         }
     }
-    @Test fun jacredJsonContractAndConfigRoundTrip() {
-        val items=JacredJson.releases(fixture("jacred.json"),"all")
-        assertEquals(1,items.size);val r=items.single()
-        assertEquals("Sintel • fixture 720p",r.title);assertEquals("Fixture",r.source)
-        assertEquals(0,r.seeds);assertEquals(129241752L,r.size)
-        assertEquals("08ada5a7a6183aae1e09d831df6748d566095a10",r.hash)
-        assertNull(r.download);assertFalse(r.id.contains("magnet"))
-        assertEquals(items,JacredJson.releases(fixture("jacred.json").replace("Results","results"),"all"))
-        assertTrue(runCatching {JacredJson.releases("<html>denied</html>","all")}.isFailure)
-        assertTrue(runCatching {JacredJson.releases("{}","all")}.isFailure)
-        assertTrue(dev.mjwatch.core.Config(jackett="https://jac.red").usesJacred())
-        assertFalse(dev.mjwatch.core.Config(jackett="https://jac.red",releaseApi="torznab").usesJacred())
-        val c=dev.mjwatch.core.Config(jackett="https://custom.invalid/proxy",releaseApi="jacred")
-        assertEquals(c,decodeConfig(encodeConfig(c)))
-    }
     @Test fun rateLimitRetriesLookupOnceAndRespectsLongCooldown()=runBlocking {
         val server=MockWebServer();server.start()
         try {
-            val config=dev.mjwatch.core.Config(jackett=server.url("/").toString(),localHttp=true,releaseApi="jacred")
+            val config=dev.mjwatch.core.Config(jackett=server.url("/").toString(),localHttp=true,releaseApi="prowlarr",indexers="2")
             val repo=TorznabRepository(config,"",guardedClient(config))
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","0"))
-            server.enqueue(MockResponse().setBody(fixture("jacred.json")))
-            assertEquals(1,repo.search("Sintel").releases.size);assertEquals(2,server.requestCount)
+            server.enqueue(MockResponse().setBody("<caps/>"))
+            server.enqueue(MockResponse().setBody(fixture("torznab.xml")))
+            assertEquals(2,repo.search("Sintel").releases.size);assertEquals(3,server.requestCount)
             repeat(2) {server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","0"))}
-            assertTrue(repo.search("Sintel").failures.single().contains("HTTP 429"));assertEquals(4,server.requestCount)
+            assertTrue(repo.search("Sintel").failures.single().contains("HTTP 429"));assertEquals(5,server.requestCount)
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After","60"))
-            assertTrue(repo.search("Sintel").failures.single().contains("60"));assertEquals(5,server.requestCount)
-        } finally {server.shutdown()}
-    }
-    @Test fun jacredEmptyCredentialsAndSourcesUseJsonWithoutCaps()=runBlocking {
-        val server=MockWebServer();server.start()
-        try {
-            val c=dev.mjwatch.core.Config(jackett=server.url("/prefix").toString(),localHttp=true,releaseApi="jacred")
-            val repo=TorznabRepository(c,"",guardedClient(c))
-            server.enqueue(MockResponse().setBody("{\"Results\":[],\"jacred\":true}"));assertTrue(repo.check().contains("JacRed JSON"))
-            server.enqueue(MockResponse().setBody(fixture("jacred.json")));assertEquals(1,repo.search("Sintel тест").releases.size)
-            repeat(2) {index-> val request=server.takeRequest();val url=request.requestUrl!!
-                assertEquals("/prefix/api/v2.0/indexers/all/results",url.encodedPath)
-                assertEquals("MJWatch/0.2.1 (Android)",request.getHeader("User-Agent"))
-                assertNull(url.queryParameter("apikey"));assertNull(url.queryParameter("t"))
-                assertEquals(if(index==0) "" else "Sintel тест",url.queryParameter("Query"))
-            }
-            server.enqueue(MockResponse().setResponseCode(403))
-            val failure=runCatching {repo.check()}.exceptionOrNull()!!
-            assertTrue(safeError(failure).contains("HTTP 403"))
-            assertTrue(safeError(failure).contains("API-ключ"))
-            server.enqueue(MockResponse().setResponseCode(403).setBody("<html>Private proxy error</html>"))
-            assertEquals("all: ${safeError(failure)}",repo.search("Sintel").failures.single())
-            assertEquals(4,server.requestCount)
+            assertTrue(repo.search("Sintel").failures.single().contains("60"));assertEquals(6,server.requestCount)
         } finally {server.shutdown()}
     }
     @Test fun localHttpPolicyReasonSurvivesAsyncFailureAndHtmlIsRejected()=runBlocking {
@@ -118,7 +92,7 @@ class ContractsTest {
             assertTrue(failure is NetworkPolicyFailure);assertTrue(safeError(failure).contains("Разрешить HTTP"));assertEquals(0,server.requestCount)
             assertTrue(runCatching {TorznabXml.caps("<html><body>Login</body></html>")}.isFailure)
             assertTrue(runCatching {TorznabXml.releases("<html/>","all")}.isFailure)
-            val cfg=c.copy(jackett=server.url("/").toString(),localHttp=true)
+            val cfg=c.copy(jackett=server.url("/").toString(),localHttp=true,releaseApi="torznab")
             server.enqueue(MockResponse().setBody("<caps/>"))
             TorznabRepository(cfg,"",guardedClient(cfg)).check()
             assertEquals("/api/v2.0/indexers/all/results/torznab/api",server.takeRequest().requestUrl!!.encodedPath)
@@ -343,7 +317,7 @@ class ContractsTest {
                 val ids=if(request.requestUrl!!.queryParameter("offset")=="2") listOf("b","c") else listOf("a","b")
                 return MockResponse().setBody("<rss><channel>"+ids.joinToString(""){"<item><title>$it</title><guid>$it</guid></item>"}+"</channel></rss>")
             }}
-            val c=dev.mjwatch.core.Config(jackett=server.url("/").toString(),indexers="fixture",localHttp=true)
+            val c=dev.mjwatch.core.Config(jackett=server.url("/").toString(),indexers="fixture",localHttp=true,releaseApi="torznab")
             val repo=TorznabRepository(c,"",guardedClient(c));val first=repo.searchPage("test");val second=repo.searchPage("test",1)
             assertTrue(first.more);assertEquals(1,capRequests);assertEquals(3,(first.releases+second.releases).distinctBy {it.id}.size)
         } finally {server.shutdown()}
@@ -357,7 +331,7 @@ class ContractsTest {
                     path.contains("/bad/") -> MockResponse().setResponseCode(401)
                     else -> MockResponse().setBody(fixture("torznab.xml")) }
             } }
-            val c=dev.mjwatch.core.Config(jackett=server.url("/").toString().trimEnd('/'),indexers="good,bad",localHttp=true)
+            val c=dev.mjwatch.core.Config(jackett=server.url("/").toString().trimEnd('/'),indexers="good,bad",localHttp=true,releaseApi="torznab")
             val r=TorznabRepository(c,"sentinel",guardedClient(c)).search("тест")
             assertEquals(2,r.releases.size);assertEquals(1,r.failures.size)
             server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() { override fun dispatch(request:RecordedRequest)=MockResponse().setBody("<caps/>").setBodyDelay(5,java.util.concurrent.TimeUnit.SECONDS) }

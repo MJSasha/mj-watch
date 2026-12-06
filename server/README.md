@@ -1,6 +1,6 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.34**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
+Go + embedded SQLite WAL. Server version **0.1.35**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
 
 ## Build and trust
 
@@ -9,7 +9,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.34
+export MJWATCH_SERVER_VERSION=0.1.35
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug
@@ -21,7 +21,7 @@ sh server/check.sh
 
 Choose connection → automatic installation. Enter host, root SSH password and optionally SSH port. Independently compare the SSH fingerprint with the provider console before trusting it. The installer accepts Debian and Ubuntu without a VERSION_ID allowlist, including Ubuntu 26.04. It checks actual prerequisites: Python 3.9+, active systemd, apt-get/systemctl/useradd/id/chown, amd64/arm64, at least 500 MB RAM (500,000,000 bytes of total physical memory) and 2 GiB free disk. Package repositories must be usable. Other distributions and derivative IDs are not assumed compatible merely from ID_LIKE. Accepted OS versions are not a live-tested support matrix: actual full installation evidence remains Debian 12 arm64; newer Ubuntu/Debian admission is covered by fixtures. See the acceptance reports.
 
-The app uploads verified files and starts a detached systemd job. Reopening the installation page can resume/query actual state. No terminal is required for the user. Installer creates separate service accounts, loopback-only authenticated TorrServer, a private CA, scoped firewall rules, owner bootstrap, certificate renewal timer and autostart. Existing services/accounts/path conflicts stop installation. Repeating the same version preserves users/data. A version change uses the signed update workflow. Jackett/JacRed and optional TMDB are configured separately.
+The app uploads verified files and starts a detached systemd job. Reopening the installation page can resume/query actual state. No terminal is required for the user. Installer creates separate service accounts, loopback-only authenticated TorrServer, a private CA, scoped firewall rules, owner bootstrap, certificate renewal timer and autostart. Existing services/accounts/path conflicts stop installation. Repeating the same version preserves users/data. A version change uses the signed update workflow. Jackett/Prowlarr and optional TMDB are configured separately.
 
 CA trust is delivered over pinned SSH and applies only to the managed origin. Hostname verification remains enabled. The installer can store encrypted SSH credentials on the device until setup completes. Regular users can use playback and account features through HTTPS.
 
@@ -42,7 +42,7 @@ CA trust is explicitly confirmed and stored only for the imported origin. Import
 * Restore: upload the archive to the server backup directory through trusted administration using a temporary `.part` suffix, then rename it to `.mjwb` after the upload completes and choose its name and passphrase in native maintenance. Staging/integrity/schema checks precede replacement. Sessions/invitations are revoked, epoch changes; clients log in and snapshot again. Original data is retained for failure recovery.
 * Update: select the published version, enter the owner's password and a backup passphrase, and confirm the operation. The server fetches the GitHub release bundle and verifies its signature against the installed key. It then creates an encrypted backup, switches binaries atomically and checks HTTPS, SQLite and TorrServer. If checks fail, it restores the previous binaries and checks them again. Once health checks succeed, the updater removes other MJ Watch release directories and keeps the active one. Schema 1 is supported.
 
-The `admin` role is checked for every management request. Restart, cache clearing, restore and update require the owner's password again. MJWatch connects to the privileged helper through the locally permissioned `mjwatch-management.socket` Unix socket. JacRed and Prowlarr web sessions run over the existing HTTPS endpoint using authenticated WebSocket upgrades. The gateway must pass these upgrades through. Both provider listeners remain on loopback.
+The `admin` role is checked for every management request. Restart, cache clearing, restore and update require the owner's password again. MJWatch connects to the privileged helper through the locally permissioned `mjwatch-management.socket` Unix socket. Prowlarr web sessions run over the existing HTTPS endpoint using authenticated WebSocket upgrades. The gateway must pass these upgrades through. The Prowlarr listener remains on loopback.
 
 To bring an existing pre-0.1.23 installation onto this workflow, run the one-time update on the Linux host after the signed version has been published:
 
@@ -64,29 +64,9 @@ Legacy CA / Python 3.13+ `health_failed`: see [one-time installed-updater repair
 
 ## Managed release search
 
-Open **My server → Release search** as the owner and choose **JacRed** or **Prowlarr**. Install Prowlarr from its tab, open the web admin, set up a login and enable a torrent indexer that supports search. Refresh the status and select **Use Prowlarr for search** to switch managed clients to Prowlarr. Switch back from the same tab while JacRed is running.
+Open **My server → Release search** as the owner and install Prowlarr. **Configure trackers** opens its indexer settings inside MJWatch. Set up the Prowlarr login on first use, then add a torrent tracker that supports search. The MJWatch screen lists the trackers and lets the owner enable or disable each one directly. Search uses Prowlarr as soon as a compatible tracker is enabled.
 
-The installer verifies the upstream Prowlarr archive for Linux x64 or arm64 and runs a separate systemd service on loopback.
-
-## Internal JacRed (0.1.14)
-
-Install or update the managed server, then open **My server → Release search → JacRed** as the owner. The installer checks the pinned release for Linux AMD64 or ARM64 and starts JacRed on loopback. Signed-in clients search through MJWatch HTTPS.
-
-Choose trackers and a collection interval, or enter an HTTPS synchronization server you can access. A new catalog fills as collection or synchronization runs. Managed clients use the source selected on the server. Direct TorrServer profiles use the external source configured on the device.
-
-In **My server → JacRed → Settings → Tracker proxy**, enter an existing HTTP or SOCKS5 proxy listening on `127.0.0.1` on the JacRed server and the exact tracker domains to route through it. Saving checks that the proxy port accepts TCP connections, applies the settings and restarts JacRed. Clear both fields to remove the route.
-
-Starting with server 0.1.15, **My server → JacRed** shows search health, catalog counts, per-tracker collection progress and the last 12 runs. An authenticated administrator can start a collection from that page.
-
-Server 0.1.16 can deliver catalog statistics independently of search health and collection progress. The stats panel retains its last values during refresh and offers a separate retry when statistics are unavailable.
-
-Starting with server 0.1.18, **Refresh statistics** asks JacRed to recalculate the report from its local catalog. This works even with tracker collection disabled.
-
-Starting with server 0.1.19, the administrator can read active JacRed jobs and start a supported tracker's release refresh in MJWatch. The job list shows live process progress. MJWatch keeps its scheduled collection history separately.
-
-The embedded JacRed admin page runs in a temporary loopback session transported over HTTPS. Closing the page or backgrounding the app closes the session. Advanced settings saved in the editor survive later changes from MJ Watch. The listener, credentials and collection settings are managed by MJ Watch.
-
-The JacRed catalog lives in `/var/lib/mjwatch-jacred/Data`. On a replacement host, install JacRed and configure its sources again. To preserve the existing catalog, stop the JacRed service while copying this directory, and set ownership to `mjwatch-jacred` on the destination. The built-in MJWatch account/history transfer does not include the JacRed catalog.
+The installer verifies the upstream Prowlarr archive for Linux x64 or arm64 and runs a separate systemd service on loopback. Upgrades disable the legacy JacRed services and keep their data on disk. Tracker credentials need to be configured in Prowlarr.
 
 ## Resource profiles and diagnostics (0.1.7)
 

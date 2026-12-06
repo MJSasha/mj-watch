@@ -109,7 +109,7 @@ def main():
    release.mkdir(mode=0o755,exist_ok=False);release.chmod(0o755);(release/'.mjwatch-owned').touch(mode=0o600)
    for name,source in [('mjwatch',f'linux-{arch}/mjwatch'),('torrserver',f'linux-{arch}/TorrServer')]:shutil.copy2(upload/source,release/name);(release/name).chmod(0o755)
    for helper in ['maintenance.py','renew.py']:shutil.copy2(upload/helper,release/helper);(release/helper).chmod(0o700)
-   for helper in ('jacred.py','prowlarr.py','management.py','update_supply.py'):
+   for helper in ('prowlarr.py','management.py','update_supply.py'):
     if any(entry['path']==helper for entry in manifest['files']):
      shutil.copy2(upload/helper,release/helper);(release/helper).chmod(0o700)
    shutil.copy2(upload/'manifest.json',release/'manifest.json');(release/'manifest.json').chmod(0o644)

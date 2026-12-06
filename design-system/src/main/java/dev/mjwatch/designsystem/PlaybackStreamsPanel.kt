@@ -2,7 +2,10 @@ package dev.mjwatch.designsystem
 
 import dev.mjwatch.core.appText
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.AlertDialog
@@ -24,8 +27,10 @@ import kotlinx.coroutines.*
 import java.text.DateFormat
 import java.util.Date
 
-private data class PlaybackViewer(val id:String,val account:String,val device:String,val file:String,val startedAt:String,val download:Boolean) {
+private data class PlaybackViewer(val id:String,val account:String,val device:String,val title:String,val file:String,val startedAt:String,val download:Boolean) {
     val label get() = listOf(account,device).filter {it.isNotBlank()}.joinToString(" · ")
+    val filename get() = file.substringAfterLast('/').substringAfterLast('\\')
+    val displayTitle get() = title.ifBlank { filename }.ifBlank { appText(R.string.management_stream_preparing) }
     val action get() = if(download) appText(R.string.watch_stop_download) else appText(R.string.watch_stop_playback)
 }
 
@@ -51,7 +56,7 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
                         viewers=List(result.length()){index->
                             val row=result.getJSONObject(index)
                             val start=runCatching {timeFormat.format(Date.from(java.time.Instant.parse(row.getString("startedAt"))))}.getOrDefault("")
-                            PlaybackViewer(row.getString("id"),row.optString("account"),row.optString("device"),row.optString("file"),start,row.optBoolean("download"))
+                            PlaybackViewer(row.getString("id"),row.optString("account"),row.optString("device"),row.optString("title"),row.optString("file"),start,row.optBoolean("download"))
                         }
                         loadError=""
                     }
@@ -70,7 +75,7 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
         AlertDialog(
             onDismissRequest={confirmation=null},
             title={Text("${viewer.action}?")},
-            text={Text(listOf(viewer.label,viewer.file).filter {it.isNotBlank()}.joinToString("\n"))},
+            text={Text(listOf(viewer.displayTitle,viewer.label).filter {it.isNotBlank()}.joinToString("\n"))},
             confirmButton={
                 TextButton(modifier=Modifier.tvFocusRing(tv),onClick={
                     confirmation=null
@@ -98,13 +103,23 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
     SettingsCard(appText(R.string.watch_active_streams_and_downloads),Icons.Outlined.People,tv) {
         if((viewers==null&&loadError.isBlank())||stopping) LinearProgressIndicator(Modifier.fillMaxWidth())
         if(viewers?.isEmpty()==true&&loadError.isBlank()) Text(appText(R.string.watch_no_active_streams_or_downloads))
-        viewers.orEmpty().forEach {viewer->
+        viewers.orEmpty().forEachIndexed {index,viewer->
             key(viewer.id) {
-                Text(viewer.label,style=MaterialTheme.typography.titleSmall)
-                if(viewer.file.isNotBlank()) Text(viewer.file,style=MaterialTheme.typography.bodySmall)
-                if(viewer.startedAt.isNotBlank()) Text(appText(R.string.watch_started_at_1, viewer.startedAt),style=MaterialTheme.typography.bodySmall)
-                TextButton(enabled=!stopping,modifier=Modifier.tvFocusRing(tv),onClick={confirmation=viewer}){Text(viewer.action)}
-                HorizontalDivider()
+                if(index>0) HorizontalDivider()
+                Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    val colors = MaterialTheme.colorScheme
+                    Text(viewer.displayTitle,style=MaterialTheme.typography.titleMedium)
+                    if(viewer.label.isNotBlank()) Text(viewer.label,style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                    if(viewer.filename.isNotBlank()&&viewer.filename!=viewer.displayTitle) {
+                        Text(viewer.filename,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                    }
+                    if(viewer.startedAt.isNotBlank()) {
+                        Text(appText(R.string.watch_started_at_1,viewer.startedAt),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                    }
+                    TextButton(enabled=!stopping,modifier=Modifier.tvFocusRing(tv),onClick={confirmation=viewer}) {
+                        Text(viewer.action)
+                    }
+                }
             }
         }
         listOf(loadError,stopError).filter {it.isNotBlank()}.forEach {

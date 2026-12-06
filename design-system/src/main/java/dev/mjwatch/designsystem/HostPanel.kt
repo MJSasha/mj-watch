@@ -6,15 +6,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.util.UUID
 
-internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
+internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
 
 @Composable internal fun HostPanel(
     s: WatchState,
@@ -23,6 +26,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
     kind: HostPanelKind,
     limitsRevision: Int = 0,
     onDirty: (Boolean) -> Unit = {},
+    refreshOnConsoleClose: Boolean = false,
     onSearchAdmin: () -> Unit = {},
 ) {
     val api = remember(s.config, model.secrets) { ManagedApi(s.config, model.secrets) }
@@ -35,13 +39,12 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
     var draft by remember(api, kind) { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    var jacredDirty by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
         val fresh = host.read(when (kind) {
             HostPanelKind.TorrServer -> "torr/read"
-            HostPanelKind.Jacred -> "jacred/status"
             HostPanelKind.Prowlarr -> "prowlarr/status"
             HostPanelKind.Maintenance -> "status"
         })
@@ -60,15 +63,12 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
         keyboard?.hide()
         busy = true
         message = ""
+        failed = false
         scope.launch {
             try { action() }
-            catch (failure: TimeoutCancellationException) { message = appText(R.string.management_the_operation_has_not_been_confirmed) }
+            catch (failure: TimeoutCancellationException) { failed = true; message = appText(R.string.management_the_operation_has_not_been_confirmed) }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: MaintenanceFailure) {
-                if (kind == HostPanelKind.Jacred) message = jacredError(failure.code)
-                else message = safeError(failure)
-            }
-            catch (failure: Exception) { message = safeError(failure) }
+            catch (failure: Exception) { failed = true; message = safeError(failure) }
             finally { busy = false }
         }
     }
@@ -105,9 +105,11 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
         }
     }
 
-    LaunchedEffect(api, kind, limitsRevision) { perform { refresh() } }
+    LaunchedEffect(api, kind, limitsRevision, refreshOnConsoleClose) {
+        if (!refreshOnConsoleClose) perform { refresh() }
+    }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (message.isNotBlank()) OperationMessage(message, error = false)
+    if (message.isNotBlank()) OperationMessage(message, error = failed)
     confirmation?.let { (text, action) ->
         AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(appText(R.string.management_confirm_the_action)) },
             text = { Text(text) }, confirmButton = {
@@ -134,7 +136,8 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
         HostPanelKind.TorrServer -> {
             val settings = draft ?: return
             val changes = torrSettingsChanges(current, settings)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
                 Text(current.optString("version"), style = MaterialTheme.typography.labelMedium)
                 TextButton(onClick = { perform { refresh() } }, enabled = !busy, modifier = Modifier.tvFocusRing(tv)) {
                     Text(appText(R.string.management_refresh_status))
@@ -152,45 +155,58 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Jacred, Prowlarr }
                 onDirty(false)
             }, enabled = !busy, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.management_discard_changes)) }
         }
-        HostPanelKind.Jacred -> {
-            JacredEditor(current, tv, busy, { jacredDirty = it; onDirty(it) }, onRefresh = { perform { refresh() } }) { next ->
-                perform {
-                    val result = host.searchOperation("jacred", "start", next)
-                    val operation = result.optJSONObject("operation")
-                    if (operation?.optString("state") == "failed") throw MaintenanceFailure(operation.optString("code"))
-                    snapshot = result
-                    jacredDirty = false
-                    onDirty(false)
-                    model.managed.load("admin/jacred?view=overview")
-                }
-            }
-            if (current.optBoolean("running")) Action(appText(R.string.management_open_admin_console), tv,
-                enabled = !busy && !jacredDirty, secondary = true, onClick = onSearchAdmin)
-        }
         HostPanelKind.Prowlarr -> {
             val operation = current.optJSONObject("operation")
             val installing = operation?.optString("state") == "running"
             val installed = current.optBoolean("installed")
             val running = current.optBoolean("ready")
             val configured = current.optBoolean("configured")
-            val selected = current.optString("provider") == "prowlarr"
-            SettingsCard("Prowlarr", Icons.Outlined.Search, tv) {
-                Text(if (selected) appText(R.string.management_internal_search_with_prowlarr) else appText(R.string.management_internal_search_with_jacred))
+            val trackers = current.optJSONArray("trackers")
+            SettingsCard(appText(R.string.management_service_status), Icons.Outlined.Search, tv) {
                 Text(when {
                     installing -> appText(R.string.management_installing_prowlarr)
                     configured -> appText(R.string.management_torrent_trackers_are_configured)
-                    running -> appText(R.string.management_add_a_torrent_tracker_in_the)
+                    running && (trackers?.length() ?: 0) > 0 -> appText(R.string.management_enable_search_tracker)
+                    running -> appText(R.string.management_add_first_tracker)
                     installed -> appText(R.string.management_prowlarr_is_installed_the_service_is)
                     else -> appText(R.string.management_prowlarr_is_not_installed_yet)
                 })
                 if (operation?.optString("state") == "failed") SettingsHint(prowlarrInstallError(operation.optString("code")))
-                Action(appText(R.string.management_refresh_status), tv, secondary = true, enabled = !busy) { perform { refresh() } }
                 if (!running && !installing) Action(if (installed) appText(R.string.management_start_prowlarr) else appText(R.string.management_install_prowlarr), tv,
-                    enabled = !busy) { perform { snapshot = host.searchOperation("prowlarr", "install") } }
-                if (running) Action(appText(R.string.management_open_prowlarr_admin_console), tv, secondary = true, enabled = !busy, onClick = onSearchAdmin)
-                if (selected || configured) Action(if (selected) appText(R.string.management_switch_search_to_jacred) else appText(R.string.management_use_prowlarr_for_search),
-                    tv, enabled = !busy) {
-                    perform { snapshot = host.write("prowlarr/" + if (selected) "jacred" else "prowlarr") }
+                    enabled = !busy) { perform { snapshot = host.installProwlarr() } }
+                if (running) Action(appText(R.string.management_manage_trackers), tv, enabled = !busy,
+                    icon = Icons.Outlined.Tune, onClick = onSearchAdmin)
+                Action(appText(R.string.management_refresh_status), tv, secondary = true, enabled = !busy) { perform { refresh() } }
+            }
+            if (running && trackers != null && trackers.length() > 0) {
+                SettingsCard(appText(R.string.management_trackers), Icons.Outlined.Dns, tv) {
+                    for (index in 0 until trackers.length()) {
+                        val tracker = trackers.getJSONObject(index)
+                        if (index > 0) SettingsDivider()
+                        val name = tracker.getString("name")
+                        val enabled = tracker.optBoolean("enabled")
+                        val id = tracker.optInt("id")
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = MaterialTheme.typography.titleSmall)
+                                Text(when {
+                                    !enabled -> appText(R.string.management_tracker_disabled)
+                                    !tracker.optBoolean("supportsSearch") -> appText(R.string.management_tracker_no_search)
+                                    else -> appText(R.string.management_tracker_enabled)
+                                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (id > 0) Switch(checked = enabled, enabled = !busy,
+                                modifier = Modifier.tvFocusRing(tv).semantics { contentDescription = name },
+                                onCheckedChange = { next ->
+                                    perform {
+                                        api.authorized("admin/host/prowlarr/tracker", "PATCH",
+                                            JSONObject().put("id", id).put("enabled", next))
+                                        refresh()
+                                    }
+                                })
+                        }
+                    }
                 }
             }
         }

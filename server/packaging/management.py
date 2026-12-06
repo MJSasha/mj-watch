@@ -104,10 +104,8 @@ def execute(route, payload):
         if result.get('state') == 'pending':
             return {'state': 'failed', 'code': 'operation_not_found'}
         return result
-    if route in ('prowlarr/status', 'prowlarr/install', 'prowlarr/prowlarr', 'prowlarr/jacred',
-                 'jacred/status', 'jacred/start'):
-        service, action = route.split('/')
-        return command(['/usr/bin/python3', '-B', str(CURRENT / (service + '.py')), action], payload)
+    if route in ('prowlarr/status', 'prowlarr/install'):
+        return command(['/usr/bin/python3', '-B', str(CURRENT / 'prowlarr.py'), route.split('/')[1]], payload)
     raise ValueError('invalid_request')
 
 
@@ -142,6 +140,7 @@ RuntimeMaxSec=1850
         unit.chmod(0o644)
     subprocess.run(['systemctl', 'daemon-reload'], check=True)
     subprocess.run(['systemctl', 'enable', '--now', socket.name], check=True)
+    subprocess.run(['/usr/bin/python3', '-B', str(CURRENT / 'prowlarr.py'), 'migrate'], check=True)
 
 
 def main():
@@ -158,10 +157,6 @@ def main():
         payload = request.get('payload', {})
         if not isinstance(payload, dict):
             raise ValueError('invalid_request')
-        if request.get('route') == 'jacred/web':
-            subprocess.run(['/usr/bin/python3', '-B', str(CURRENT / 'jacred.py'), 'admin-session'],
-                           check=True, timeout=1810)
-            return
         result = execute(request.get('route'), payload)
     except (ValueError, TypeError, AttributeError):
         result = {'error': 'invalid_request'}

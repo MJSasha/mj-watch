@@ -201,14 +201,11 @@
     <string name="watch_release_source">"Release source"</string>
     <string name="watch_the_mjwatch_server_administrator_configures_the_available">"The MJWatch server administrator configures the available search providers."</string>
     <string name="watch_manage_search">"Manage search"</string>
-    <string name="watch_jackett_jacred_finds_releases_to_watch">"Jackett / JacRed finds releases to watch."</string>
-    <string name="watch_jackett_jacred_address">"Jackett / JacRed address"</string>
     <string name="watch_prowlarr_address">"Prowlarr address"</string>
     <string name="watch_search_provider_address">"Search provider address"</string>
     <string name="watch_enter_an_http_or_https_address_without">"Enter an HTTP or HTTPS address without credentials or parameters"</string>
     <string name="watch_enter_your_prowlarr_base_url">"Enter your Prowlarr base URL"</string>
     <string name="watch_enter_your_jackett_base_url">"Enter your Jackett base URL"</string>
-    <string name="watch_for_example_https_jac_red">"For example, https://jac.red"</string>
     <string name="watch_api_key_if_required">"API key (if required)"</string>
     <string name="watch_prowlarr_indexer_ids">"Prowlarr indexer IDs"</string>
     <string name="watch_enter_numeric_ids_separated_by_commas_for">"Enter numeric IDs separated by commas, for example 2, 7"</string>
@@ -583,4 +580,5 @@
     <string name="watch_size_unknown">"Size unknown"</string>
     <string name="watch_choose_an_app">"Choose an app"</string>
     <string name="watch_undo">Undo</string>
+    <string name="watch_search_finds_releases_to_watch">Release search finds torrents by title.</string>
 </resources>

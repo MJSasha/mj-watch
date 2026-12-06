@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func (s *Server) torr(ctx context.Context, path string, body io.Reader, contentType string) (*http.Response, error) {
@@ -321,8 +322,17 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 		return
 	}
 	if view != nil {
+		title := streamTitle(r.URL.Query().Get("title"))
+		for _, field := range []string{"title", "name"} {
+			if title != "" {
+				break
+			}
+			raw, _ := torrent[field].(string)
+			title = streamTitle(raw)
+		}
 		s.mu.Lock()
 		view.File = filename
+		view.Title = title
 		s.mu.Unlock()
 	}
 	ctx := r.Context()
@@ -371,6 +381,22 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 func readTorr(s *Server, ctx context.Context, path string, b io.Reader, mime string, v any) error {
 	resp, e := s.torr(ctx, path, b, mime)
 	return readJSONResponse(resp, e, v)
+}
+
+func streamTitle(raw string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, raw)
+	for offset := range clean {
+		if offset >= 640 {
+			clean = clean[:offset]
+			break
+		}
+	}
+	return strings.TrimSpace(clean)
 }
 
 func safeTorrent(v map[string]any) map[string]any {

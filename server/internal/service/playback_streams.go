@@ -24,6 +24,7 @@ type streamInfo struct {
 	ID       string    `json:"id"`
 	Account  string    `json:"account"`
 	Device   string    `json:"device"`
+	Title    string    `json:"title,omitempty"`
 	File     string    `json:"file"`
 	Started  time.Time `json:"startedAt"`
 	Requests int       `json:"requests"`

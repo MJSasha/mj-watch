@@ -481,7 +481,8 @@ class PlaybackActivity : ComponentActivity() {
 
     private fun mediaItem(uri:String)=MediaItem.Builder().setUri(
         if(!offline&&playbackConfig?.managed==true&&!uri.startsWith("asset:"))
-            uri.toHttpUrl().newBuilder().setQueryParameter("view",streamView).build().toString()
+            uri.toHttpUrl().newBuilder().setQueryParameter("view",streamView)
+                .setQueryParameter("title",intent.getStringExtra("title")?.take(160)).build().toString()
         else uri
     )
         .apply {if(path.substringAfterLast('.').equals("mkv",ignoreCase=true))setMimeType(MimeTypes.VIDEO_MATROSKA)}.setMediaId(contentIdentity.ifBlank {"$releaseId|$path"})

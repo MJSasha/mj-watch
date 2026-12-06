@@ -72,13 +72,8 @@ class OwnerSsh(private val context:Context,private val secrets:SecretStore) {
   if(state.trim()!="running"){exec(session,"rm -f /var/lib/mjwatch-install/cancel");upload(session,target);exec(session,"systemd-run --unit=mjwatch-install --collect /bin/sh /var/lib/mjwatch-install/upload/install.sh")}
  }
  suspend fun update(target:SshTarget,passphrase:String,operation:String,onProgress:(String)->Unit={})=session(target){session->
-  onProgress("uploading");val manifest=upload(session,target);onProgress("applying")
-  val result=maintenanceJob(session,JSONObject().put("action","update").put("operationId",operation).put("confirmed",true).put("passphrase",passphrase))
-  if(manifest.optBoolean("jacredDiagnostics")) {
-   try {exec(session,"/usr/bin/python3 /opt/mjwatch/current/jacred.py enable-observability")}
-   catch(_:IllegalStateException){result.put("jacredDiagnosticsPending",true)}
-  }
-  result
+  onProgress("uploading");upload(session,target);onProgress("applying")
+  maintenanceJob(session,JSONObject().put("action","update").put("operationId",operation).put("confirmed",true).put("passphrase",passphrase))
  }
  private fun upload(session:Session,target:SshTarget):JSONObject {
   val bundles=ServerBundles(context);val source=bundles.active();val manifest=bundles.verify(source)

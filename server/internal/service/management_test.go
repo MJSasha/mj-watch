@@ -1,20 +1,12 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
-
-	"github.com/coder/websocket"
 )
 
 func TestHTTPSManagementRequiresAdminAndReauthenticatesMaintenance(t *testing.T) {
@@ -26,7 +18,8 @@ func TestHTTPSManagementRequiresAdminAndReauthenticatesMaintenance(t *testing.T)
 	viewer := login["accessToken"].(string)
 	for route, method := range map[string]string{
 		"admin/host/torr/read": "GET", "admin/host/maintenance/start": "POST",
-		"admin/host/prowlarr/install": "POST", "admin/host/jacred/web": "POST",
+		"admin/host/prowlarr/tracker":   "PATCH",
+		"admin/host/prowlarr/install":   "POST",
 		"admin/host/prowlarr/websocket": "GET", "admin/owner/password": "POST",
 	} {
 		if code, _ := call(t, s, viewer, method, route, nil); code != 403 {
@@ -68,88 +61,6 @@ func TestHTTPSManagementRequiresAdminAndReauthenticatesMaintenance(t *testing.T)
 	payload := request["payload"].(map[string]any)
 	if request["route"] != "maintenance/start" || payload["action"] != "restart" || payload["adminPassword"] != nil {
 		t.Fatal("invalid local dispatch or password forwarded")
-	}
-}
-
-func TestJacredAdminWebSocketUsesHTTPSAndBindsSession(t *testing.T) {
-	s, admin := fixture(t)
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/settings" {
-			http.NotFound(w, r)
-			return
-		}
-		io.WriteString(w, "synthetic admin console")
-	}))
-	defer provider.Close()
-	_, port, err := net.SplitHostPort(provider.Listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	portNumber, err := strconv.Atoi(port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener := managementListener(t, s)
-	closed := make(chan struct{})
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		var request map[string]any
-		if json.NewDecoder(conn).Decode(&request) != nil || request["route"] != "jacred/web" {
-			return
-		}
-		json.NewEncoder(conn).Encode(map[string]any{
-			"port": portNumber, "token": strings.Repeat("x", 43), "cookie": "mjwatch_jacred_" + port,
-		})
-		io.Copy(io.Discard, conn)
-		close(closed)
-	}()
-	const create = "admin/host/jacred/web"
-	code, session := call(t, s, admin, "POST", create, nil)
-	if code != 200 {
-		t.Fatal(code, session)
-	}
-	id := session["id"].(string)
-	other, err := Bootstrap(s.DB, "owner", "second-phone")
-	if err != nil {
-		t.Fatal(err)
-	}
-	upstream := httptest.NewTLSServer(s)
-	defer upstream.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	dial := func(token string) (*websocket.Conn, *http.Response, error) {
-		endpoint := upstream.URL + "/api/v1/admin/host/jacred/websocket?id=" + id
-		return websocket.Dial(ctx, endpoint, &websocket.DialOptions{
-			HTTPClient: upstream.Client(), HTTPHeader: http.Header{"Authorization": {"Bearer " + token}},
-		})
-	}
-	if _, response, err := dial(other["accessToken"].(string)); err == nil || response == nil || response.StatusCode != 404 {
-		t.Fatal("another device accessed the lease")
-	}
-	ws, _, err := dial(admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ws.CloseNow()
-	conn := websocket.NetConn(ctx, ws, websocket.MessageBinary)
-	if _, err := io.WriteString(conn, "GET /settings HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	body, err := io.ReadAll(conn)
-	if err != nil || !strings.Contains(string(body), "synthetic admin console") {
-		t.Fatalf("relay: %q, %v", body, err)
-	}
-	if code, _ := call(t, s, admin, "DELETE", create+"?id="+id, nil); code != 200 {
-		t.Fatal(code)
-	}
-	select {
-	case <-closed:
-	case <-ctx.Done():
-		t.Fatal("admin session connection leaked")
 	}
 }
 

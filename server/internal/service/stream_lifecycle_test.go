@@ -140,9 +140,9 @@ func TestOwnerCanListAndStopOverlappingStreamRequests(t *testing.T) {
 		}
 		return resp
 	}
-	first := open("playing")
+	first := open("playing&title=Catalog+title")
 	defer first.Body.Close()
-	second := open("playing")
+	second := open("playing&title=Catalog+title")
 	defer second.Body.Close()
 	code, v := call(t, s, token, "GET", list, nil)
 	streams, _ := v["streams"].([]any)
@@ -150,7 +150,7 @@ func TestOwnerCanListAndStopOverlappingStreamRequests(t *testing.T) {
 		t.Fatal(code, v)
 	}
 	stream := streams[0].(map[string]any)
-	if stream["account"] != "owner" || stream["device"] != "phone" || stream["file"] != "movie.mp4" || stream["requests"] != float64(2) {
+	if stream["account"] != "owner" || stream["device"] != "phone" || stream["file"] != "movie.mp4" || stream["title"] != "Catalog title" || stream["requests"] != float64(2) {
 		t.Fatal(stream)
 	}
 	if code, _ := call(t, s, token, "HEAD", streamPath+"other", nil); code != 200 {

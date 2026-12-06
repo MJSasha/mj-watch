@@ -21,14 +21,12 @@ data class TorrentHandle(val hash: String, val files: List<TorrentFile>,val cont
 data class StreamRequest(val uri: String, val headers: Map<String, String> = emptyMap())
 data class SearchResult(val releases: List<Release>, val failures: List<String> = emptyList(),
     val more: Boolean = false, val nextCursor: String? = null)
-data class Config(val schemaVersion: Int = 1, val jackett: String = "https://jac.red", val indexers: String = "",
+data class Config(val schemaVersion: Int = 1, val jackett: String = "", val indexers: String = "",
     val torrServer: String = "", val localHttp: Boolean = false, val demo: Boolean = false,
-    val theme: String = "system", val metadataProvider: String = "none", val torznabPaths: Map<String,String> = emptyMap(), val releaseApi:String="auto", val connectionMode:String="direct", val managedUrl:String="", val serverId:String="", val userId:String="",
-    val releaseSearchMode: ReleaseSearchMode = ReleaseSearchMode.Balanced,
-    val managedSearchProvider: ManagedSearchProvider = ManagedSearchProvider.Default)
+    val theme: String = "system", val metadataProvider: String = "none", val torznabPaths: Map<String,String> = emptyMap(), val releaseApi:String="prowlarr", val connectionMode:String="direct", val managedUrl:String="", val serverId:String="", val userId:String="",
+    val releaseSearchMode: ReleaseSearchMode = ReleaseSearchMode.Balanced)
 
 enum class ReleaseSearchMode(val id: String) { Balanced("balanced"), Strict("strict"), Raw("raw") }
-enum class ManagedSearchProvider(val id: String) { Default("default"), JacRed("jacred"), Prowlarr("prowlarr") }
 
 interface ReleaseRepository {
     suspend fun search(query: String): SearchResult

@@ -35,16 +35,16 @@ class ManagedHost(private val api: ManagedApi) {
         }
     }
 
-    suspend fun searchOperation(service: String, action: String, request: JSONObject = JSONObject()): JSONObject {
-        val started = write("$service/$action", request)
+    suspend fun installProwlarr(): JSONObject {
+        val started = write("prowlarr/install")
         if (started.optString("state") in setOf("failed", "busy")) {
             throw MaintenanceFailure(started.optString("code", started.optString("state")))
         }
         return withTimeout(500_000) {
-            var status = read("$service/status")
+            var status = read("prowlarr/status")
             while (status.optJSONObject("operation")?.optString("state") == "running") {
                 delay(2_000)
-                status = read("$service/status")
+                status = read("prowlarr/status")
             }
             status
         }

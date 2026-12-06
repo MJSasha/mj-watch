@@ -12,10 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -38,17 +35,6 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import java.util.UUID
 
-private const val JACRED_OVERVIEW = "admin/jacred?view=overview"
-private const val JACRED_JOBS = "admin/jacred/jobs"
-
-private enum class JacredSection(private val titleRes: Int) {
- Overview(R.string.management_overview),
- Jobs(R.string.management_tasks),
- Settings(R.string.management_settings);
-
- val title: String get() = appText(titleRes)
-}
-
 @Composable internal fun ServerScreen(s:WatchState,model:WatchModel,tv:Boolean,onBack:()->Unit=model::back,registerBack:((()->Unit)?)->Unit) {
  val keyboard=LocalSoftwareKeyboardController.current
  val controller=model.managed;val account by controller.state.collectAsState();val managed=if(account.scope==s.config.scope)account else account.copy(me=null,data=null,pending=emptyList(),reauthRequired=false);val page=s.page
@@ -61,11 +47,11 @@ private enum class JacredSection(private val titleRes: Int) {
  LaunchedEffect(page,mobileQr) {screenScroll.scrollTo(0)}
  var dirty by remember(page) {mutableStateOf(false)}
  var leave by remember {mutableStateOf<(() -> Unit)?>(null)}
- var searchAdmin by remember(page,s.config.scope,s.config.managedUrl) {mutableStateOf<Boolean?>(null)}
- val adminTarget=searchAdmin?.takeIf {managed.me?.optString("role")=="admin"}
+ var searchAdmin by remember(page,s.config.scope,s.config.managedUrl) {mutableStateOf(false)}
+ val adminTarget=searchAdmin&&managed.me?.optString("role")=="admin"
  fun leaveOr(action:()->Unit) {if(dirty)leave=action else action()}
  val back:()->Unit={
-  if(adminTarget!=null)searchAdmin=null
+  if(adminTarget)searchAdmin=false
   else if(page=="managed-login"&&mobileQr)mobileQr=false
   else leaveOr {
    when {
@@ -77,19 +63,19 @@ private enum class JacredSection(private val titleRes: Int) {
  }
  val latestBack by rememberUpdatedState(back)
  DisposableEffect(page){registerBack {latestBack()};onDispose{registerBack(null)}}
- BackHandler(enabled=adminTarget==null&&(!tv||!imeVisible)) {back()}
+ BackHandler(enabled=!adminTarget&&(!tv||!imeVisible)) {back()}
  leave?.let {discard->AlertDialog(onDismissRequest={leave=null},title={Text(appText(R.string.management_unsaved_changes))},
   text={Text(appText(R.string.management_apply_the_changes_on_this_page))},
   confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=null;dirty=false;discard()}){Text(appText(R.string.management_discard))}},
   dismissButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=null}){Text(appText(R.string.management_keep_editing))}})}
  confirm?.let {(text,action)->AlertDialog(onDismissRequest={confirm=null},title={Text(appText(R.string.management_confirm_the_action))},text={Text(text)},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null;action()}){Text(appText(R.string.management_confirm))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null}){Text(appText(R.string.management_cancel))}})}
  LaunchedEffect(page,s.config.scope,managed.me,managed.reauthRequired){if(page=="managed-login"&&!managed.reauthRequired&&s.config.historyEnabled&&managed.me?.optString("userId")==s.config.userId){controller.cancelPairing();model.page("home")}}
- val load=when(page){"server-overview"->"admin/status";"server-users"->"admin/users";"server-tmdb"->"admin/tmdb";"server-jacred"->JACRED_OVERVIEW;"server-history"->"admin/backups";"server-retention"->"admin/settings";"server-maintenance","server-update"->"admin/status";"managed-account"->"devices";else->null}
+ val load=when(page){"server-overview"->"admin/status";"server-users"->"admin/users";"server-tmdb"->"admin/tmdb";"server-history"->"admin/backups";"server-retention"->"admin/settings";"server-maintenance","server-update"->"admin/status";"managed-account"->"devices";else->null}
  LaunchedEffect(page,s.config.scope,s.config.managedUrl,managed.reauthRequired){if(load!=null&&s.config.historyEnabled&&!managed.reauthRequired) {
   do {controller.load(load);if(page=="server-overview")delay(15000)} while(page=="server-overview")
  }}
  val content:@Composable ()->Unit={Column(Modifier.fillMaxSize().verticalScroll(screenScroll).imePadding().padding(vertical=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-  if(managed.busy&&page!="server-overview"&&page!="server-jacred"&&page!="server-resources") LinearProgressIndicator(Modifier.fillMaxWidth())
+  if(managed.busy&&page !in setOf("server-overview","server-resources","server-prowlarr")) LinearProgressIndicator(Modifier.fillMaxWidth())
   if(page in setOf("server-torr","server-maintenance","server-update","server-migration")&&managed.me?.optString("role")!="admin") {
    SettingsHint(if(managed.me==null)appText(R.string.management_checking_server_access_permissions) else appText(R.string.management_management_is_available_to_server_administrators))
   } else
@@ -177,7 +163,7 @@ private enum class JacredSection(private val titleRes: Int) {
     Text(appText(R.string.management_my_server),fontSize=28.sp,fontWeight=FontWeight.Bold)
     if(!managed.reauthRequired) {
     ServerStatusOverview(s.config.managedUrl,managed.me?.optString("role"),managed.data?.takeIf {it.has("databaseHealthy")&&it.has("torrserverHealthy")},managed.busy,managed.message.isNotBlank(),managed.statusCheckedAt,tv){controller.load("admin/status")}
-    if(managed.me?.optString("role")=="admin") SettingsGroup(tv){listOf(Triple(appText(R.string.management_server_resources),"server-resources",Icons.Outlined.Speed),Triple(appText(R.string.management_users),"server-users",Icons.Outlined.People),Triple("TorrServer","server-torr",Icons.Outlined.Dns),Triple(appText(R.string.management_release_search),"server-jacred",Icons.Outlined.Search),Triple(appText(R.string.management_tmdb_and_catalog),"server-tmdb",Icons.Outlined.Movie),Triple(appText(R.string.management_history_and_backups),"server-history",Icons.Outlined.History),Triple(appText(R.string.management_maintenance),"server-maintenance",Icons.Outlined.Build)).forEach {(title,destination,icon)->SettingsActionRow(icon,title,when(destination){"server-resources"->appText(R.string.management_cpu_memory_and_disk);"server-users"->managed.data?.takeIf {it.has("users")}?.let {appText(R.string.management_users_2, (it.getInt("users")).toString())} ?: appText(R.string.management_not_loaded);"server-tmdb"->managed.data?.optJSONObject("tmdb")?.let {if(it.optBoolean("credentialConfigured"))appText(R.string.management_key_configured) else appText(R.string.management_key_not_configured)} ?: appText(R.string.management_not_loaded);else->appText(R.string.management_settings_and_status)},tv){model.page(destination)};SettingsDivider()}}
+    if(managed.me?.optString("role")=="admin") SettingsGroup(tv){listOf(Triple(appText(R.string.management_server_resources),"server-resources",Icons.Outlined.Speed),Triple(appText(R.string.management_users),"server-users",Icons.Outlined.People),Triple("TorrServer","server-torr",Icons.Outlined.Dns),Triple(appText(R.string.management_release_search),"server-prowlarr",Icons.Outlined.Search),Triple(appText(R.string.management_tmdb_and_catalog),"server-tmdb",Icons.Outlined.Movie),Triple(appText(R.string.management_history_and_backups),"server-history",Icons.Outlined.History),Triple(appText(R.string.management_maintenance),"server-maintenance",Icons.Outlined.Build)).forEach {(title,destination,icon)->SettingsActionRow(icon,title,when(destination){"server-resources"->appText(R.string.management_cpu_memory_and_disk);"server-users"->managed.data?.takeIf {it.has("users")}?.let {appText(R.string.management_users_2, (it.getInt("users")).toString())} ?: appText(R.string.management_not_loaded);"server-tmdb"->managed.data?.optJSONObject("tmdb")?.let {if(it.optBoolean("credentialConfigured"))appText(R.string.management_key_configured) else appText(R.string.management_key_not_configured)} ?: appText(R.string.management_not_loaded);else->appText(R.string.management_settings_and_status)},tv){model.page(destination)};SettingsDivider()}}
     }
    }
    "server-tmdb"->{
@@ -273,167 +259,59 @@ private enum class JacredSection(private val titleRes: Int) {
     if(managed.me?.optString("role")=="admin") ServerResourcesScreen(s.config,model.secrets,tv)
     else SettingsHint(appText(R.string.management_server_resources_are_available_to_administrators))
    }
-   "server-jacred"->{
-    Text(appText(R.string.management_release_search),fontSize=28.sp,fontWeight=FontWeight.Bold)
-    val admin=managed.me?.optString("role")=="admin"
-    if(admin) {
-     var prowlarr by rememberSaveable(s.config.scope){mutableStateOf(false)}
-     SettingsChoiceTabs("JacRed",Icons.Outlined.Dns,"Prowlarr",Icons.Outlined.Search,prowlarr,tv) {next->
-      if(next!=prowlarr) {
-       if(dirty)confirm=appText(R.string.management_discard_unsaved_jacred_changes) to {dirty=false;prowlarr=next}
-       else prowlarr=next
-      }
-     }
-     if(prowlarr) key(s.config.managedUrl,"prowlarr") {
-      HostPanel(s,model,tv,HostPanelKind.Prowlarr,onSearchAdmin={searchAdmin=true})
-     } else {
-     var section by rememberSaveable(s.config.scope,s.config.managedUrl){mutableStateOf(JacredSection.Overview)}
-     LaunchedEffect(section) {screenScroll.scrollTo(0)}
-     JacredSectionTabs(section,tv) {next->
-      if(next!=section) {
-       if(dirty)confirm=appText(R.string.management_discard_unsaved_jacred_changes) to {dirty=false;section=next}
-       else section=next
-      }
-     }
-     val diagnostics=managed.data?.takeIf {it.optBoolean("jacredDiagnostics")}
-     val installed=diagnostics?.optBoolean("installed")==true
-     val api by remember(s.config,model.secrets){lazy{ManagedApi(s.config,model.secrets)}}
-     var catalog by remember(s.config.scope,s.config.managedUrl) {mutableStateOf<JSONObject?>(null)}
-     var catalogLoading by remember(s.config.scope,s.config.managedUrl) {mutableStateOf(false)}
-     var catalogError by remember(s.config.scope,s.config.managedUrl) {mutableStateOf("")}
-     var catalogRefresh by remember(s.config.scope,s.config.managedUrl) {mutableIntStateOf(0)}
-     var requestedCatalogRefresh by remember(s.config.scope,s.config.managedUrl) {mutableIntStateOf(0)}
-     when(section) {
-      JacredSection.Settings -> key(s.config.managedUrl) {
-       HostPanel(s,model,tv,HostPanelKind.Jacred,onDirty={dirty=it},onSearchAdmin={searchAdmin=false})
-      }
-      JacredSection.Jobs -> key(s.config.scope,s.config.managedUrl) {
-       if(installed&&diagnostics!=null) {
-        JacredJobsPanel(tv,
-         load={withContext(Dispatchers.IO){api.authorized(JACRED_JOBS)}},
-         start={tracker,job->withContext(Dispatchers.IO){
-          api.authorized(JACRED_JOBS,"POST",JSONObject().put("tracker",tracker).put("job",job))
-         }},
-        )
-        JacredCollectionPanel(diagnostics,tv,managed.busy,
-         onCollect={controller.action("admin/jacred/collect","POST",reload=JACRED_OVERVIEW)},
-         onSettings={section=JacredSection.Settings},
-        )
-       } else SettingsCard(appText(R.string.management_jacred_background_tasks),Icons.Outlined.Schedule,tv) {
-        Text(if(diagnostics==null) appText(R.string.management_service_information_unavailable) else appText(R.string.management_jacred_is_not_installed_yet))
-        if(diagnostics==null) Action(appText(R.string.management_refresh_status_2),tv,secondary=true,enabled=!managed.busy) {controller.load(JACRED_OVERVIEW)}
-        else Action(appText(R.string.management_install_jacred),tv) {section=JacredSection.Settings}
-       }
-      }
-      JacredSection.Overview -> {
-       val separateCatalog=diagnostics?.optBoolean("separateCatalogStats")==true
-       val canRebuildCatalog=diagnostics?.optBoolean("refreshCatalogStats")==true
-       val lastRun=diagnostics?.optJSONObject("index")?.optJSONArray("history")?.optJSONObject(0)?.optLong("updatedAt")
-       LaunchedEffect(s.config.scope,s.config.managedUrl,separateCatalog,canRebuildCatalog,installed,lastRun,catalogRefresh) {
-        if(separateCatalog&&installed) {
-         catalogLoading=true
-         catalogError=""
-         try {
-          if(canRebuildCatalog&&catalogRefresh!=requestedCatalogRefresh) {
-           withContext(Dispatchers.IO){api.authorized("admin/jacred/stats","POST")}
-           requestedCatalogRefresh=catalogRefresh
-          }
-          do {
-           val fresh=withContext(Dispatchers.IO){api.authorized("admin/jacred/stats")}
-           if(fresh.has("catalogCount")||catalog==null)catalog=fresh
-           val refreshState=fresh.optString("refreshState")
-           if(refreshState=="failed")catalogError=appText(R.string.management_jacred_could_not_recalculate_statistics_try)
-           if(refreshState=="running")delay(2_000)
-          } while(refreshState=="running")
-         } catch(e:CancellationException) {
-          throw e
-         } catch(e:Exception) {
-          if(e is HttpFailure&&e.status in setOf(401,403))catalog=null
-          catalogError=safeError(e)
-         } finally {
-          catalogLoading=false
-         }
-        }
-       }
-       JacredOverviewPanel(diagnostics,tv,managed.busy,
-        catalog=if(separateCatalog) catalog else diagnostics,
-        catalogLoading=if(separateCatalog) catalogLoading||(installed&&catalog==null&&catalogError.isBlank()) else managed.busy,
-        catalogError=if(separateCatalog) catalogError else "",
-        onCatalogRefresh={if(separateCatalog) catalogRefresh++ else controller.load(JACRED_OVERVIEW)},
-        onSettings={section=JacredSection.Settings},
-        onRefresh={controller.load(JACRED_OVERVIEW)},
-        onProbe={query->withContext(Dispatchers.IO){
-         val encoded=java.net.URLEncoder.encode(query,"UTF-8").replace(".","%2E")
-         api.authorized("$JACRED_OVERVIEW&query=$encoded").getInt("probeCount")
-        }},
-       )
-      }
-     }
-     val indexing=diagnostics?.optBoolean("collectQueued")==true||diagnostics?.optJSONObject("index")?.optString("state")=="running"
-     val lifecycle=LocalLifecycleOwner.current.lifecycle
-     LaunchedEffect(s.config.scope,s.config.managedUrl,section) {
-      if(section==JacredSection.Jobs)controller.load(JACRED_OVERVIEW)
-     }
-     LaunchedEffect(s.config.scope,s.config.managedUrl,lifecycle,section,indexing) {
-      if(section==JacredSection.Jobs&&indexing)lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-       while(true){delay(6_000);controller.load(JACRED_OVERVIEW)}
-      }
-     }
-     }
-    } else if(managed.me!=null) SettingsHint(appText(R.string.management_search_settings_are_available_to_server))
+   "server-prowlarr"->{
+    Text("Prowlarr",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.semantics { heading() })
+    if(managed.me?.optString("role")=="admin") {
+     HostPanel(s,model,tv,HostPanelKind.Prowlarr,refreshOnConsoleClose=searchAdmin,onSearchAdmin={searchAdmin=true})
+    } else SettingsHint(appText(R.string.management_search_settings_are_available_to_server))
    }
    "server-install"->{Text(appText(R.string.management_server_installation),fontSize=28.sp,fontWeight=FontWeight.Bold);InstallSshPanel(s,model,tv)}
    "server-torr"->{
-    var limitsDirty by remember{mutableStateOf(false)};var torrDirty by remember{mutableStateOf(false)};var limitsRevision by remember{mutableIntStateOf(0)}
-    Text(appText(R.string.management_torrserver_settings),fontSize=26.sp,fontWeight=FontWeight.Bold)
-    if(managed.me?.optString("role")=="admin") PlaybackStreamsPanel(s.config,model.secrets,tv)
-    PlaybackLimitsPanel(s,model,tv,onDirty={limitsDirty=it;dirty=it||torrDirty},onSaved={limitsRevision++})
-    key(s.config.managedUrl){HostPanel(s,model,tv,HostPanelKind.TorrServer,limitsRevision=limitsRevision,onDirty={torrDirty=it;dirty=it||limitsDirty})}
+    var settings by rememberSaveable(s.config.scope) { mutableStateOf(false) }
+    var limitsDirty by remember { mutableStateOf(false) }
+    var torrDirty by remember { mutableStateOf(false) }
+    var limitsRevision by remember { mutableIntStateOf(0) }
+    Text("TorrServer",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.semantics { heading() })
+    SettingsChoiceTabs(appText(R.string.management_torr_activity),Icons.Outlined.GraphicEq,
+     appText(R.string.management_settings),Icons.Outlined.Tune,settings,tv) { next ->
+     if(next!=settings) leaveOr {
+      limitsDirty=false
+      torrDirty=false
+      settings=next
+     }
+    }
+    if(settings) {
+     key(s.config.managedUrl) {
+      HostPanel(s,model,tv,HostPanelKind.TorrServer,limitsRevision=limitsRevision,onDirty={torrDirty=it;dirty=it||limitsDirty})
+     }
+     PlaybackLimitsPanel(s,model,tv,onDirty={limitsDirty=it;dirty=it||torrDirty},onSaved={limitsRevision++})
+    } else PlaybackStreamsPanel(s.config,model.secrets,tv)
    }
   }
   if(page!="managed-login"&&managed.message.isNotBlank()) Text(managed.message,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
  }
  }
  Box(Modifier.fillMaxSize()) {
- BoxWithConstraints(if(adminTarget==null||tv) Modifier.fillMaxSize() else Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
+ BoxWithConstraints(if(!adminTarget||tv) Modifier.fillMaxSize() else Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
   if((tv||maxWidth>=840.dp)&&page.startsWith("server-")&&page!="server-install") Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
    Column(Modifier.width(if(tv)240.dp else 260.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-    listOf(appText(R.string.management_overview) to "server-overview",appText(R.string.management_resources) to "server-resources",appText(R.string.management_users) to "server-users","TorrServer" to "server-torr",appText(R.string.management_release_search) to "server-jacred",appText(R.string.management_tmdb_and_catalog) to "server-tmdb",appText(R.string.management_history_and_backups) to "server-history",appText(R.string.management_maintenance) to "server-maintenance").filter {it.second=="server-overview"||managed.me?.optString("role")=="admin"}.forEach {(label,destination)->Action(label,tv,Modifier.fillMaxWidth(),secondary=page!=destination){if(dirty)confirm=appText(R.string.management_discard_unsaved_changes) to {dirty=false;model.page(destination)} else model.page(destination)}}
+    listOf(appText(R.string.management_overview) to "server-overview",appText(R.string.management_resources) to "server-resources",appText(R.string.management_users) to "server-users","TorrServer" to "server-torr",appText(R.string.management_release_search) to "server-prowlarr",appText(R.string.management_tmdb_and_catalog) to "server-tmdb",appText(R.string.management_history_and_backups) to "server-history",appText(R.string.management_maintenance) to "server-maintenance").filter {it.second=="server-overview"||managed.me?.optString("role")=="admin"}.forEach {(label,destination)->Action(label,tv,Modifier.fillMaxWidth(),secondary=page!=destination){if(dirty)confirm=appText(R.string.management_discard_unsaved_changes) to {dirty=false;model.page(destination)} else model.page(destination)}}
    }
    Box(Modifier.weight(1f)){BoundedPane(!tv){content()}}
   }else BoundedPane(!tv){content()}
  }
- if(adminTarget!=null) {
+ if(adminTarget) {
   val config=s.config
   val admin=remember(config,model.secrets){ManagedSearchAdmin(ManagedApi(config,model.secrets))}
-  val close={keyboard?.hide();searchAdmin=null}
+  val close={keyboard?.hide();searchAdmin=false}
   val screen:@Composable ()->Unit={
-   SearchAdminScreen(tv,if(adminTarget)"Prowlarr" else "JacRed",onClose=close) { opened ->admin.open(adminTarget,opened)}
+   SearchAdminScreen(tv,onClose=close,connect=admin::open)
   }
   if(tv) Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false),content=screen)
   else screen()
  }
  }
 }
-@Composable private fun JacredSectionTabs(section:JacredSection,tv:Boolean,onSelect:(JacredSection)->Unit) {
- Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-  JacredSection.entries.forEach {destination->
-   val current=destination==section
-   val modifier=Modifier.weight(1f).fillMaxHeight()
-   if(tv) TvSelection(destination.title,current,modifier){onSelect(destination)}
-   else OutlinedButton(
-    onClick={onSelect(destination)},
-    modifier=modifier.semantics{selected=current;role=Role.Tab},
-    colors=ButtonDefaults.outlinedButtonColors(
-     containerColor=if(current)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-     contentColor=if(current)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-    ),
-    contentPadding=PaddingValues(horizontal=4.dp,vertical=8.dp),
-   ){Text(destination.title)}
-  }
- }
-}
-
 @Composable internal fun SelectionContainerCompat(text:String){androidx.compose.foundation.text.selection.SelectionContainer {Text(text)}}
 @Composable internal fun ServerField(value:String,onChange:(String)->Unit,label:String,singleLine:Boolean=true){
  NavigationTextField(value,onChange,label={Text(label)},singleLine=singleLine,maxLines=if(singleLine)1 else 6,modifier=Modifier.fillMaxWidth().tvFieldNavigation().semantics{contentDescription=label},shape=MaterialTheme.shapes.small)

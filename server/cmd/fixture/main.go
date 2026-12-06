@@ -26,7 +26,7 @@ import (
 type fixtureTransport struct{ host string }
 
 func (t fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Host == "127.0.0.1:19117" || r.URL.Host == "127.0.0.1:19696" {
+	if r.URL.Host == "127.0.0.1:19696" {
 		r = r.Clone(r.Context())
 		r.URL.Host, r.Host = t.host, t.host
 	}
@@ -65,13 +65,8 @@ func main() {
 	secret := make([]byte, 32)
 	rand.Read(secret)
 	os.WriteFile(filepath.Join(dir, "secret.key"), secret, 0600)
-	if err := os.WriteFile(filepath.Join(dir, "jacred-access.json"), []byte(`{"apiKey":"fixture"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"apiKey":"fixture"}`), 0600); err != nil {
 		log.Fatal(err)
-	}
-	if os.Getenv("MJWATCH_FIXTURE_PROWLARR") == "1" {
-		if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"provider":"prowlarr","apiKey":"fixture"}`), 0600); err != nil {
-			log.Fatal(err)
-		}
 	}
 	torr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -87,10 +82,13 @@ func main() {
 				}
 			}
 			json.NewEncoder(w).Encode(map[string]any{"hash": "0123456789012345678901234567890123456789", "file_stats": files})
-		case "/api/v2.0/indexers/all/results":
-			w.Header().Set("Content-Type", "application/json")
-			io.WriteString(w, `{"Results":[{"Title":"Managed fixture 720p","Tracker":"fixture","MagnetUri":"magnet:?xt=urn:btih:0123456789012345678901234567890123456789","Seeders":1}]}`)
+		case "/api/v1/indexer":
+			io.WriteString(w, `[{"name":"fixture","protocol":"torrent","enable":true,"supportsSearch":true}]`)
 		case "/api/v1/search":
+			if os.Getenv("MJWATCH_FIXTURE_PROWLARR") != "1" {
+				io.WriteString(w, `[{"title":"Managed fixture 720p","indexer":"fixture","protocol":"torrent","magnetUrl":"magnet:?xt=urn:btih:0123456789012345678901234567890123456789","seeders":1}]`)
+				return
+			}
 			rows := make([]map[string]any, 0, 43)
 			for i := 1; i <= 43; i++ {
 				rows = append(rows, map[string]any{

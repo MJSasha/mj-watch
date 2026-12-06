@@ -21,7 +21,7 @@ class SettingsUiTest {
  @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
     val c=InstrumentationRegistry.getInstrumentation().targetContext
     c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
-    Settings(c).save(Config(demo=true,theme="dark",torrServer="http://127.0.0.1:8090",localHttp=true));Settings(c).destination("settings")
+    Settings(c).save(Config(demo=true,jackett="https://search.example",indexers="2",theme="dark",torrServer="http://127.0.0.1:8090",localHttp=true));Settings(c).destination("settings")
     SecretStore(c).put("torrPassword:http://127.0.0.1:8090","fixture-password")
  }}
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
@@ -57,21 +57,17 @@ class SettingsUiTest {
     compose.onNodeWithText("Без обработки").performClick()
     compose.onNodeWithText("Без обработки").assertIsSelected()
     val searchSettings=compose.onNodeWithTag("settings-list")
-    searchSettings.performScrollToNode(hasText("Поисковик"))
-    compose.onNodeWithText("Поисковик").performClick()
-    searchSettings.performScrollToNode(hasText("JacRed"))
-    compose.onNodeWithText("JacRed").performClick()
-    searchSettings.performScrollToNode(hasText("Адрес поисковика"))
-    compose.onNodeWithText("Адрес поисковика").assertExists()
+    searchSettings.performScrollToNode(hasText("Адрес Prowlarr"))
+    compose.onNodeWithText("Адрес Prowlarr").assertExists()
     compose.onNodeWithText("Адрес TorrServer").assertDoesNotExist()
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить"))
     compose.onNodeWithText("Сохранить").performClick()
     compose.waitUntil(10000) {model.state.value.page=="settings"&&model.state.value.config.releaseSearchMode==ReleaseSearchMode.Raw}
-    Assert.assertEquals("jacred",model.state.value.config.releaseApi)
+    Assert.assertEquals("prowlarr",model.state.value.config.releaseApi)
     Assert.assertEquals("fixture-password",model.secrets.get("torrPassword:http://127.0.0.1:8090"))
     compose.onNodeWithText("TorrServer").performClick()
     compose.onNodeWithText("Адрес TorrServer").assertExists()
-    compose.onNodeWithText("Адрес поисковика").assertDoesNotExist()
+    compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
     screenshot("torrserver")
     compose.onNodeWithText("Адрес TorrServer").performTextReplacement("http://127.0.0.1:8091")
     compose.onNodeWithContentDescription("Назад").performClick()
@@ -97,35 +93,13 @@ class SettingsUiTest {
     compose.onNodeWithText("Проверить сейчас").assertExists()
     screenshot("updates")
  }
- @Test fun advancedSearchValuesSurviveCollapseAndSave(){
-    lateinit var model:WatchModel
-    compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java];model.page("settings-search")}
-    val list=compose.onNodeWithTag("settings-list")
-    val advanced="Дополнительные параметры"
-    list.performScrollToNode(hasText(advanced));compose.onNodeWithText(advanced).performClick()
-    list.performScrollToNode(hasText("Индексаторы (необязательно)"))
-    compose.onNodeWithText("Индексаторы (необязательно)").performTextReplacement("fixture-source")
-    list.performScrollToNode(hasText(advanced));compose.onNodeWithText(advanced).performClick()
-    compose.onNodeWithText("Индексаторы (необязательно)").assertDoesNotExist()
-    compose.onNodeWithText(advanced).performClick()
-    list.performScrollToNode(hasText("Индексаторы (необязательно)"))
-    compose.onNodeWithText("Индексаторы (необязательно)").assertTextContains("fixture-source")
-    list.performScrollToNode(hasText("Поисковик"));compose.onNodeWithText("Поисковик").performClick()
-    list.performScrollToNode(hasText("JacRed"));compose.onNodeWithText("JacRed").performClick()
-    list.performScrollToNode(hasText("Сохранить"));compose.onNodeWithText("Сохранить").performClick()
-    compose.waitUntil(10000){model.state.value.page=="settings"}
-    Assert.assertEquals("fixture-source",model.state.value.config.indexers)
-    Assert.assertEquals("jacred",model.state.value.config.releaseApi)
-    Assert.assertEquals("fixture-password",model.secrets.get("torrPassword:http://127.0.0.1:8090"))
- }
- @Test fun managedSearchSourceCanBeChosenWithoutEditingServerCredentials(){
+ @Test fun managedSearchConfigurationBelongsToServerOwner(){
     lateinit var model:WatchModel
     compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
     val context=InstrumentationRegistry.getInstrumentation().targetContext
     runBlocking {Settings(context).save(Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",
         serverId="source-tabs",userId="owner",theme="dark"))}
     compose.waitUntil(10000){model.state.value.config.managed}
-    val before=model.state.value.config
     compose.runOnIdle{model.page("settings-search")}
     val list=compose.onNodeWithTag("settings-list")
     val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."
@@ -133,20 +107,13 @@ class SettingsUiTest {
     compose.onNodeWithText(managedHint).assertExists()
     compose.onNodeWithText("Проверить поиск").assertExists()
     compose.onNodeWithText("Внешний источник").assertDoesNotExist()
-    compose.onNodeWithText("Адрес поисковика").assertDoesNotExist()
-    list.performScrollToNode(hasText("Поисковик"))
-    compose.onNodeWithText("Поисковик").performClick()
-    list.performScrollToNode(hasText("Prowlarr"))
-    compose.onNodeWithText("Prowlarr").performClick().assertIsSelected()
-    list.performScrollToNode(hasText("Сохранить"))
-    compose.onNodeWithText("Сохранить").performClick()
-    compose.waitUntil(10000) {model.state.value.config.managedSearchProvider==ManagedSearchProvider.Prowlarr}
-    Assert.assertEquals(before.copy(managedSearchProvider=ManagedSearchProvider.Prowlarr),model.state.value.config)
+    compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
+
  }
- @Test fun jacredHeadingStaysInPlaceDuringRefresh(){
+ @Test fun prowlarrHeadingStaysInPlaceDuringRefresh(){
     lateinit var model:WatchModel
-    compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java];model.page("server-jacred")}
-    val heading=compose.onNodeWithText("Поиск раздач")
+    compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java];model.page("server-prowlarr")}
+    val heading=compose.onNodeWithText("Prowlarr")
     val before=heading.fetchSemanticsNode().boundsInRoot
     val finish=CompletableDeferred<Unit>()
     try {

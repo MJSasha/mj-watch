@@ -201,14 +201,11 @@
     <string name="watch_release_source">"Источник раздач"</string>
     <string name="watch_the_mjwatch_server_administrator_configures_the_available">"Доступные поисковики настраивает администратор сервера MJWatch."</string>
     <string name="watch_manage_search">"Управление поиском"</string>
-    <string name="watch_jackett_jacred_finds_releases_to_watch">"Jackett / JacRed находит раздачи для просмотра."</string>
-    <string name="watch_jackett_jacred_address">"Адрес Jackett / JacRed"</string>
     <string name="watch_prowlarr_address">"Адрес Prowlarr"</string>
     <string name="watch_search_provider_address">"Адрес поисковика"</string>
     <string name="watch_enter_an_http_or_https_address_without">"Введите адрес HTTP или HTTPS без логина и параметров"</string>
     <string name="watch_enter_your_prowlarr_base_url">"Укажите базовый адрес вашего Prowlarr"</string>
     <string name="watch_enter_your_jackett_base_url">"Укажите базовый адрес Jackett"</string>
-    <string name="watch_for_example_https_jac_red">"Например, https://jac.red"</string>
     <string name="watch_api_key_if_required">"API-ключ (если требуется)"</string>
     <string name="watch_prowlarr_indexer_ids">"ID индексаторов Prowlarr"</string>
     <string name="watch_enter_numeric_ids_separated_by_commas_for">"Укажите числовые ID через запятую, например 2, 7"</string>
@@ -583,4 +580,5 @@
     <string name="watch_size_unknown">"Размер не указан"</string>
     <string name="watch_choose_an_app">"Выберите приложение"</string>
     <string name="watch_undo">Отменить</string>
+    <string name="watch_search_finds_releases_to_watch">Поиск находит раздачи по названию.</string>
 </resources>

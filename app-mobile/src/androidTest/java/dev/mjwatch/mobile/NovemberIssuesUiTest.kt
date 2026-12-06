@@ -78,19 +78,21 @@ class NovemberIssuesUiTest {
         val requestIndex=AtomicInteger()
         server.start()
         try {
-            val body="""{"Results":[{"Title":"Sintel 720p","Tracker":"Fixture","Seeders":1,"MagnetUri":"magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10"}],"jacred":true}"""
+            val body="""<rss><channel><item><title>Sintel 720p</title><link>magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10</link></item></channel></rss>"""
             server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):okhttp3.mockwebserver.MockResponse {
+                    if(request.requestUrl?.queryParameter("t")=="caps") return okhttp3.mockwebserver.MockResponse().setBody("<caps/>")
                     val ready=responses.getOrNull(requestIndex.getAndIncrement())?.await(20,TimeUnit.SECONDS)==true
                     return if(ready) okhttp3.mockwebserver.MockResponse().setBody(body)
                     else okhttp3.mockwebserver.MockResponse().setResponseCode(503)
                 }
             }
             val url=server.url("/parser").toString()
-            runBlocking {Settings(compose.activity).save(config.copy(connectionMode="direct",demo=false,jackett=url,releaseApi="jacred",localHttp=true))}
+            runBlocking {Settings(compose.activity).save(config.copy(connectionMode="direct",demo=false,jackett=url,releaseApi="prowlarr",indexers="2",localHttp=true))}
             compose.waitUntil(10000) {m.state.value.config.jackett==url}
             compose.runOnIdle {m.search("Sintel")}
-            Assert.assertNotNull("Search request reached JacRed",server.takeRequest(10,TimeUnit.SECONDS))
+            Assert.assertNotNull("Connected to Prowlarr",server.takeRequest(10,TimeUnit.SECONDS))
+            Assert.assertNotNull("Search request reached Prowlarr",server.takeRequest(10,TimeUnit.SECONDS))
             compose.onNodeWithContentDescription("Поиск…").assertIsDisplayed()
             capture("search-loading")
             responses[0].countDown()
@@ -98,7 +100,7 @@ class NovemberIssuesUiTest {
             compose.onNodeWithContentDescription("Поиск…").assertDoesNotExist()
             compose.onNodeWithText("Sintel 720p").assertExists()
             compose.runOnIdle {m.metadata(Metadata("tmdb:movie:1","Sintel",null,null));m.findReleases()}
-            Assert.assertNotNull("Release request reached JacRed",server.takeRequest(10,TimeUnit.SECONDS))
+            Assert.assertNotNull("Release request reached Prowlarr",server.takeRequest(10,TimeUnit.SECONDS))
             compose.onNodeWithContentDescription("Ищем раздачи…").assertIsDisplayed()
             capture("releases-loading")
             responses[1].countDown()

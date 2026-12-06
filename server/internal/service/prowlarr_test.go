@@ -109,24 +109,6 @@ func TestManagedProwlarrSearchAndDownload(t *testing.T) {
 	}
 }
 
-func TestManagedReleaseSearchChoosesJacredIndexersOnServer(t *testing.T) {
-	s, owner := fixture(t)
-	dir := t.TempDir()
-	s.Config.SecretKey = filepath.Join(dir, "secret.key")
-	if err := os.WriteFile(filepath.Join(dir, "jacred-access.json"), []byte(`{"apiKey":"fixture"}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Path != "/api/v2.0/indexers/all/results" || r.URL.Query().Get("Query") != "Film" {
-			t.Fatal(r.URL)
-		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"Results":[]}`))}, nil
-	})
-	if code, body := call(t, s, owner, "GET", "search/releases?query=Film&indexer=client-choice", nil); code != 200 {
-		t.Fatal(code, body)
-	}
-}
-
 func TestManagedProwlarrPagesKeepSeedOrder(t *testing.T) {
 	s, owner := fixture(t)
 	dir := t.TempDir()
@@ -191,11 +173,11 @@ func TestManagedProwlarrPagesKeepSeedOrder(t *testing.T) {
 	}
 }
 
-func TestExplicitManagedProviderAndRawPagination(t *testing.T) {
+func TestManagedRawPagination(t *testing.T) {
 	s, owner := fixture(t)
 	dir := t.TempDir()
 	s.Config.SecretKey = filepath.Join(dir, "secret.key")
-	if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"provider":"jacred","apiKey":"activated-key"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"apiKey":"activated-key"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	const term = "  The Bear + сезон  "
@@ -237,7 +219,41 @@ func TestExplicitManagedProviderAndRawPagination(t *testing.T) {
 	if code != 200 || len(last) != 1 || last[0].(map[string]any)["seeds"] != float64(20) || searches != 1 {
 		t.Fatal(code, body, searches)
 	}
-	if s.searchProvider().Provider != "jacred" {
-		t.Fatal("request-scoped provider changed the server default")
+}
+
+func TestProwlarrTrackerToggleOnlyChangesEnabled(t *testing.T) {
+	s, owner := fixture(t)
+	dir := t.TempDir()
+	s.Config.SecretKey = filepath.Join(dir, "secret.key")
+	if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"apiKey":"fixture"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	calls := 0
+	s.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Host != "127.0.0.1:19696" || r.Header.Get("X-Api-Key") != "fixture" {
+			t.Fatal("Prowlarr request did not use the local API")
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/indexer/2" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"protocol":"torrent"}`))}, nil
+		}
+		if r.Method != http.MethodPut || r.URL.Path != "/api/v1/indexer/bulk" {
+			t.Fatal(r.Method, r.URL.Path)
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil || string(body) != `{"enable":false,"ids":[2]}` {
+			t.Fatal(string(body), err)
+		}
+		return &http.Response{StatusCode: 202, Body: io.NopCloser(strings.NewReader(
+			`[{"id":2,"enable":false,"fields":[{"name":"password","value":"private"}]}]`))}, nil
+	})
+	const path = "admin/host/prowlarr/tracker"
+	if code, _ := call(t, s, owner, "PATCH", path, map[string]int{"id": 2}); code != 400 || calls != 0 {
+		t.Fatal(code, calls)
+	}
+	if code, result := call(t, s, owner, "PATCH", path, map[string]any{"id": 2, "enabled": false}); code != 200 ||
+		len(result) != 1 || result["enabled"] != false || calls != 2 {
+		t.Fatal(code, result, calls)
 	}
 }
