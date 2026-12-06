@@ -70,6 +70,23 @@ import kotlin.math.roundToInt
     }
 }
 
+// Soften the cut without keeping the old focus tree or rendering a full-size alpha layer.
+@Composable internal fun Modifier.tvPaneEntrance(contentKey: Any): Modifier {
+    if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return this
+    val background = MaterialTheme.colorScheme.background
+    var appeared by remember { mutableStateOf(false) }
+    val scrim = remember(contentKey) { Animatable(if (appeared) .36f else 0f) }
+    LaunchedEffect(scrim) {
+        appeared = true
+        if (scrim.value > 0f) scrim.animateTo(0f, tween(220, easing = LinearOutSlowInEasing))
+    }
+    return drawWithContent {
+        drawContent()
+        val opacity = scrim.value
+        if (opacity > 0f) drawRect(background, alpha = opacity)
+    }
+}
+
 /** Bound a task pane, never the application window or a list/detail split. */
 @Composable internal fun BoundedPane(bounded:Boolean,maxWidth:Dp=640.dp,content:@Composable ()->Unit) {
     if(!bounded) {content();return}

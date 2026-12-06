@@ -458,7 +458,7 @@ private fun Modifier.swipeBetweenDestinations(
                     }
                 } else Modifier
                 val screenMotion = when {
-                    tv -> Modifier
+                    tv -> Modifier.tvPaneEntrance(screenKey)
                     swipeRequest != null || swipeEntry != null -> Modifier.graphicsLayer {
                         val offset = swipeOffset.value
                         translationX = offset * size.width
@@ -649,8 +649,13 @@ private fun Modifier.swipeBetweenDestinations(
                             }
                             }
                             }
-                            if(state.busy&&(page=="home"||libraryPage)) {
-                                Surface(Modifier.align(Alignment.BottomCenter).padding(bottom=clearance).padding(12.dp),shape=MaterialTheme.shapes.medium) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible=state.busy&&(page=="home"||libraryPage),
+                                modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=clearance).padding(12.dp),
+                                enter=fadeIn(tween(150)),
+                                exit=fadeOut(tween(100)),
+                            ) {
+                                Surface(shape=MaterialTheme.shapes.medium) {
                                     LoadingIndicator(appText(R.string.watch_opening_details),Modifier.widthIn(max=280.dp))
                                 }
                             }
@@ -885,7 +890,8 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                     if(s.config.demo)Badge(appText(R.string.watch_demo),true)
                 }
                 CompositionLocalProvider(LocalTvShelfFocus provides trackShelfFocus) {
-                    key(s.catalogSection) {TvHomeShelves(rows,shelfFocus,Modifier.weight(1f)) {row->when(row) {
+                    val shelfMotion=Modifier.tvPaneEntrance(s.catalogSection)
+                    key(s.catalogSection) {TvHomeShelves(rows,shelfFocus,shelfMotion.weight(1f)) {row->when(row) {
                         "continue"->{
                             Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_keep_watching))}
                             TvCarousel(inset,14.dp,up=if(hasCategories)tabsFocus else null) {items(continuing,key={it.key}) {e->
@@ -1138,9 +1144,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         modifier=Modifier.fillMaxWidth().requiredHeightIn(min=64.dp)
             .focusRequester(fieldFocus).tvFieldNavigation(if(s.query.isNotEmpty()) clearFocus else voiceFocus.takeIf {voiceAvailable}).onFocusChanged {fieldFocused=it.isFocused}.testTag("search-field"),shape=RoundedCornerShape(28.dp))
     Spacer(Modifier.height(4.dp))
-    if(tv) {
-        if(s.busy) LoadingIndicator(appText(R.string.watch_searching))
-    } else AnimatedVisibility(
+    AnimatedVisibility(
         visible=s.busy,
         enter=fadeIn(tween(150))+expandVertically(tween(200),expandFrom=Alignment.Top),
         exit=fadeOut(tween(100))+shrinkVertically(tween(180),shrinkTowards=Alignment.Top),
@@ -1155,7 +1159,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
             }
         }
     }
-    LazyColumn(Modifier.weight(1f).then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup() else Modifier),
+    LazyColumn(Modifier.weight(1f).then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup().tvPaneEntrance(releasesTab) else Modifier),
         state=listState,verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         if(s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
         if(!s.busy&&s.query.length>=2&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
@@ -2383,7 +2387,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 Action(appText(R.string.watch_exit_app),true,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)
             }
             val sectionScroll=key(section) {rememberScrollState()}
-            Column(Modifier.weight(1f).verticalScroll(sectionScroll).padding(vertical=4.dp)
+            Column(Modifier.weight(1f).tvPaneEntrance(section).verticalScroll(sectionScroll).padding(vertical=4.dp)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
                 R.string.watch_connections->SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
                 R.string.watch_account->AccountLinks(s,model,true)

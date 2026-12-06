@@ -173,12 +173,15 @@ private fun DetailContent(
         }
     }
     val tabStates = rememberSaveableStateHolder()
-    val reveal = remember(id,tab) { Animatable(.76f) }
-    LaunchedEffect(reveal) { reveal.animateTo(1f,tween(durationMillis=180)) }
-    Box(Modifier.fillMaxSize().graphicsLayer {
-        alpha=reveal.value
-        translationY=(1f-reveal.value)*18.dp.toPx()
-    }) {
+    val tabMotion = if (tv) Modifier.tvPaneEntrance(tab) else {
+        val reveal = remember(id,tab) { Animatable(.76f) }
+        LaunchedEffect(reveal) { reveal.animateTo(1f,tween(durationMillis=180)) }
+        Modifier.graphicsLayer {
+            alpha=reveal.value
+            translationY=(1f-reveal.value)*18.dp.toPx()
+        }
+    }
+    Box(Modifier.fillMaxSize().then(tabMotion)) {
         tabStates.SaveableStateProvider(tab) {
             when {
                 tab == appText(R.string.watch_episodes) && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,

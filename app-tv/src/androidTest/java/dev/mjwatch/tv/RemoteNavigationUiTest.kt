@@ -4,6 +4,7 @@ package dev.mjwatch.tv
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.lifecycle.ViewModelProvider
@@ -69,6 +70,23 @@ class RemoteNavigationUiTest {
         Assert.assertEquals("light",model.state.value.config.theme)
         remote.pressDPadLeft()
         compose.onNode(hasText("Оформление") and isFocused()).assertExists()
+    }
+
+    @Test fun screenEntranceDrawsIntermediateFrameWithoutKeepingOldDestination() {
+        val model=startAtHome()
+        compose.mainClock.autoAdvance=false
+        try {
+            compose.runOnIdle {model.page("search")}
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("home-categories").assertDoesNotExist()
+            val newScreen=compose.onNodeWithTag("search-viewport").assertIsDisplayed()
+            val entering=newScreen.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(250)
+            val settled=newScreen.captureToImage().asAndroidBitmap()
+            Assert.assertEquals(!android.animation.ValueAnimator.areAnimatorsEnabled(),entering.sameAs(settled))
+        } finally {
+            compose.mainClock.autoAdvance=true
+        }
     }
 
     private fun imeVisible() =
