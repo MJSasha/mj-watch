@@ -330,7 +330,7 @@ private fun DetailHero(
                         val label = when {
                             offlinePosition != null -> appText(R.string.watch_resume_downloaded_video_at_1, time(offlinePosition.positionMs))
                             offline != null -> appText(R.string.watch_watch_downloaded_video)
-                            completedEpisode != null -> appText(R.string.watch_continue)
+                            completedEpisode != null -> appText(R.string.watch_next_episode)
                             openEpisodes != null -> appText(R.string.watch_choose_episode)
                             saved == null -> appText(R.string.watch_choose_release)
                             series && episode != null -> appText(R.string.watch_resume_episode_1, episode)
@@ -358,8 +358,8 @@ private fun DetailHero(
                                         offlineError = safeError(e)
                                     }
                                 }
-                            } else if (openEpisodes != null) openEpisodes()
-                            else if (completedEpisode != null) model.resume(completedEpisode, nextEpisode = true)
+                            } else if (completedEpisode != null) model.resume(completedEpisode, nextEpisode = true)
+                            else if (openEpisodes != null) openEpisodes()
                             else if (saved == null) choose() else model.resume(saved)
                             Unit
                         }
