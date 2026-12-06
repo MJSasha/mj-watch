@@ -618,7 +618,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         viewModelScope.launch { try {
             android.util.Log.i("MJWatch", "Saving configuration (demo=${c.demo})")
             if(section!="search") validate(c)
-            if(!c.managed&&c.releaseApi=="prowlarr") require(input.jackett.isNotBlank()) {appText(R.string.watch_enter_a_prowlarr_address)}
+            if(section=="search"&&!c.managed&&!c.demo&&c.releaseApi=="prowlarr") {
+                require(c.jackett.isNotBlank()) {appText(R.string.watch_enter_a_prowlarr_address)}
+            }
             encodeConfig(c)
             withContext(Dispatchers.IO) {
                 if(section==null||section=="catalog")secrets.put("tmdb",metadataToken)

@@ -66,7 +66,7 @@ class IssueFixesUiTest {
         val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."
         list.performScrollToNode(hasText(managedHint))
         compose.onNodeWithText(managedHint).assertExists()
-        compose.onNodeWithText("Адрес поисковика").assertDoesNotExist()
+        compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
         list.performScrollToNode(hasText("Сохранить"))
         compose.onNodeWithText("Сохранить").assertExists()
         compose.onNodeWithContentDescription("Назад").performClick()

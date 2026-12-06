@@ -2239,12 +2239,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val setup=!tv&&!s.configured
     val searchSettings=section=="search"
     val editorScroll=rememberLazyListState()
-    val searchModeFocus=remember {FocusRequester()}
-    LaunchedEffect(tv,searchSettings) {
-        if(tv&&searchSettings) {
+    val initialFormFocus=remember {FocusRequester()}
+    LaunchedEffect(tv,section) {
+        if(tv&&(searchSettings||section=="server")) {
             editorScroll.scrollToItem(0)
             withFrameNanos {}
-            searchModeFocus.requestFocus()
+            initialFormFocus.requestFocus()
         }
     }
     val canCheckSearch=c.managed||(!urlError(c.jackett)&&c.hasSearchIndexerIds()&&
@@ -2264,7 +2264,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             Heading(if(setupStep==1)appText(R.string.watch_add_a_release_source) else appText(R.string.watch_connect_torrserver))
         }} else if(section==null)item{Heading(appText(R.string.watch_connections))}
         if(searchSettings) {
-            item {ReleaseSearchModeSettings(c,tv,searchModeFocus,::changed)}
+            item {ReleaseSearchModeSettings(c,tv,initialFormFocus,::changed)}
         }
         if((!setup||setupStep==1)&&(section==null||searchSettings))item {SettingsCard(if(searchSettings) appText(R.string.watch_connection) else appText(R.string.watch_release_source),Icons.Outlined.Search,tv){
             if(c.managed) {
@@ -2296,7 +2296,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             OperationMessage(s.checkJackett)
         }}
         if((!setup||setupStep==2)&&(section==null||section=="server"))item {SettingsCard(appText(R.string.watch_video_server),Icons.Outlined.Dns,tv){
-            NavigationTextField(c.torrServer,{user="";password="";changed(c.copy(torrServer=it))},label={Text(appText(R.string.watch_torrserver_address))},isError=runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank(),supportingText={Text(if(runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank())appText(R.string.watch_enter_an_http_or_https_url_without) else runCatching{appText(R.string.watch_resulting_address_1, normalizeDirectAddress(c.torrServer))}.getOrDefault(appText(R.string.watch_enter_an_ip_address_or_full_url)))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
+            NavigationTextField(c.torrServer,{user="";password="";changed(c.copy(torrServer=it))},label={Text(appText(R.string.watch_torrserver_address))},isError=runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank(),supportingText={Text(if(runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank())appText(R.string.watch_enter_an_http_or_https_url_without) else runCatching{appText(R.string.watch_resulting_address_1, normalizeDirectAddress(c.torrServer))}.getOrDefault(appText(R.string.watch_enter_an_ip_address_or_full_url)))},modifier=Modifier.fillMaxWidth().then(if(tv&&section=="server") Modifier.focusRequester(initialFormFocus) else Modifier).tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
             SettingsHint(appText(R.string.watch_ip_addresses_without_a_port_use_8090))
             SettingsToggle(appText(R.string.watch_allow_local_http),c.localHttp,{changed(c.copy(localHttp=it))},description=appText(R.string.watch_for_a_server_on_your_local_network))
             Action(appText(R.string.watch_test_torrserver),tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,loading=s.checkingTorr){model.check(false,c,key,user,password)}
