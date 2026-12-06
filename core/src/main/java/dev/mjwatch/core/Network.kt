@@ -313,6 +313,19 @@ fun validateTorrent(bytes: ByteArray) {
     parse(0);require(info&&i==bytes.size) {appTextOr(R.string.core_the_torrent_has_no_info_dictionary_or, "В torrent нет info или есть лишние данные")}
 }
 
+fun playbackRepositories(
+    config: Config, secrets: SecretStore, diagnostics: Diagnostics? = null,
+    managedApi: ManagedApi? = if (config.managed) ManagedApi(config, secrets) else null,
+): Pair<ReleaseRepository, StreamGateway> {
+    val client = if (managedApi != null && runCatching { endpoint(config.jackett).origin() == managedApi.base.origin() }.getOrDefault(false)) {
+        managedApi.client
+    } else guardedClient(config)
+    val releases = TorznabRepository(config, secrets.get("jackett:${config.jackett}"), client, managedApi, diagnostics)
+    val gateway = if (managedApi != null) ManagedGateway(managedApi, releases)
+        else TorrServerGateway(config, secrets.get("torrAuth:${config.torrServer}"), client, releases)
+    return releases to gateway
+}
+
 class TorrServerGateway(private val config: Config, private val auth: String, client: OkHttpClient,
     private val torrents: TorznabRepository) : StreamGateway {
     private val client=client.newBuilder().readTimeout(15,TimeUnit.SECONDS).callTimeout(15,TimeUnit.SECONDS).build()

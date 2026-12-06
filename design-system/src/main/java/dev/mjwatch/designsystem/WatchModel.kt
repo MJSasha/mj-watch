@@ -203,10 +203,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     @Synchronized private fun repositories(c:Config=state.value.config):Pair<ReleaseRepository,StreamGateway> {
         if(cachedConfig==c) cachedRepositories?.let {return it}
         if(c.demo) return DemoReleases to DemoGateway
-        val api=if(c.managed) ManagedApi(c,secrets) else null
-        val client=if(api!=null&&runCatching{endpoint(c.jackett).origin()==api.base.origin()}.getOrDefault(false)) api.client else guardedClient(c)
-        val r=TorznabRepository(c,secrets.get("jackett:${c.jackett}"),client,api,diagnostics)
-        return (r to if(api!=null) ManagedGateway(api,r) else TorrServerGateway(c,secrets.get("torrAuth:${c.torrServer}"),client,r)).also {cachedConfig=c;cachedRepositories=it}
+        return playbackRepositories(c,secrets,diagnostics).also {cachedConfig=c;cachedRepositories=it}
     }
     private fun metadataRepository(c:Config=state.value.config):MetadataRepository {return MetadataRepository(if(c.managed) ManagedMetadata(ManagedApi(c,secrets)) else TmdbAdapter(secrets.get("tmdb"),guardedClient(c)),dao,if(c.managed) c.scope else "direct")}
     internal suspend fun cast(id: String, config: Config): List<CastMember> =

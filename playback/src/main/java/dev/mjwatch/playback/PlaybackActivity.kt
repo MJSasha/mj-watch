@@ -848,9 +848,7 @@ class PlaybackActivity : ComponentActivity() {
                             val hash=json.getString("hash")
                             val release=Release(json.getString("id"),json.getString("title"),json.getString("source"),hash=hash,
                                 magnet=json.optString("magnet").takeIf {it.isNotBlank()},download=json.optString("download").takeIf {it.isNotBlank()})
-                            val client=if(managedApi!=null&&endpoint(config.jackett).origin()==managedApi.base.origin())managedApi.client else guardedClient(config)
-                            val torrents=TorznabRepository(config,secrets.get("jackett:${config.jackett}"),client)
-                            val gateway=if(managedApi!=null)ManagedGateway(managedApi,torrents) else TorrServerGateway(config,secrets.get("torrAuth:${config.torrServer}"),client,torrents)
+                            val gateway=playbackRepositories(config,secrets,managedApi=managedApi).second
                             val handle=recoverTorrent(gateway,release,previousHandle ?: hash,hash,currentPath)
                             val files=handle.files.groupBy {it.path}
                             val current=files.getValue(currentPath).single()
@@ -878,8 +876,10 @@ class PlaybackActivity : ComponentActivity() {
                     player.prepare();player.playWhenReady=playing
                     return@launch
                 } catch(e:TimeoutCancellationException) {
+                    diagnostics.failure(Diagnostics.Event.PLAYBACK_PREPARATION,e)
                     if(!automatic||retries>=3) {showPlaybackFailure();return@launch}
                 } catch(e:CancellationException) {throw e} catch(e:Exception) {
+                    diagnostics.failure(Diagnostics.Event.PLAYBACK_PREPARATION,e)
                     streamLimitScope(e)?.let {showPlaybackFailure(limitScope=it);return@launch}
                     if(!automatic||retries>=3||e is HttpFailure&&e.status in listOf(400,401,403)||e is IllegalStateException) {showPlaybackFailure();return@launch}
                 }
