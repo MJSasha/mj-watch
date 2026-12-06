@@ -57,9 +57,7 @@
     <string name="core_the_history_snapshot_changed_sync_again">"Снимок истории изменился. Повторите синхронизацию"</string>
     <string name="core_invalid_history_page">"Некорректная страница истории"</string>
     <string name="core_operation_status_unavailable">"Недоступное состояние операции"</string>
-    <string name="core_start_prowlarr_on_the_server">"Запустите Prowlarr на сервере."</string>
     <string name="core_could_not_open_an_https_session_for">"Не удалось открыть HTTPS-сеанс админки."</string>
-    <string name="core_could_not_read_the_admin_interface_request">"Не удалось прочитать запрос админки."</string>
     <string name="core_administrator">"Администратор"</string>
     <string name="core_user">"Пользователь"</string>
     <string name="core_tv">"Телевизор"</string>
@@ -139,8 +137,6 @@
     <string name="core_check_the_owner_account_password">"Проверьте пароль аккаунта владельца."</string>
     <string name="core_the_https_management_service_is_unavailable_check">"Сервис управления HTTPS недоступен. Проверьте установленную серверную поставку."</string>
     <string name="core_the_server_operation_failed">"Серверная операция завершилась ошибкой."</string>
-    <string name="core_the_search_provider_s_admin_interface_is">"Веб-админка поисковика недоступна."</string>
-    <string name="core_close_one_of_the_open_admin_sessions">"Закройте один из открытых сеансов администрирования."</string>
     <string name="core_could_not_check_the_latest_server_version">"Не удалось проверить последнюю версию сервера."</string>
     <string name="core_the_data_changed_on_another_device_refresh">"Данные изменились на другом устройстве. Перечитайте перед применением."</string>
     <string name="core_the_server_state_has_changed_review_the">"Состояние сервера изменилось. Очередь требует проверки."</string>

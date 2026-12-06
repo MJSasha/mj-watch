@@ -130,7 +130,8 @@ class TvCarouselUiTest {
         card(12).assertIsDisplayed()
         Assert.assertEquals(before.left,card(12).fetchSemanticsNode().boundsInRoot.left,2f)
         card(12).performKeyInput {pressKey(Key.DirectionUp)}
-        compose.onNode(isFocused()).assert(hasText("Для вас"))
+        capture("home-after-up")
+        compose.onNode(isFocused()).assert(hasText(CatalogSection.FOR_YOU.label))
         compose.onNode(isFocused()).performKeyInput {pressKey(Key.DirectionDown)}
         card(12).assertIsFocused().assertIsDisplayed()
         for(index in 13..20) {card(index-1).performKeyInput {pressKey(Key.DirectionRight)};card(index).assertIsFocused().assertIsDisplayed()}

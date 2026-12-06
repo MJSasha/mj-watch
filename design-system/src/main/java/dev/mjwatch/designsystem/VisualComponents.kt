@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -355,6 +357,7 @@ internal object TvCenteredBringIntoView:androidx.compose.foundation.gestures.Bri
 
 @Composable internal fun TvCarousel(inset:Dp=0.dp,spacing:Dp=16.dp,up:FocusRequester?=null,content:androidx.compose.foundation.lazy.LazyListScope.()->Unit) {
     val parentFocus=LocalTvShelfFocus.current
+    val inputMode=LocalInputModeManager.current
     var lastFocusedCard by remember {mutableStateOf<FocusRequester?>(null)}
     val trackRowFocus:(FocusRequester,Boolean)->Unit=remember(parentFocus) {{target,active->
         if(active) lastFocusedCard=target else if(lastFocusedCard===target) lastFocusedCard=null
@@ -363,9 +366,9 @@ internal object TvCenteredBringIntoView:androidx.compose.foundation.gestures.Bri
     CompositionLocalProvider(LocalTvShelfFocus provides trackRowFocus,androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides TvCenteredBringIntoView) {
         androidx.compose.foundation.lazy.LazyRow(
             modifier=Modifier.testTag("tv-carousel").onPreviewKeyEvent {event->
-                if(up!=null&&event.key==Key.DirectionUp) {
-                    if(event.type==KeyEventType.KeyDown)up.requestFocus()
-                    true
+                if (up != null && event.key == Key.DirectionUp && event.type == KeyEventType.KeyDown) {
+                    inputMode.requestInputMode(InputMode.Keyboard)
+                    up.requestFocus(FocusDirection.Up)
                 } else false
             }.focusProperties {
                 if(up!=null)this.up=up

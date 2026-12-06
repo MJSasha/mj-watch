@@ -16,10 +16,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
@@ -44,14 +41,19 @@ import java.util.UUID
  var manualLogin by rememberSaveable(page) {mutableStateOf(false)}
  val imeVisible=WindowInsets.ime.getBottom(LocalDensity.current)>0
  val screenScroll=rememberScrollState()
- LaunchedEffect(page,mobileQr) {screenScroll.scrollTo(0)}
+
  var dirty by remember(page) {mutableStateOf(false)}
  var leave by remember {mutableStateOf<(() -> Unit)?>(null)}
- var searchAdmin by remember(page,s.config.scope,s.config.managedUrl) {mutableStateOf(false)}
- val adminTarget=searchAdmin&&managed.me?.optString("role")=="admin"
+ var trackerPage by remember(page,s.config.scope,s.config.managedUrl) {mutableStateOf<ProwlarrPage>(ProwlarrPage.Overview)}
+ var trackerWriting by remember(page) {mutableStateOf(false)}
+ var trackerResult by remember(page) {mutableStateOf("")}
+ LaunchedEffect(page,mobileQr,trackerPage) {screenScroll.scrollTo(0)}
  fun leaveOr(action:()->Unit) {if(dirty)leave=action else action()}
  val back:()->Unit={
-  if(adminTarget)searchAdmin=false
+  if(trackerWriting) Unit
+  else if(page=="server-prowlarr"&&trackerPage!=ProwlarrPage.Overview) leaveOr {
+   trackerPage=if((trackerPage as? ProwlarrPage.Editor)?.id==0) ProwlarrPage.Catalog else ProwlarrPage.Overview
+  }
   else if(page=="managed-login"&&mobileQr)mobileQr=false
   else leaveOr {
    when {
@@ -63,7 +65,7 @@ import java.util.UUID
  }
  val latestBack by rememberUpdatedState(back)
  DisposableEffect(page){registerBack {latestBack()};onDispose{registerBack(null)}}
- BackHandler(enabled=!adminTarget&&(!tv||!imeVisible)) {back()}
+ BackHandler(enabled=!tv||!imeVisible) {back()}
  leave?.let {discard->AlertDialog(onDismissRequest={leave=null},title={Text(appText(R.string.management_unsaved_changes))},
   text={Text(appText(R.string.management_apply_the_changes_on_this_page))},
   confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=null;dirty=false;discard()}){Text(appText(R.string.management_discard))}},
@@ -260,10 +262,28 @@ import java.util.UUID
     else SettingsHint(appText(R.string.management_server_resources_are_available_to_administrators))
    }
    "server-prowlarr"->{
-    Text("Prowlarr",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.semantics { heading() })
     if(managed.me?.optString("role")=="admin") {
-     HostPanel(s,model,tv,HostPanelKind.Prowlarr,refreshOnConsoleClose=searchAdmin,onSearchAdmin={searchAdmin=true})
-    } else SettingsHint(appText(R.string.management_search_settings_are_available_to_server))
+     val api=remember(s.config,model.secrets){ManagedApi(s.config,model.secrets)}
+     when(val current=trackerPage) {
+      ProwlarrPage.Overview -> {
+       Text("Prowlarr",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.semantics { heading() })
+       if(trackerResult.isNotEmpty()) OperationMessage(trackerResult)
+       HostPanel(s,model,tv,HostPanelKind.Prowlarr,onAddTracker={trackerResult="";trackerPage=ProwlarrPage.Catalog},
+        onEditTracker={trackerResult="";trackerPage=ProwlarrPage.Editor(id=it)})
+      }
+      ProwlarrPage.Catalog -> ProwlarrCatalog(api,tv){trackerPage=it}
+      is ProwlarrPage.Editor -> key(current) {
+       ProwlarrTrackerEditor(api,current,tv,onDirty={dirty=it},onWriting={trackerWriting=it}) {result ->
+        dirty=false
+        trackerResult=result
+        trackerPage=ProwlarrPage.Overview
+       }
+      }
+     }
+    } else {
+     Text("Prowlarr",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.semantics { heading() })
+     SettingsHint(appText(R.string.management_search_settings_are_available_to_server))
+    }
    }
    "server-install"->{Text(appText(R.string.management_server_installation),fontSize=28.sp,fontWeight=FontWeight.Bold);InstallSshPanel(s,model,tv)}
    "server-torr"->{
@@ -291,25 +311,13 @@ import java.util.UUID
   if(page!="managed-login"&&managed.message.isNotBlank()) Text(managed.message,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
  }
  }
- Box(Modifier.fillMaxSize()) {
- BoxWithConstraints(if(!adminTarget||tv) Modifier.fillMaxSize() else Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
+ BoxWithConstraints(Modifier.fillMaxSize()) {
   if((tv||maxWidth>=840.dp)&&page.startsWith("server-")&&page!="server-install") Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
    Column(Modifier.width(if(tv)240.dp else 260.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-    listOf(appText(R.string.management_overview) to "server-overview",appText(R.string.management_resources) to "server-resources",appText(R.string.management_users) to "server-users","TorrServer" to "server-torr",appText(R.string.management_release_search) to "server-prowlarr",appText(R.string.management_tmdb_and_catalog) to "server-tmdb",appText(R.string.management_history_and_backups) to "server-history",appText(R.string.management_maintenance) to "server-maintenance").filter {it.second=="server-overview"||managed.me?.optString("role")=="admin"}.forEach {(label,destination)->Action(label,tv,Modifier.fillMaxWidth(),secondary=page!=destination){if(dirty)confirm=appText(R.string.management_discard_unsaved_changes) to {dirty=false;model.page(destination)} else model.page(destination)}}
+    listOf(appText(R.string.management_overview) to "server-overview",appText(R.string.management_resources) to "server-resources",appText(R.string.management_users) to "server-users","TorrServer" to "server-torr",appText(R.string.management_release_search) to "server-prowlarr",appText(R.string.management_tmdb_and_catalog) to "server-tmdb",appText(R.string.management_history_and_backups) to "server-history",appText(R.string.management_maintenance) to "server-maintenance").filter {it.second=="server-overview"||managed.me?.optString("role")=="admin"}.forEach {(label,destination)->Action(label,tv,Modifier.fillMaxWidth(),secondary=page!=destination,enabled=!trackerWriting){if(dirty)confirm=appText(R.string.management_discard_unsaved_changes) to {dirty=false;model.page(destination)} else model.page(destination)}}
    }
    Box(Modifier.weight(1f)){BoundedPane(!tv){content()}}
   }else BoundedPane(!tv){content()}
- }
- if(adminTarget) {
-  val config=s.config
-  val admin=remember(config,model.secrets){ManagedSearchAdmin(ManagedApi(config,model.secrets))}
-  val close={keyboard?.hide();searchAdmin=false}
-  val screen:@Composable ()->Unit={
-   SearchAdminScreen(tv,onClose=close,connect=admin::open)
-  }
-  if(tv) Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false),content=screen)
-  else screen()
- }
  }
 }
 @Composable internal fun SelectionContainerCompat(text:String){androidx.compose.foundation.text.selection.SelectionContainer {Text(text)}}

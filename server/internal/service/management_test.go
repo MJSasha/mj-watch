@@ -18,9 +18,9 @@ func TestHTTPSManagementRequiresAdminAndReauthenticatesMaintenance(t *testing.T)
 	viewer := login["accessToken"].(string)
 	for route, method := range map[string]string{
 		"admin/host/torr/read": "GET", "admin/host/maintenance/start": "POST",
-		"admin/host/prowlarr/tracker":   "PATCH",
-		"admin/host/prowlarr/install":   "POST",
-		"admin/host/prowlarr/websocket": "GET", "admin/owner/password": "POST",
+		"admin/host/prowlarr/tracker":         "PATCH",
+		"admin/host/prowlarr/install":         "POST",
+		"admin/host/prowlarr/tracker/catalog": "GET", "admin/owner/password": "POST",
 	} {
 		if code, _ := call(t, s, viewer, method, route, nil); code != 403 {
 			t.Fatalf("viewer accessed %s: %d", route, code)

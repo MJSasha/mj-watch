@@ -423,8 +423,6 @@ fun safeError(e: Throwable): String = when(e) {
         "reauthentication_required"->appTextOr(R.string.core_check_the_owner_account_password, "Проверьте пароль аккаунта владельца.")
         "management_unavailable"->appTextOr(R.string.core_the_https_management_service_is_unavailable_check, "Сервис управления HTTPS недоступен. Проверьте установленную серверную поставку.")
         "management_operation_failed"->appTextOr(R.string.core_the_server_operation_failed, "Серверная операция завершилась ошибкой.")
-        "search_admin_unavailable"->appTextOr(R.string.core_the_search_provider_s_admin_interface_is, "Веб-админка поисковика недоступна.")
-        "search_admin_busy"->appTextOr(R.string.core_close_one_of_the_open_admin_sessions, "Закройте один из открытых сеансов администрирования.")
         "supply_unavailable"->appTextOr(R.string.core_could_not_check_the_latest_server_version, "Не удалось проверить последнюю версию сервера.")
         "revision_conflict","conflict"->appTextOr(R.string.core_the_data_changed_on_another_device_refresh, "Данные изменились на другом устройстве. Перечитайте перед применением.")
         "resync_required","history_epoch_changed"->appTextOr(R.string.core_the_server_state_has_changed_review_the, "Состояние сервера изменилось. Очередь требует проверки.")

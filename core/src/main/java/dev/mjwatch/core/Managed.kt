@@ -235,7 +235,7 @@ internal fun HttpFailure.isLoginRequired():Boolean =
 class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=null) {
  companion object {private val refreshMutex=Mutex()}
  val client=managedClient(config,secrets,caOverride)
- private val releaseSearchClient by lazy {
+ private val longRequestClient by lazy {
   client.newBuilder().readTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
    .callTimeout(38, java.util.concurrent.TimeUnit.SECONDS).build()
  }
@@ -245,7 +245,7 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
   val url=base.newBuilder().addPathSegments("api/v1/"+path.substringBefore('?')).apply {path.substringAfter('?',"").takeIf {it.isNotEmpty()}?.let {encodedQuery(it)}}.build()
   val builder=Request.Builder().url(url);if(revision!=null) builder.header("If-Match",revision);headers.forEach {builder.header(it.key,it.value)}
   builder.method(method,if(method in setOf("GET","HEAD")) null else (body ?: JSONObject()).toString().toRequestBody("application/json".toMediaType()))
-  val requestClient=if(method=="GET"&&path.substringBefore('?')=="search/releases") releaseSearchClient else client
+  val requestClient=if((method=="GET"&&path.substringBefore('?')=="search/releases") || path.startsWith("admin/host/prowlarr/tracker")) longRequestClient else client
   return try {JSONObject(String(requestClient.bytes(builder.build(),4L*1024*1024))).also {response->if(path=="me"){require(response.optInt("apiVersion",1)==1&&response.optInt("minClientApiVersion",1)<=1){appTextOr(R.string.core_update_the_app_to_use_this_server, "Обновите приложение для этой версии сервера")};if(config.scope.isNotBlank())require(response.getString("serverId")==config.serverId&&response.getString("userId")==config.userId){appTextOr(R.string.core_the_account_has_changed_sign_in_again, "Аккаунт изменился. Выполните вход заново.")}}}} catch(e:HttpFailure) {
    throw serverMove(config,e) ?: e
   }
@@ -330,10 +330,6 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
    client.bytes(Request.Builder().url(base.child(image)).header("Authorization","Bearer $token").build(),2L*1024*1024)
   }
  }
-
- internal fun searchAdminSocket(listener:WebSocketListener):WebSocket =
-  client.newWebSocket(Request.Builder().url(base.child("api/v1/admin/host/prowlarr/websocket"))
-   .header("Authorization","Bearer ${access()}").build(),listener)
 
  internal suspend fun prowlarrTorrent(token:String):ByteArray {
   require(token.length<=8192&&token.matches(Regex("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"))) {appTextOr(R.string.core_invalid_release_link, "Некорректная ссылка на раздачу")}

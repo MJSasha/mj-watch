@@ -26,8 +26,8 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
     kind: HostPanelKind,
     limitsRevision: Int = 0,
     onDirty: (Boolean) -> Unit = {},
-    refreshOnConsoleClose: Boolean = false,
-    onSearchAdmin: () -> Unit = {},
+    onAddTracker: () -> Unit = {},
+    onEditTracker: (Int) -> Unit = {},
 ) {
     val api = remember(s.config, model.secrets) { ManagedApi(s.config, model.secrets) }
     val host = remember(api) { ManagedHost(api) }
@@ -105,9 +105,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
         }
     }
 
-    LaunchedEffect(api, kind, limitsRevision, refreshOnConsoleClose) {
-        if (!refreshOnConsoleClose) perform { refresh() }
-    }
+    LaunchedEffect(api, kind, limitsRevision) { perform { refresh() } }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (message.isNotBlank()) OperationMessage(message, error = failed)
     confirmation?.let { (text, action) ->
@@ -174,8 +172,8 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
                 if (operation?.optString("state") == "failed") SettingsHint(prowlarrInstallError(operation.optString("code")))
                 if (!running && !installing) Action(if (installed) appText(R.string.management_start_prowlarr) else appText(R.string.management_install_prowlarr), tv,
                     enabled = !busy) { perform { snapshot = host.installProwlarr() } }
-                if (running) Action(appText(R.string.management_manage_trackers), tv, enabled = !busy,
-                    icon = Icons.Outlined.Tune, onClick = onSearchAdmin)
+                if (running) Action(appText(R.string.prowlarr_add_tracker), tv, enabled = !busy,
+                    icon = Icons.Outlined.Add, onClick = onAddTracker)
                 Action(appText(R.string.management_refresh_status), tv, secondary = true, enabled = !busy) { perform { refresh() } }
             }
             if (running && trackers != null && trackers.length() > 0) {
@@ -189,15 +187,17 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column(Modifier.weight(1f)) {
-                                Text(name, style = MaterialTheme.typography.titleSmall)
-                                Text(when {
+                                val status = when {
                                     !enabled -> appText(R.string.management_tracker_disabled)
                                     !tracker.optBoolean("supportsSearch") -> appText(R.string.management_tracker_no_search)
                                     else -> appText(R.string.management_tracker_enabled)
-                                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (id > 0) SettingsActionRow(Icons.Outlined.Tune, name, status, tv) {
+                                    if (!busy) onEditTracker(id)
+                                } else Text(name, style = MaterialTheme.typography.titleSmall)
                             }
                             if (id > 0) Switch(checked = enabled, enabled = !busy,
-                                modifier = Modifier.tvFocusRing(tv).semantics { contentDescription = name },
+                                modifier = Modifier.tvFocusRing(tv).semantics { contentDescription = appText(R.string.prowlarr_toggle_tracker, name) },
                                 onCheckedChange = { next ->
                                     perform {
                                         api.authorized("admin/host/prowlarr/tracker", "PATCH",

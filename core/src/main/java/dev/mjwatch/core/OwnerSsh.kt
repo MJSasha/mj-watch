@@ -10,9 +10,6 @@ import android.util.Base64
 
 class HostKeyRequired(val fingerprint:String,val changed:Boolean):java.io.IOException(if(changed) appTextOr(R.string.core_the_ssh_host_key_changed_verify_the, "SSH host key изменился. Сверьте отпечаток с консолью сервера.") else appTextOr(R.string.core_verify_the_ssh_host_key_in_your, "Подтвердите SSH host key после сверки с консолью провайдера."))
 class MaintenanceFailure(val code:String):java.io.IOException(appTextOr(R.string.core_maintenance_operation, "Операция обслуживания: $code", code))
-class SearchAdminAddress(val port: Int, val cookie: String? = null, val token: String? = null) {
- val origin get() = "http://127.0.0.1:$port"
-}
 data class SshTarget(val host:String,val port:Int=22,val user:String="root",val password:String) {
  override fun toString()="SshTarget(password=redacted)"
  init {require(host.length in 1..253&&host.all {it.isLetterOrDigit()||it in ".:-"}){appTextOr(R.string.core_enter_an_ip_address_or_domain_without, "Укажите IP или домен без протокола и пути")};require(port in 1..65535){appTextOr(R.string.core_the_ssh_port_must_be_between_1, "SSH-порт должен быть от 1 до 65535")};require(user=="root"){appTextOr(R.string.core_installation_requires_the_root_user, "Для установки нужен пользователь root")}}

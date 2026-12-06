@@ -1,6 +1,6 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.35**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
+Go + embedded SQLite WAL. Server version **0.1.36**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
 
 ## Build and trust
 
@@ -9,7 +9,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.35
+export MJWATCH_SERVER_VERSION=0.1.36
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug
@@ -42,7 +42,7 @@ CA trust is explicitly confirmed and stored only for the imported origin. Import
 * Restore: upload the archive to the server backup directory through trusted administration using a temporary `.part` suffix, then rename it to `.mjwb` after the upload completes and choose its name and passphrase in native maintenance. Staging/integrity/schema checks precede replacement. Sessions/invitations are revoked, epoch changes; clients log in and snapshot again. Original data is retained for failure recovery.
 * Update: select the published version, enter the owner's password and a backup passphrase, and confirm the operation. The server fetches the GitHub release bundle and verifies its signature against the installed key. It then creates an encrypted backup, switches binaries atomically and checks HTTPS, SQLite and TorrServer. If checks fail, it restores the previous binaries and checks them again. Once health checks succeed, the updater removes other MJ Watch release directories and keeps the active one. Schema 1 is supported.
 
-The `admin` role is checked for every management request. Restart, cache clearing, restore and update require the owner's password again. MJWatch connects to the privileged helper through the locally permissioned `mjwatch-management.socket` Unix socket. Prowlarr web sessions run over the existing HTTPS endpoint using authenticated WebSocket upgrades. The gateway must pass these upgrades through. The Prowlarr listener remains on loopback.
+The `admin` role is checked for every management request. Restart, cache clearing, restore and update require the owner's password again. MJWatch connects to the privileged helper through the locally permissioned `mjwatch-management.socket` Unix socket. Tracker settings use the MJWatch HTTPS API. The server connects to Prowlarr's loopback API with its stored service key.
 
 To bring an existing pre-0.1.23 installation onto this workflow, run the one-time update on the Linux host after the signed version has been published:
 
@@ -64,7 +64,7 @@ Legacy CA / Python 3.13+ `health_failed`: see [one-time installed-updater repair
 
 ## Managed release search
 
-Open **My server → Release search** as the owner and install Prowlarr. **Configure trackers** opens its indexer settings inside MJWatch. Set up the Prowlarr login on first use, then add a torrent tracker that supports search. The MJWatch screen lists the trackers and lets the owner enable or disable each one directly. Search uses Prowlarr as soon as a compatible tracker is enabled.
+Open **My server → Release search** as the owner and install Prowlarr. Choose **Add tracker** to search the indexer catalog, then fill in the selected tracker's settings and test its connection. Select a configured tracker to edit or delete it. Search uses Prowlarr as soon as a compatible tracker is enabled. Some trackers require an interactive third-party sign-in. If the tracker supports a cookie or key, enter it in the native form.
 
 The installer verifies the upstream Prowlarr archive for Linux x64 or arm64 and runs a separate systemd service on loopback. Upgrades disable the legacy JacRed services and keep their data on disk. Tracker credentials need to be configured in Prowlarr.
 

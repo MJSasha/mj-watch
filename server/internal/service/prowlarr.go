@@ -324,6 +324,8 @@ func (s *Server) changeProwlarrTracker(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	s.trackerEdits.Lock()
+	defer s.trackerEdits.Unlock()
 	var indexer struct{ Protocol string }
 	resp, err := prowlarrGet(ctx, s.Client, key, "/api/v1/indexer/"+strconv.Itoa(input.ID))
 	if readJSONResponse(resp, err, &indexer) != nil || indexer.Protocol != "torrent" {

@@ -57,9 +57,7 @@
     <string name="core_the_history_snapshot_changed_sync_again">"The history snapshot changed. Sync again"</string>
     <string name="core_invalid_history_page">"Invalid history page"</string>
     <string name="core_operation_status_unavailable">"Operation status unavailable"</string>
-    <string name="core_start_prowlarr_on_the_server">"Start Prowlarr on the server."</string>
     <string name="core_could_not_open_an_https_session_for">"Could not open an HTTPS session for the admin interface."</string>
-    <string name="core_could_not_read_the_admin_interface_request">"Could not read the admin interface request."</string>
     <string name="core_administrator">"Administrator"</string>
     <string name="core_user">"User"</string>
     <string name="core_tv">"TV"</string>
@@ -139,8 +137,6 @@
     <string name="core_check_the_owner_account_password">"Check the owner account password."</string>
     <string name="core_the_https_management_service_is_unavailable_check">"The HTTPS management service is unavailable. Check the installed server package."</string>
     <string name="core_the_server_operation_failed">"The server operation failed."</string>
-    <string name="core_the_search_provider_s_admin_interface_is">"The search provider’s admin interface is unavailable."</string>
-    <string name="core_close_one_of_the_open_admin_sessions">"Close one of the open admin sessions."</string>
     <string name="core_could_not_check_the_latest_server_version">"Could not check the latest server version."</string>
     <string name="core_the_data_changed_on_another_device_refresh">"The data changed on another device. Refresh it before applying changes."</string>
     <string name="core_the_server_state_has_changed_review_the">"The server state has changed. Review the queue."</string>

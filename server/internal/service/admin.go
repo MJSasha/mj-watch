@@ -11,8 +11,8 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request, path string, i id
 	switch {
 	case path == "admin/host/prowlarr/tracker" && r.Method == http.MethodPatch:
 		s.changeProwlarrTracker(w, r)
-	case path == "admin/host/prowlarr/websocket":
-		s.searchWebSocket(w, r, i)
+	case path == trackerRoute || strings.HasPrefix(path, trackerRoute+"/"):
+		s.manageProwlarrTrackers(w, r, path)
 	case path == "admin/owner/password" && r.Method == http.MethodPost:
 		s.changeOwnerPassword(w, r, i)
 	case path == "admin/host/update/available" && r.Method == http.MethodGet:

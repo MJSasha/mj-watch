@@ -47,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.35"
+var Version = "0.1.36"
 
 type Server struct {
 	maxStreams         int
@@ -72,7 +72,7 @@ type Server struct {
 	cpu               resources.CPUSampler
 	prowlarrPages     map[string]prowlarrSnapshot
 	managementSocket  string
-	searchWebClients  map[string]int
+	trackerEdits      sync.Mutex
 	clientDiagnostics chan diagnosticBatch
 }
 

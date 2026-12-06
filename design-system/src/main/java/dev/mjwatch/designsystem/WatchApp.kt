@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1278,17 +1279,24 @@ private const val PosterAspectRatio = 2f / 3f
 @Composable private fun Modifier.blurPosterCaption(captionHeight:Int):Modifier {
     if(Build.VERSION.SDK_INT<31||captionHeight==0) return this
     val layer=rememberGraphicsLayer()
+    val tv = LocalTvNavigation.current
     return drawWithCache {
         val radius=12.dp.toPx()
         val captionTop=(size.height-captionHeight).coerceAtLeast(0f)
         val captionBounds=Rect(0f,captionTop,size.width,size.height)
+        // Give the blur kernel room above the gradient's visible edge.
+        val stripTop = if (tv) (captionTop - 3 * radius).toInt().coerceAtLeast(0) else 0
+        val stripSize = IntSize(size.width.roundToInt(), size.height.roundToInt() - stripTop)
+        layer.topLeft = IntOffset(0, stripTop)
         val blend=Brush.verticalGradient(listOf(Color.Transparent,Color.Black),
             startY=captionTop,endY=captionTop+24.dp.toPx())
         val paint=Paint()
         layer.renderEffect=BlurEffect(radius,radius,TileMode.Clamp)
         onDrawWithContent {
             drawContent()
-            layer.record {this@onDrawWithContent.drawContent()}
+            layer.record(size = stripSize) {
+                translate(top = -stripTop.toFloat()) { this@onDrawWithContent.drawContent() }
+            }
             clipRect(top=captionTop) {
                 drawContext.canvas.withSaveLayer(captionBounds,paint) {
                     drawLayer(layer)
