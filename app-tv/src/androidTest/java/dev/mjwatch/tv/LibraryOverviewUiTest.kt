@@ -60,10 +60,16 @@ class LibraryOverviewUiTest {
         val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
         compose.waitUntil(10000) { model.state.value.page == "library" && model.scopedLibrary.value.entries.size == 2 }
         val overview = compose.onNodeWithTag("library-overview").assertIsDisplayed()
-        compose.onNodeWithTag("library-fixture:movie").assertIsDisplayed()
+        val resume = compose.onNodeWithTag("library-fixture:movie").assertIsDisplayed()
+        val watchLater = compose.onNodeWithTag("library-${series.id}").assertIsDisplayed()
+        val resumeBounds = resume.getUnclippedBoundsInRoot()
+        val watchLaterBounds = watchLater.getUnclippedBoundsInRoot()
+        Assert.assertTrue(watchLaterBounds.left > resumeBounds.right)
+        Assert.assertEquals(resumeBounds.top, watchLaterBounds.top)
+        resume.performSemanticsAction(SemanticsActions.RequestFocus)
+        resume.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        watchLater.assertIsFocused()
         capture("overview")
-        overview.performScrollToNode(hasTestTag("library-${series.id}"))
-        compose.onNodeWithTag("library-${series.id}").assertIsDisplayed()
         overview.performScrollToNode(hasTestTag("rated-${movie.id}"))
         compose.onNodeWithText("9/10").assertIsDisplayed()
         capture("top")

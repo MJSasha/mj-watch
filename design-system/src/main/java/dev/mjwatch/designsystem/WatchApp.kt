@@ -2088,9 +2088,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         } else if (library != null) LibraryOverviewHint(appText(R.string.watch_save_movies_and_series_to_watch_later))
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val expanded = !tv && maxWidth >= 760.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val expanded = maxWidth >= 760.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val paneWidth = maxWidth.coerceAtMost(if (expanded) 1080.dp else 640.dp)
-        val pane = if (tv) Modifier else Modifier.widthIn(max = paneWidth)
+        val pane = if (tv && !expanded) Modifier else Modifier.widthIn(max = paneWidth)
         LazyColumn(
             pane.fillMaxSize().testTag("library-overview").then(if(tv) Modifier.focusRestorer() else Modifier),
             state = listState,
@@ -2100,7 +2100,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if (expanded) item {
                 val columnGap = 24.dp
                 val cardGap = 12.dp
-                val watchLaterWeight = .57f
+                val watchLaterWeight = if (tv) .54f else .57f
                 val posterWidth = ((paneWidth - columnGap) * watchLaterWeight - cardGap * 2) / 3
                 val resumeHeight = ((posterWidth / PosterAspectRatio - cardGap) / 2).coerceAtLeast(88.dp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
