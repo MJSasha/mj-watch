@@ -43,6 +43,9 @@ class UserManagementUiTest {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
         compose.waitUntil(15000){model.managed.state.value.me?.optString("role")=="admin"}
+        compose.runOnIdle {model.page("home")}
+        compose.onNodeWithContentDescription("Мой сервер",substring=true).performClick()
+        compose.waitUntil(5000){model.state.value.page=="settings-server"}
         compose.runOnIdle {model.page("server-users")}
         val controller=model.managed.users
         compose.waitUntil(15000){controller.state.value.loaded&&!controller.state.value.busy}

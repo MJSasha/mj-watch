@@ -35,7 +35,7 @@ class OpenIssuesUiTest {
         } finally {db.close()}
     }}
     @get:Rule(order=1) val ui=createAndroidComposeRule<MainActivity>()
-    @Test fun cardsAlignAndServerShortcutOpensServerSettings() {
+    @Test fun cardsAlignAndDemoHidesServerShortcut() {
         lateinit var model:WatchModel
         ui.runOnIdle {model=ViewModelProvider(ui.activity)[WatchModel::class.java]}
         ui.waitUntil(10000) {model.scopedLibrary.value.entries.size==2}
@@ -68,32 +68,21 @@ class OpenIssuesUiTest {
         ui.onNodeWithText("Отмена").assertIsDisplayed()
         capture("history-dialog")
         ui.onNodeWithText("Отмена").performClick()
-        ui.onNodeWithContentDescription("Мой сервер · Демонстрация").performClick()
-        ui.waitUntil(5000) {model.state.value.page=="settings-server"}
-        capture("server-shortcut")
+        ui.onNodeWithContentDescription("Мой сервер",substring=true).assertDoesNotExist()
         ui.runOnIdle {model.page("managed-account")}
         ui.onNodeWithContentDescription("Синхронизировать").assertIsDisplayed()
         ui.onNodeWithText("Устройства").assertIsDisplayed()
         capture("account")
     }
-    @Test fun serverIndicatorReflectsProbeAndOpensDirectSettings() {
+    @Test fun directConnectionHidesServerShortcut() {
         lateinit var model:WatchModel
         ui.runOnIdle {model=ViewModelProvider(ui.activity)[WatchModel::class.java]}
-        for(healthy in listOf(true,false)) {
-            val server=okhttp3.mockwebserver.MockWebServer()
-            server.start()
-            try {
-                server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(if(healthy)200 else 503).setBody(if(healthy)"MatriX.145.2" else "unavailable"))
-                val url=server.url("/").toString()
-                runBlocking {Settings(ui.activity).save(Config(torrServer=url,localHttp=true,theme="dark"))}
-                ui.waitUntil(10000) {model.state.value.config.torrServer==url}
-                ui.runOnIdle {model.page("home")}
-                val label="Мой сервер · "+if(healthy)"Сервер доступен" else "Нет связи с сервером"
-                ui.waitUntil(10000) {ui.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()}
-                ui.onNodeWithContentDescription(label).performClick()
-                ui.waitUntil(5000) {model.state.value.page=="settings-server"}
-            } finally {server.shutdown()}
-        }
+        val url="http://127.0.0.1:1/"
+        runBlocking {Settings(ui.activity).save(Config(torrServer=url,localHttp=true,theme="dark"))}
+        ui.waitUntil(10000) {model.state.value.config.torrServer==url}
+        ui.runOnIdle {model.page("home")}
+        ui.onNodeWithTag("home-list").assertExists()
+        ui.onNodeWithContentDescription("Мой сервер",substring=true).assertDoesNotExist()
     }
     private fun capture(name:String) {
         ui.waitForIdle()

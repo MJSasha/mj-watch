@@ -16,22 +16,22 @@ import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 
-@Composable internal fun HomeServerButton(s:WatchState,model:WatchModel,tv:Boolean,reauthRequired:Boolean) {
+@Composable internal fun HomeServerButton(s:WatchState,model:WatchModel,tv:Boolean) {
+    if(!s.config.historyEnabled||s.config.demo)return
+    val account by model.managed.state.collectAsStateWithLifecycle()
+    if(account.scope!=s.config.scope||account.reauthRequired||account.me?.optString("role")!="admin")return
+
     var online by remember(s.config) {mutableStateOf<Boolean?>(null)}
     val lifecycle=LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(s.config,lifecycle,reauthRequired) {
-        if(s.config.demo||reauthRequired)return@LaunchedEffect
+    LaunchedEffect(s.config,lifecycle) {
         val api by lazy {ManagedApi(s.config,model.secrets)}
-        val gateway by lazy {
-            val client=guardedClient(s.config)
-            TorrServerGateway(s.config,model.secrets.get("torrAuth:${s.config.torrServer}"),client,TorznabRepository(s.config,model.secrets.get("jackett:${s.config.jackett}"),client))
-        }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while(isActive) {
                 online=try {withContext(Dispatchers.IO) {
-                    if(s.config.managed)api.authorized("me") else gateway.check()
+                    api.authorized("me")
                 };true} catch(e:CancellationException){throw e}
                 catch(e:ManagedSessionExpired){model.managed.requireReauth(e);false}
                 catch(_:Exception){false}
@@ -39,11 +39,11 @@ import androidx.lifecycle.repeatOnLifecycle
             }
         }
     }
-    val status=if(reauthRequired) appText(R.string.watch_sign_in_again_2) else when(online){true->appText(R.string.watch_server_online);false->appText(R.string.watch_server_offline);null->if(s.config.demo)appText(R.string.watch_demo_3) else appText(R.string.watch_checking_server)}
-    IconButton(onClick={model.page(if(reauthRequired)"managed-login" else "settings-server")},modifier=Modifier.size(48.dp).tvFocusRing(tv).background(MaterialTheme.colorScheme.surface,CircleShape)) {
+    val status=when(online){true->appText(R.string.watch_server_online);false->appText(R.string.watch_server_offline);null->appText(R.string.watch_checking_server)}
+    IconButton(onClick={model.page("settings-server")},modifier=Modifier.size(48.dp).tvFocusRing(tv).background(MaterialTheme.colorScheme.surface,CircleShape)) {
         Box {
             Icon(Icons.Outlined.Dns,appText(R.string.watch_my_server_1, status))
-            val dot=when {reauthRequired||online==false->MaterialTheme.colorScheme.error;online==true->MaterialTheme.colorScheme.primary;else->MaterialTheme.colorScheme.onSurfaceVariant}
+            val dot=when(online){false->MaterialTheme.colorScheme.error;true->MaterialTheme.colorScheme.primary;null->MaterialTheme.colorScheme.onSurfaceVariant}
             Box(Modifier.align(Alignment.BottomEnd).size(7.dp).background(dot,CircleShape))
         }
     }
