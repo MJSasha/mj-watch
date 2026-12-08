@@ -18,10 +18,6 @@
 
 Снимки получены из native runtime тестов на временных AVD. Физические устройства и новый live-сеанс с внешним TorrServer в этой проверке не использовались.
 
-![Плеер телефона](issue-13/phone-series-controls.png)
-
-![Плеер TV](issue-13/tv-series-controls.png)
-
 ## Проверка опубликованного релиза
 
 16 ноября 2026 опубликован [MJWatch 0.8.5 / test-37](https://github.com/MJSasha/mj-watch/releases/tag/test-37), versionCode 1037, обычный Latest (не prerelease). Исходники: `d22eb090dbecb73b4492dfa2e6fe99c245bacf5a`. Все четыре задачи [CI #37](https://github.com/MJSasha/mj-watch/actions/runs/43911532519) завершились успешно: build, phone API35, TV API36, publish-release.

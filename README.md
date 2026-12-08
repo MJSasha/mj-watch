@@ -6,8 +6,4 @@
 
 <p align="center">Фильмы и сериалы на телефоне, планшете и Android TV. В управляемом режиме можно продолжить просмотр на другом устройстве.</p>
 
-<p align="center"><img src="docs/images/showcase.webp" width="100%" alt="MJWatch: Главная на телефоне и Главная на Android TV"></p>
-
-<p align="center"><a href="docs/images/showcase-1.png">Главная на телефоне</a> · <a href="docs/images/showcase-2.png">Главная на Android TV</a></p>
-
 <p align="center"><a href="https://github.com/MJSasha/mj-watch/wiki"><b>Wiki</b></a> · <a href="https://github.com/MJSasha/mj-reader">MJReader</a> · <a href="https://github.com/MJSasha/mj-anime">MJAnime</a></p>

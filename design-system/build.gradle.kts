@@ -2,7 +2,10 @@ plugins { alias(libs.plugins.android.library); alias(libs.plugins.kotlin.android
 android {
  namespace = "dev.mjwatch.designsystem"
  compileSdk = 36
- defaultConfig { minSdk = 26; }
+ defaultConfig {
+  minSdk = 26
+  testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  buildFeatures { compose = true }
 }
@@ -22,4 +25,9 @@ dependencies {
  implementation("androidx.tv:tv-material:1.0.1")
  implementation("io.coil-kt:coil-compose:2.7.0")
  implementation("io.coil-kt:coil-svg:2.7.0")
+ debugImplementation("androidx.compose.ui:ui-test-manifest")
+ androidTestImplementation(platform(libs.compose.bom))
+ androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+ androidTestImplementation("androidx.test.ext:junit:1.3.0")
+ androidTestImplementation("androidx.test:runner:1.7.0")
 }

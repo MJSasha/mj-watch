@@ -5,8 +5,10 @@ import dev.mjwatch.core.appText
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -14,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -123,30 +126,34 @@ internal fun RemoteTvControls(
         Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.BottomEnd,
     ) {
-        val panelWidth by animateDpAsState(
-            targetValue = if (minimized) minOf(172.dp, maxWidth) else maxWidth,
-            animationSpec = tween(380),
-            label = appText(R.string.watch_mini_remote_width),
-        )
+        val expandedWidth = maxWidth
+        val compactWidth = minOf(172.dp, expandedWidth)
+        val motion = updateTransition(minimized, label = "TV remote")
+        val corner by motion.animateDp(
+            transitionSpec = { tween(360, easing = FastOutSlowInEasing) },
+            label = "TV remote corner",
+        ) { if (it) 28.dp else 16.dp }
         Surface(
-            modifier = Modifier.width(panelWidth).testTag("remote-tv-panel"),
-            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.testTag("remote-tv-panel"),
+            shape = RoundedCornerShape(corner),
             color = colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
             border = BorderStroke(1.dp, colors.outline.copy(alpha = .28f)),
         ) {
-            AnimatedContent(
-                targetState = minimized,
+            motion.AnimatedContent(
                 transitionSpec = {
-                    (fadeIn(tween(180, delayMillis = 55)) togetherWith fadeOut(tween(120)))
-                        .using(SizeTransform { _, _ -> tween(380) })
+                    (fadeIn(tween(150, delayMillis = if (targetState) 100 else 145)) togetherWith
+                        fadeOut(tween(100)))
+                        .using(SizeTransform(clip = false) { _, _ -> tween(360, easing = FastOutSlowInEasing) })
                 },
                 contentAlignment = Alignment.BottomEnd,
-                label = appText(R.string.watch_tv_mini_remote),
             ) { collapsed ->
+                // Measure each layout at its final width. Only the surface bounds clip and morph.
+                val layout = Modifier.width(if (collapsed) compactWidth else expandedWidth)
+                    .semantics { if (collapsed != minimized) hideFromAccessibility() }
                 if (collapsed) {
                     Row(
-                        Modifier.heightIn(min = 48.dp)
+                        layout.heightIn(min = 48.dp)
                             .clickable(role = Role.Button, onClickLabel = appText(R.string.watch_expand_mini_remote)) { onMinimize(false) }
                             .testTag("remote-tv-collapsed")
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -159,7 +166,7 @@ internal fun RemoteTvControls(
                         Icon(Icons.Outlined.ExpandLess, null, tint = colors.onSurfaceVariant)
                     }
                 } else {
-                    Column(Modifier.testTag("remote-tv-controls").padding(start = 12.dp, end = 6.dp, bottom = 6.dp)) {
+                    Column(layout.testTag("remote-tv-controls").padding(start = 12.dp, end = 6.dp, bottom = 6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(
                                 Modifier.weight(1f).heightIn(min = 48.dp)

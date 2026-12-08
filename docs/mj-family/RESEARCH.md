@@ -439,12 +439,12 @@ Reader сохраняет IDs, закладки и исходные offsets пр
 
 | Приложение | Экран | Что взять |
 | --- | --- | --- |
-| MJAnime | [Главная](/Users/bloba/projects/MJAnime/docs/images/01-home.png) | Rail, hero, крупные полки продолжения |
-| MJAnime | [Серии](/Users/bloba/projects/MJAnime/docs/images/03-episodes.png) | Номера, underline tabs, основной CTA |
-| MJWatch | [Главная mobile](/Users/bloba/projects/MJWatch/docs/images/mobile-home.png) | Touch hero, bottom navigation, карточка прогресса |
-| MJWatch | [Настройки](/Users/bloba/projects/MJWatch/docs/images/settings.png) | Предметные группы и независимые подключения |
-| MJReader | [Библиотека light](/Users/bloba/projects/MJReader/docs/images/library-light.png) | Компактное продолжение, сетка и спокойные controls |
-| MJReader | [Чтение](/Users/bloba/projects/MJReader/docs/images/reading.png) | Текст в центре, типографика и overlays |
+| MJAnime | Главная | Rail, hero, крупные полки продолжения |
+| MJAnime | Серии | Номера, underline tabs, основной CTA |
+| MJWatch | Главная mobile | Touch hero, bottom navigation, карточка прогресса |
+| MJWatch | Настройки | Предметные группы и независимые подключения |
+| MJReader | Библиотека light | Компактное продолжение, сетка и спокойные controls |
+| MJReader | Чтение | Текст в центре, типографика и overlays |
 
 ### Решения, которые потребуют отдельного выбора при реализации
 

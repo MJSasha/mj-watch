@@ -77,6 +77,3 @@ Debug UI-тесты запускают explicit Activity intent, посколь�
 
 API: [Android App Links](https://developer.android.com/training/app-links/about),
 [публикация ассоциации](https://developer.android.com/training/app-links/configure-assetlinks).
-
-![Регистрация в приложении](invitation-links/registration.png)
-![Страница открытия и скачивания](invitation-links/download-page.png)

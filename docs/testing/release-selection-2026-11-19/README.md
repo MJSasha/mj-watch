@@ -26,15 +26,7 @@ Actual TV app, same emulator at 1920×1080, density 320:
 
 - `ReleaseSelectionTvUiTest`, `SeriesPlaybackUiTest`, `SeriesResumeUiTest`: 5/5 passed after compacting the TV layout. Filter controls, reset, file selection and sample controls were activated by D-pad center with focus assertions. Playback and saved-position regression cases also passed.
 
-Physical TV/OEM rendering, real-provider metadata, TalkBack and font scales above 1.3 were not separately audited. All pictured releases, positions, episode metadata and accounts are synthetic; no production server/accounts were changed.
-
-## Screenshots
-
-- `before/`: baseline phone filters and files.
-- `dark/`, `light/`: redesigned phone filters and episode cards.
-- `large-text/`: font scale 1.3.
-- `managed-dark/`, `managed-light/`: metadata seasons and episodes over the local HTTPS fixture.
-- `tv/`: final TV filters, compact controls and selected episode.
+Physical TV/OEM rendering, real-provider metadata, TalkBack and font scales above 1.3 were not separately audited. All test releases, positions, episode metadata and accounts are synthetic; no production server/accounts were changed.
 
 ## Reproduce the opt-in metadata check
 

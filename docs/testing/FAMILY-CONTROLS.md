@@ -31,22 +31,6 @@ CI релизного commit отдельно выполняет полный ph
 
 На скачанных подписанных APK выполнены ещё 10 phone-сценариев (Controls, Settings, CatalogSections, Invitation, Session, VerticalFlow) и 3 TV-сценария (RemoteNavigation, VerticalFlow) — успешно на API36. APK установлены поверх локальных пакетов с тем же сертификатом; для тестов использованы только чистые данные временных AVD. Локальные проверенные копии сохранены в игнорируемом dist/test-35/.
 
-## До и после
-
-Снимки получены на одном временном телефонном AVD, 430×932 dp, в одинаковых состояниях. До: исходный commit 4396c84 (0.8.2), после: 0.8.3. До/после не сравнивают разные приложения или демонстрационные HTML-компоненты.
-
-| Экран | До | После |
-| --- | --- | --- |
-| Обновления | ![Обновления до](family-controls/before/updates.png) | ![Обновления после](family-controls/after/updates.png) |
-
-### Постоянный градиент и крупный текст
-
-![Dark: градиент автопроверки](family-controls/after/family-controls/dark-updates.png)
-
-![Light: градиент автопроверки](family-controls/after/family-controls/light-updates.png)
-
-![Dark: 200% текст](family-controls/after/family-controls/dark-double-font.png)
-
-![Light: 200% текст](family-controls/after/family-controls/light-double-font.png)
+При историческом сравнении 0.8.2 и 0.8.3 использовался один телефонный AVD (430×932 dp). Проверены градиент автопроверки и масштаб текста 200% в обеих темах.
 
 Не заявляется полная миграция всех 63 правил или полная доступность приложений. TalkBack на физическом устройстве, реальное TV-расстояние и все системные font/display scale комбинации требуют отдельной проверки. MJReader и MJAnime этим релизом не изменены; общее правило добавлено в семейный стандарт и tokens.json.

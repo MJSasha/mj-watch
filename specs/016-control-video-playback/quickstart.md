@@ -34,12 +34,12 @@ The debug APKs use version 0.12.58 (1278) and were built with JDK 21 from the fe
 | Mobile | `00c12e5ea63a88c609f5b3e3b9198594d946a98017166f7371d304333448bb25` |
 | Android TV | `c20ba3707459348cf26c75780b2a517d53a4bdd9833a77cad8dfe8d1e881df5a` |
 
-| API 36 emulator | Native input and coverage | Current-build captures |
-| --- | --- | --- |
-| Pixel 2 phone, 1920 × 1080 landscape | Touch. Pause, resume, double-tap seek, season picker, current episode marker, settings submenu and Back, and stable seek bounds. The timeline has no outer focus frame. | [Controls](verification/phone/initial.png), [episodes](verification/phone/episode-panel.png), [settings](verification/phone/video-menu.png) |
-| Pixel Tablet, 2560 × 1600, 125% font scale | The same touch flow with enlarged text. | [Controls](verification/tablet/initial.png), [episodes](verification/tablet/episode-panel.png), [settings](verification/tablet/video-menu.png) |
-| Android TV 1080p | D-pad. Five app tests with fixture video and 22 playback instrumentation tests. Covered seek preview and cancellation, focus containment and return, nested Back, settings and track actions, and selection from a 177-episode HTTP fixture. | [Controls](verification/tv/player-play.png), [episodes](verification/tv/player-episodes-dialog.png), [settings](verification/tv/player-video-dialog.png) |
+| API 36 emulator | Native input and coverage |
+| --- | --- |
+| Pixel 2 phone, 1920 × 1080 landscape | Touch. Pause, resume, double-tap seek, season picker, current episode marker, settings submenu and Back, and stable seek bounds. The timeline has no outer focus frame. |
+| Pixel Tablet, 2560 × 1600, 125% font scale | The same touch flow with enlarged text. |
+| Android TV 1080p | D-pad. Five app tests with fixture video and 22 playback instrumentation tests. Covered seek preview and cancellation, focus containment and return, nested Back, settings and track actions, and selection from a 177-episode HTTP fixture. |
 
 Seven mobile gesture and timeline instrumentation tests passed. The phone's two-phase offline check passed with local film and series fixtures, including playback after a cold start with network access disabled.
 
-The screenshots show the full-width video, the right-side blurred panel, and the fixed timeline beneath it. TV focus remains visible at the timeline thumb and in the panel. Physical devices, protected surfaces, API 26–30, a live managed server, and the full unrelated connected suites remain outside this run.
+The run verified the full-width video, right-side panel, and fixed timeline beneath it. TV focus remains visible at the timeline thumb and in the panel. Physical devices, protected surfaces, API 26–30, a live managed server, and the full unrelated connected suites remain outside this run.
