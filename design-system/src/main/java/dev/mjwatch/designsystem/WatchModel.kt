@@ -119,6 +119,15 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             if (kind == "tv" && season > 0 && episode > 0) findSeriesReleases(item, season, episode)
         }
     }
+    private val pendingPartyLink = MutableStateFlow<Result<WatchPartyInvitation>?>(null)
+    internal val partyLink = pendingPartyLink.asStateFlow()
+    internal fun consumePartyLink(link: Result<WatchPartyInvitation>) { pendingPartyLink.compareAndSet(link, null) }
+
+    fun openAppLink(raw: String) {
+        if (isWatchPartyInvitation(raw)) pendingPartyLink.value = runCatching { decodeWatchPartyInvitation(raw) }
+        else openInvitation(raw)
+    }
+
     fun openInvitation(raw:String){invitation.open(raw);page("invitation-register")}
     var draftConfig:Config?=null; var draftKey="";var draftUser="";var draftPassword="";var draftMetadata=""
     private var cachedConfig:Config?=null

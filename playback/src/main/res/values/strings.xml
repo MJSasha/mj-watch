@@ -159,4 +159,7 @@
     <string name="player_party_ended">Комната закрыта или связь с ней потеряна.</string>
     <string name="player_party_host_ended">Связь с комнатой потеряна. Вы можете продолжить просмотр самостоятельно.</string>
     <string name="player_party_return_home">Вернуться из плеера</string>
+    <string name="player_party_share_link">Поделиться ссылкой</string>
+    <string name="player_party_copy_link">Скопировать ссылку</string>
+    <string name="player_party_link_copied">Ссылка скопирована</string>
 </resources>

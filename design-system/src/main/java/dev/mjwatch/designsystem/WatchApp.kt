@@ -206,6 +206,28 @@ private fun Modifier.swipeBetweenDestinations(
     AutomaticUpdates(model.updates)
     if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text(appText(R.string.watch_existing_local_history))},text={Text(appText(R.string.watch_found_1_viewing_history_and_progress_records, state.legacyHistoryRecords))},confirmButton={TextButton(onClick={model.managed.direct(false);model.legacyHandled()}){Text(appText(R.string.watch_keep_separately))}},dismissButton={TextButton(onClick={model.managed.direct(true);model.legacyHandled()}){Text(appText(R.string.watch_delete_local_history))}})
     val snackbar=remember {SnackbarHostState()}
+    val partyLink by model.partyLink.collectAsStateWithLifecycle()
+    val linkContext = LocalContext.current
+    LaunchedEffect(partyLink, state.config.profileKey) {
+        val link = partyLink ?: return@LaunchedEffect
+        val config = state.config
+        val invitation = link.getOrNull()
+        val error = when {
+            invitation == null -> R.string.watch_party_bad_link
+            !config.managed || config.userId.isBlank() || invitation.serverId != config.serverId ->
+                R.string.watch_party_same_server
+            else -> try {
+                linkContext.openWatchParty(config, invitation.code, tv)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                watchPartyError(e)
+            }
+        }
+        if (error != null) snackbar.showSnackbar(appText(error), duration = SnackbarDuration.Long)
+        model.consumePartyLink(link)
+    }
     LaunchedEffect(suggestedConnection, remoteState) {
         val (id, before) = suggestedConnection ?: return@LaunchedEffect
         if (remoteState === before || remoteState.target?.id != id || remoteState.busy) return@LaunchedEffect
@@ -863,7 +885,6 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
         }
     }
     val rows=buildList {
-        if(s.config.managed && s.config.userId.isNotBlank())add("watch-party")
         if(s.catalog.isEmpty()&&!s.config.demo)add("status")
         if(continuing.isNotEmpty())add("continue")
         if(s.catalog.isNotEmpty())add("catalog")
@@ -893,7 +914,6 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                 CompositionLocalProvider(LocalTvShelfFocus provides trackShelfFocus) {
                     val shelfMotion=Modifier.tvPaneEntrance(s.catalogSection)
                     key(s.catalogSection) {TvHomeShelves(rows,shelfFocus,shelfMotion.weight(1f)) {row->when(row) {
-                        "watch-party"->WatchPartyEntry(s.config,true,Modifier.padding(horizontal=inset))
                         "continue"->{
                             Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_keep_watching))}
                             TvCarousel(inset,14.dp,up=if(hasCategories)tabsFocus else null) {items(continuing,key={it.key}) {e->
@@ -1021,7 +1041,6 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
                         }
                     }
             }
-            if(s.config.managed && s.config.userId.isNotBlank()) item { WatchPartyEntry(s.config,false,Modifier.padding(horizontal=inset)) }
             if(!cinematic&&s.config.metadataProvider!="tmdb") item {Box(Modifier.padding(horizontal=inset)) {Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),tv,appText(R.string.watch_release_search)) {model.page("search")}}}
             if(s.catalogBusy&&s.catalog.isEmpty()&&!s.config.demo) item {LoadingIndicator(appText(R.string.watch_loading_catalog),Modifier.padding(horizontal=inset))}
             if(!s.catalogBusy&&catalogue.isEmpty()&&s.config.metadataProvider=="tmdb"&&!s.config.demo) item {
@@ -2394,7 +2413,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
                 R.string.watch_connections->SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
                 R.string.watch_account->AccountLinks(s,model,true)
-                R.string.watch_playback->{PlaybackPreferences(true,model);VideoBackdropSettings(true)}
+                R.string.watch_playback->{PlaybackPreferences(true,model,s.config);VideoBackdropSettings(true)}
                 R.string.watch_appearance->appearance()
                 else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text(appText(R.string.watch_optional_tmdb_catalog_this_product_uses_the))}
             }}
@@ -2404,7 +2423,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.managed)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
-        item {PlaybackPreferences(false,model)}
+        item {PlaybackPreferences(false,model,s.config)}
         if (!s.config.demo && s.config.metadataProvider == "tmdb") item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
             SettingsGroup(false) {
@@ -2428,7 +2447,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         item {Text(appText(R.string.watch_mjwatch_1_noptional_tmdb_catalog_this_product, model.updates.versionName),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}
     }
 }
-@Composable private fun PlaybackPreferences(tv:Boolean,model:WatchModel) {
+@Composable private fun PlaybackPreferences(tv:Boolean,model:WatchModel,config:Config) {
     val context=LocalContext.current
     val prefs=remember {context.getSharedPreferences("playback-preferences",0)}
     var audio by remember {mutableStateOf(prefs.getString("audio-language",null))}
@@ -2447,6 +2466,9 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         }}
     }},confirmButton={TextButton(onClick={subtitleDialog=false}) {Text(appText(R.string.watch_close))}})
     SettingsCard(appText(R.string.watch_playback),Icons.Outlined.PlayCircleOutline,tv) {
+        if (config.managed && config.userId.isNotBlank()) {
+            WatchPartyEntry(config, tv)
+        }
         SettingsGroup(tv) {
         SettingsActionRow(Icons.Outlined.HighQuality,appText(R.string.watch_preferred_quality),if(quality=="Все") appText(R.string.watch_any) else quality,tv) {qualityDialog=true}
         SettingsDivider()

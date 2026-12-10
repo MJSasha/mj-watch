@@ -30,6 +30,23 @@ class InvitationLinkTest {
         for(link in listOf(valid.replace(INVITATION_HOST,"evil.invalid"),valid.replace("https://mjsasha","http://mjsasha"),valid.replace("/join/","/join/extra/"),valid+"&s=https%3A%2F%2Fevil.invalid",valid+"&unknown=1",valid.replace("v=1","v=2"),valid.replace("p=","p=not-a-pin"),"mjwatch://join/???","x".repeat(8193)))assertTrue(link.take(80),runCatching{decodeInvitationLink(link)}.isFailure)
         for(address in listOf("http://fixture.invalid","https://user:pass@fixture.invalid","https://fixture.invalid/?token=secret"))assertTrue(runCatching{invitationLink(address,token,ca)}.isFailure)
     }
+    @Test fun watchPartyLinksKeepTheRoomAndServerInBothTransports() {
+        val server = "A".repeat(43)
+        val link = watchPartyInvitationLink(server, "01234567")
+        val fragment = android.net.Uri.parse(link).encodedFragment!!
+        val encoded = Base64.encodeToString(fragment.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        for (raw in listOf(link, "mjwatch://join/$encoded")) {
+            assertTrue(isWatchPartyInvitation(raw))
+            val room = decodeWatchPartyInvitation(raw)
+            assertEquals(server, room.serverId)
+            assertEquals("01234567", room.code)
+        }
+        assertFalse(isWatchPartyInvitation(invitationLink("https://fixture.invalid", token, ca)))
+        for (raw in listOf(link + "&room=12345678", link.replace("01234567", "123"), link.replace(INVITATION_HOST, "other.invalid"))) {
+            assertTrue(runCatching { decodeWatchPartyInvitation(raw) }.isFailure)
+        }
+    }
+
     @Test fun onlyThePinnedPublicCaCanAuthenticateBootstrap() {
         val cert=CertificateFactory.getInstance("X.509").generateCertificate(ca.byteInputStream()) as X509Certificate
         val pin=managedCaFingerprint(ca).replace(":","").lowercase()

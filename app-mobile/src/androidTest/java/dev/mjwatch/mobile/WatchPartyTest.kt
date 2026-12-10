@@ -3,7 +3,6 @@ package dev.mjwatch.mobile
 import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -100,7 +99,7 @@ class WatchPartyTest {
         ui.waitUntil(5_000) { state(peer, room).getBoolean("playing") }
         assertEquals("", state(peer, room).getString("pausedBy"))
         instrumentation.runOnMainSync { PlaybackActivity.stopActivePlayback() }
-        ui.waitUntil(10_000) { ui.onAllNodesWithTag("watch-party-entry").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(10_000) { ui.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty() }
 
         val invitation = runBlocking(Dispatchers.IO) {
             peer.authorized("watch-party", "POST", JSONObject().put("handle", handle(peer))
@@ -109,30 +108,41 @@ class WatchPartyTest {
         }
         val newCode = invitation.getString("code")
         val newRoom = "watch-party/$newCode"
+        ui.onNodeWithTag("watch-party-entry").assertDoesNotExist()
         capture("06-home")
-        ui.onNodeWithTag("watch-party-entry").assertHeightIsAtLeast(48.dp).performClick()
-        capture("07-enter-code")
-        ui.onNodeWithTag("watch-party-code").performTextReplacement(if (newCode == "00000000") "00000001" else "00000000")
-        ui.onNodeWithText("Войти").performClick()
-        ui.waitUntil(8_000) { ui.onAllNodesWithText("Комната не найдена. Проверьте код или попросите новый.")
-            .fetchSemanticsNodes().isNotEmpty() }
-        capture("08-invalid-code")
-        ui.onNodeWithTag("watch-party-code").performTextReplacement(newCode)
-        ui.onNodeWithText("Войти").performClick()
-        waitForPlayer()
-        ui.waitUntil(8_000) { ui.onAllNodesWithText("Комната на паузе").fetchSemanticsNodes().isNotEmpty() }
-        capture("09-joined")
-        ui.onNodeWithContentDescription("Воспроизвести").performClick()
-        ui.waitUntil(5_000) { state(peer, newRoom).getBoolean("playing") }
-        ui.waitUntil(5_000) { ui.onAllNodesWithContentDescription("Пауза").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithContentDescription("Пауза").performClick()
-        ui.waitUntil(5_000) { state(peer, newRoom).optString("pausedBy") == "owner" }
-        capture("10-you-paused")
-        runBlocking(Dispatchers.IO) { peer.authorized(newRoom, "DELETE") }
-        waitText("Комната закрыта или связь с ней потеряна.")
-        capture("11-room-ended")
-        click("Вернуться из плеера")
-        ui.onNodeWithTag("watch-party-entry").assertIsDisplayed()
+        val activity = ui.activity
+        val launchIntent = activity.intent
+        fun openLink(serverId: String) {
+            instrumentation.runOnMainSync {
+                activity.startActivity(Intent(Intent.ACTION_VIEW,
+                    android.net.Uri.parse(watchPartyInvitationLink(serverId, newCode)))
+                    .setPackage(context.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+        }
+        try {
+            openLink("A".repeat(43))
+            ui.waitUntil(8_000) { ui.onAllNodesWithText(
+                "Войдите в аккаунт на сервере, где открыта комната, и снова нажмите ссылку."
+            ).fetchSemanticsNodes().isNotEmpty() }
+            openLink(config.serverId)
+            waitForPlayer()
+            ui.waitUntil(8_000) { ui.onAllNodesWithText("Комната на паузе").fetchSemanticsNodes().isNotEmpty() }
+            capture("09-joined")
+            ui.onNodeWithContentDescription("Воспроизвести").performClick()
+            ui.waitUntil(5_000) { state(peer, newRoom).getBoolean("playing") }
+            instrumentation.runOnMainSync { activePlayer().pause() }
+            ui.waitUntil(5_000) { state(peer, newRoom).optString("pausedBy") == "owner" }
+            capture("10-you-paused")
+            runBlocking(Dispatchers.IO) { peer.authorized(newRoom, "DELETE") }
+            waitText("Комната закрыта или связь с ней потеряна.")
+            capture("11-room-ended")
+            click("Вернуться из плеера")
+            ui.waitUntil(8_000) { ui.onNodeWithTag("home-list").isDisplayed() }
+        } finally {
+            // ActivityScenario identifies the original activity by its launch intent.
+            instrumentation.runOnMainSync { activity.intent = launchIntent }
+        }
     }
 
     private fun waitForPlayer() {
@@ -155,7 +165,7 @@ class WatchPartyTest {
 
     private fun capture(name: String) {
         ui.waitForIdle()
-        device.waitForIdle()
+        device.waitForIdle(700)
         val evidence = InstrumentationRegistry.getArguments().getString("partyEvidence") ?: "watch-party"
         val folder = File(context.getExternalFilesDir(null), evidence).apply { mkdirs() }
         assertTrue(device.takeScreenshot(File(folder, "$name.png")))

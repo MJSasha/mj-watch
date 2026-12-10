@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import android.content.Context
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +33,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 @Composable
-internal fun WatchPartyEntry(config: Config, tv: Boolean, modifier: Modifier = Modifier) {
+internal fun WatchPartyEntry(config: Config, tv: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var dialog by rememberSaveable(config.userId) { mutableStateOf(false) }
@@ -44,7 +45,7 @@ internal fun WatchPartyEntry(config: Config, tv: Boolean, modifier: Modifier = M
         code = ""
         error = 0
     }
-    Action(appText(R.string.watch_party_join_room), tv, modifier.testTag("watch-party-entry"),
+    Action(appText(R.string.watch_party_join_room), tv, Modifier.testTag("watch-party-entry"),
         secondary = true, icon = Icons.Outlined.Group) { dialog = true }
     if (dialog) AlertDialog(
         onDismissRequest = { if (!busy) close() },
@@ -71,23 +72,12 @@ internal fun WatchPartyEntry(config: Config, tv: Boolean, modifier: Modifier = M
                     error = 0
                     scope.launch {
                         try {
-                            val intent = joinWatchParty(context.applicationContext, config, code, !tv)
-                            if (!tv) RemotePlaybackService.disconnect(context)
-                            context.startActivity(intent)
+                            context.openWatchParty(config, code, tv)
                             close()
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (e: HttpFailure) {
-                            error = when (runCatching { JSONObject(e.responseBody.orEmpty()).optString("code") }.getOrNull()) {
-                                "party_not_found" -> R.string.watch_party_code_invalid
-                                "party_full" -> R.string.watch_party_full
-                                "party_already_hosting" -> R.string.watch_party_already_hosting
-                                "not_found" -> R.string.watch_party_update_server
-                                "rate_limited" -> R.string.watch_party_rate_limited
-                                else -> R.string.watch_party_join_failed
-                            }
-                        } catch (_: Exception) {
-                            error = R.string.watch_party_join_failed
+                        } catch (e: Exception) {
+                            error = watchPartyError(e)
                         } finally {
                             busy = false
                         }
@@ -100,4 +90,23 @@ internal fun WatchPartyEntry(config: Config, tv: Boolean, modifier: Modifier = M
             }
         },
     )
+}
+
+
+internal suspend fun Context.openWatchParty(config: Config, code: String, tv: Boolean) {
+    val intent = joinWatchParty(applicationContext, config, code, !tv)
+    if (!tv) RemotePlaybackService.disconnect(this)
+    startActivity(intent)
+}
+
+internal fun watchPartyError(error: Exception): Int {
+    val http = error as? HttpFailure ?: return R.string.watch_party_join_failed
+    return when (runCatching { JSONObject(http.responseBody.orEmpty()).optString("code") }.getOrNull()) {
+        "party_not_found" -> R.string.watch_party_code_invalid
+        "party_full" -> R.string.watch_party_full
+        "party_already_hosting" -> R.string.watch_party_already_hosting
+        "not_found" -> R.string.watch_party_update_server
+        "rate_limited" -> R.string.watch_party_rate_limited
+        else -> R.string.watch_party_join_failed
+    }
 }

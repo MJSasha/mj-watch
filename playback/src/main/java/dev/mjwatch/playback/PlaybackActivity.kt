@@ -1288,19 +1288,35 @@ class PlaybackActivity : ComponentActivity() {
             val code = current.code.chunked(4).joinToString(" ")
             val hint = if (!partyConnected) appText(R.string.player_party_reconnecting)
                 else title
-            showPlaybackMenu(appText(R.string.player_party_room_hint, code), listOf(
-                PlaybackMenuRow(appText(R.string.player_party_copy_code), Icons.Outlined.ContentCopy),
-                PlaybackMenuRow(appText(if (current.host) R.string.player_party_end else R.string.player_party_leave), Icons.Outlined.ExitToApp),
-            ), subtitle=hint, parent={videoSettings()}) { index, _ ->
-                if (index == 0) {
-                    getSystemService(android.content.ClipboardManager::class.java)
-                        .setPrimaryClip(android.content.ClipData.newPlainText(title, current.code))
-                    if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, appText(R.string.player_party_code_copied), Toast.LENGTH_SHORT).show()
-                } else {
-                    leaveParty()
-                    if (guest) exitPlayback() else tvSessionPlayer?.episodeChanged()
+            val mobile = intent.getBooleanExtra("mobile", true)
+            val link = playbackConfig?.let {
+                runCatching { watchPartyInvitationLink(it.serverId, current.code) }.getOrNull()
+            }
+            val actions = mutableListOf<Pair<PlaybackMenuRow, () -> Unit>>()
+            fun copy(value: String, label: String, feedback: Int) {
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText(label, value))
+                if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, appText(feedback), Toast.LENGTH_SHORT).show()
+            }
+            if (link != null) {
+                val label = appText(if (mobile) R.string.player_party_share_link else R.string.player_party_copy_link)
+                actions += PlaybackMenuRow(label, if (mobile) Icons.Outlined.Share else Icons.Outlined.ContentCopy) to {
+                    if (mobile) {
+                        val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+                        startActivity(Intent.createChooser(share, label))
+                    } else copy(link, label, R.string.player_party_link_copied)
                 }
             }
+            actions += PlaybackMenuRow(appText(R.string.player_party_copy_code), Icons.Outlined.ContentCopy) to {
+                copy(current.code, title, R.string.player_party_code_copied)
+            }
+            val leave = if (current.host) R.string.player_party_end else R.string.player_party_leave
+            actions += PlaybackMenuRow(appText(leave), Icons.Outlined.ExitToApp) to {
+                leaveParty()
+                if (guest) exitPlayback() else tvSessionPlayer?.episodeChanged()
+            }
+            showPlaybackMenu(appText(R.string.player_party_room_hint, code), actions.map { it.first },
+                subtitle=hint, parent={videoSettings()}) { index, _ -> actions[index].second() }
         } else showPartyEnded(guest = true)
     }
 

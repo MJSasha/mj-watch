@@ -159,4 +159,7 @@
     <string name="player_party_ended">The room closed or lost its connection.</string>
     <string name="player_party_host_ended">The room lost its connection. You can keep watching on your own.</string>
     <string name="player_party_return_home">Close player</string>
+    <string name="player_party_share_link">Share link</string>
+    <string name="player_party_copy_link">Copy link</string>
+    <string name="player_party_link_copied">Link copied</string>
 </resources>

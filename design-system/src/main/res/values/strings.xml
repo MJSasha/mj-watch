@@ -17,4 +17,6 @@
     <string name="watch_party_update_server">Обновите сервер MJWatch для совместного просмотра.</string>
     <string name="watch_party_rate_limited">Слишком много попыток. Попробуйте через минуту.</string>
     <string name="watch_party_join_failed">Не удалось войти. Проверьте подключение и попробуйте снова.</string>
+    <string name="watch_party_bad_link">Ссылка на комнату повреждена. Попросите отправить новую.</string>
+    <string name="watch_party_same_server">Войдите в аккаунт на сервере, где открыта комната, и снова нажмите ссылку.</string>
 </resources>

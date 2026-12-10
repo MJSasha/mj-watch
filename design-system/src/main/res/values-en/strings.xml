@@ -15,4 +15,6 @@
     <string name="watch_party_update_server">Update your MJWatch server to watch together.</string>
     <string name="watch_party_rate_limited">Too many attempts. Try again in a minute.</string>
     <string name="watch_party_join_failed">Couldn’t join. Check your connection and try again.</string>
+    <string name="watch_party_bad_link">This room link is invalid. Ask for a new invitation.</string>
+    <string name="watch_party_same_server">Sign in to the server hosting the room, then open the link again.</string>
 </resources>

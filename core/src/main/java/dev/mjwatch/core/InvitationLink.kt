@@ -27,7 +27,7 @@ fun invitationLink(url:String,token:String,ca:String):String {
     decodeInvitationLink(link)
     return link
 }
-fun decodeInvitationLink(raw:String):InvitationLink {
+private fun invitationFragment(raw: String): String {
     require(raw.length in 1..8192)
     val uri=android.net.Uri.parse(raw)
     val fragment=when(uri.scheme) {
@@ -38,6 +38,11 @@ fun decodeInvitationLink(raw:String):InvitationLink {
         else->throw IllegalArgumentException("Invalid invitation link")
     }
     require(fragment.length in 1..4096)
+    return fragment
+}
+
+fun decodeInvitationLink(raw:String):InvitationLink {
+    val fragment = invitationFragment(raw)
     val fields=linkedMapOf<String,String>()
     fragment.split('&').forEach {part->val key=part.substringBefore('=');require(key in setOf("v","s","i","p")&&part.contains('=')&&!fields.containsKey(key));fields[key]=URLDecoder.decode(part.substringAfter('='),"UTF-8")}
     require(fields.keys==setOf("v","s","i","p")&&fields["v"]=="1")
@@ -45,6 +50,30 @@ fun decodeInvitationLink(raw:String):InvitationLink {
     val token=fields.getValue("i");require(token.matches(Regex("[A-Za-z0-9_-]{16,512}")))
     val pin=fields.getValue("p");require(pin.isEmpty()||pin.matches(Regex("[a-f0-9]{64}")))
     return InvitationLink(url.toString(),token,pin)
+}
+
+private val roomServerId = Regex("[A-Za-z0-9_-]{43}")
+private val roomCode = Regex("[0-9]{8}")
+
+class WatchPartyInvitation(val serverId: String, val code: String)
+
+fun watchPartyInvitationLink(serverId: String, code: String): String {
+    require(roomServerId.matches(serverId) && roomCode.matches(code))
+    return "https://$INVITATION_HOST$INVITATION_PATH#v=1&server=$serverId&room=$code"
+}
+
+fun isWatchPartyInvitation(raw: String): Boolean =
+    runCatching { invitationFragment(raw).split('&').any { it.startsWith("room=") } }.getOrDefault(false)
+
+fun decodeWatchPartyInvitation(raw: String): WatchPartyInvitation {
+    val parts = invitationFragment(raw).split('&')
+    require(parts.size == 3)
+    val fields = parts.associate { it.substringBefore('=') to it.substringAfter('=', "") }
+    require(fields.keys == setOf("v", "server", "room") && fields["v"] == "1")
+    val serverId = fields.getValue("server")
+    val code = fields.getValue("room")
+    require(roomServerId.matches(serverId) && roomCode.matches(code))
+    return WatchPartyInvitation(serverId, code)
 }
 
 /** The link authenticates one CA, never a trust-all TLS connection. Hostname checks stay enabled. */

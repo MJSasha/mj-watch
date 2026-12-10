@@ -3,6 +3,8 @@ package dev.mjwatch.tv
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import dev.mjwatch.designsystem.WatchModel
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
@@ -59,11 +61,15 @@ class WatchPartyTest {
     @After fun closePlayer() = instrumentation.runOnMainSync { PlaybackActivity.stopActivePlayback() }
 
     @Test fun remoteControlCanJoinAndResumeWithNoSpecialPermissions() {
+        ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java].page("settings") }
+        val playbackTab = ui.onNode(hasText("Воспроизведение") and hasClickAction())
+        playbackTab.performSemanticsAction(SemanticsActions.RequestFocus)
+        playbackTab.assertIsSelected()
         ui.waitUntil(10_000) { ui.onAllNodesWithTag("watch-party-entry").fetchSemanticsNodes().isNotEmpty() }
         val entry = ui.onNodeWithTag("watch-party-entry")
         entry.performSemanticsAction(SemanticsActions.RequestFocus)
         entry.assertIsFocused()
-        capture("01-tv-home")
+        capture("01-tv-settings")
         device.pressDPadCenter()
         ui.onNodeWithTag("watch-party-code").assertIsFocused()
         capture("02-tv-code-focus")
