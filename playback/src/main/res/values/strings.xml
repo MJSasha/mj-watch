@@ -162,4 +162,5 @@
     <string name="player_party_share_link">Поделиться ссылкой</string>
     <string name="player_party_copy_link">Скопировать ссылку</string>
     <string name="player_party_link_copied">Ссылка скопирована</string>
+    <string name="player_party_waiting_for_buffer">Комната ждёт загрузки видео</string>
 </resources>

@@ -22,7 +22,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SeriesResumeUiTest {
     private val hash="08ada5a7a6183aae1e09d831df6748d566095a10"
-    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="series-resume",userId="fixture",demo=true)
+    // A previous player can finish saving progress after the next test starts.
+    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="series-resume",userId="fixture-${java.util.UUID.randomUUID()}",demo=true)
     private val metadata=Metadata("tmdb:tv:777777","Сериал для продолжения",null,null,kind="tv")
     private val release=Release("fixture:series","Series S01","Fixture",hash,"magnet:?xt=urn:btih:$hash")
     private val files=listOf(TorrentFile(3,"Series.S01E01.mp4",2400000),TorrentFile(17,"Series.S01E07.mp4",2400000),TorrentFile(21,"Series.S01E08.mp4",2400000))

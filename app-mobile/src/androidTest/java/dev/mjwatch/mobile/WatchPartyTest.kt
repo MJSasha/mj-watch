@@ -3,6 +3,7 @@ package dev.mjwatch.mobile
 import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -98,6 +99,9 @@ class WatchPartyTest {
         ui.onNodeWithContentDescription("Воспроизвести").performClick()
         ui.waitUntil(5_000) { state(peer, room).getBoolean("playing") }
         assertEquals("", state(peer, room).getString("pausedBy"))
+        assertTrue(state(peer, "$room?buffering=1").getBoolean("waitingForBuffer"))
+        ui.waitUntil(5_000) { ui.onAllNodesWithText("Комната ждёт загрузки видео").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(state(peer, "$room?buffering=0").getBoolean("playing"))
         instrumentation.runOnMainSync { PlaybackActivity.stopActivePlayback() }
         ui.waitUntil(10_000) { ui.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty() }
 
@@ -109,7 +113,13 @@ class WatchPartyTest {
         val newCode = invitation.getString("code")
         val newRoom = "watch-party/$newCode"
         ui.onNodeWithTag("watch-party-entry").assertDoesNotExist()
+        val header = ui.onNodeWithTag("watch-party-header")
+        header.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         capture("06-home")
+        header.performClick()
+        ui.onNodeWithTag("watch-party-code").assertIsDisplayed()
+        capture("07-header-code")
+        ui.onNodeWithText("Отмена").performClick()
         val activity = ui.activity
         val launchIntent = activity.intent
         fun openLink(serverId: String) {
@@ -125,8 +135,18 @@ class WatchPartyTest {
             ui.waitUntil(8_000) { ui.onAllNodesWithText(
                 "Войдите в аккаунт на сервере, где открыта комната, и снова нажмите ссылку."
             ).fetchSemanticsNodes().isNotEmpty() }
+            val stallControl = URL("http://127.0.0.1:18444/stream-stall")
+            runBlocking(Dispatchers.IO) {
+                val arm = stallControl.openConnection() as java.net.HttpURLConnection
+                try {
+                    arm.requestMethod = "POST"
+                    assertEquals("1", arm.inputStream.bufferedReader().use { it.readText() })
+                } finally { arm.disconnect() }
+            }
             openLink(config.serverId)
-            waitForPlayer()
+            waitForPlayer(35_000)
+            assertEquals("The stalled upstream request was cancelled", "3",
+                runBlocking(Dispatchers.IO) { stallControl.readText() })
             ui.waitUntil(8_000) { ui.onAllNodesWithText("Комната на паузе").fetchSemanticsNodes().isNotEmpty() }
             capture("09-joined")
             ui.onNodeWithContentDescription("Воспроизвести").performClick()
@@ -145,8 +165,8 @@ class WatchPartyTest {
         }
     }
 
-    private fun waitForPlayer() {
-        ui.waitUntil(20_000) {
+    private fun waitForPlayer(timeoutMs: Long = 20_000) {
+        ui.waitUntil(timeoutMs) {
             var ready = false
             instrumentation.runOnMainSync { ready = active()?.firstFrameSeen == true }
             ready

@@ -1,6 +1,6 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.37**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
+Go + embedded SQLite WAL. Server version **0.1.38**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
 
 ## Build and trust
 
@@ -9,7 +9,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.37
+export MJWATCH_SERVER_VERSION=0.1.38
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug
@@ -64,7 +64,7 @@ Legacy CA / Python 3.13+ `health_failed`: see [one-time installed-updater repair
 
 ## Watch together
 
-Clients 0.12.110 or newer can create a room from the player's video settings and join from Home using an eight-digit code. Viewers must be signed in to the same managed server. All room members can pause, resume, seek and change speed. A room follows one video file, and each viewer still uses their own authenticated stream and stream slot. Rooms close when the creator leaves or loses contact for 45 seconds, and do not survive a server restart.
+Open the player's video settings to create a room and share its link or eight-digit code. In app 0.12.112, the phone's Home header opens code entry. Android TV has code entry in Settings → Playback. Viewers sign in to the same managed server. All members can pause, resume, seek and change speed. Server 0.1.38 briefly holds the room clock while a participant buffers and caps it at the video duration. A room follows one video file, and each viewer uses their own authenticated stream and stream slot. Rooms close when the creator leaves or loses contact for 45 seconds, and expire on server restart.
 
 ## Managed release search
 

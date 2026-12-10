@@ -568,7 +568,12 @@ private fun Modifier.swipeBetweenDestinations(
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
                                     fontSize=when {tv->30.sp;libraryOverview->34.sp;else->24.sp},
                                     fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                                if(page=="home") HomeServerButton(state,model,tv)
+                                if(page=="home") {
+                                    if (!tv && state.config.historyEnabled && !state.config.demo) {
+                                        WatchPartyEntry(state.config, tv = false, inHeader = true)
+                                    }
+                                    HomeServerButton(state,model,tv)
+                                }
                                 else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f, tv) {
                                     backFocused=it
                                 }

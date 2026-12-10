@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -68,6 +69,7 @@ func main() {
 	if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"apiKey":"fixture"}`), 0600); err != nil {
 		log.Fatal(err)
 	}
+	var stallStream atomic.Int32
 	torr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/echo":
@@ -98,6 +100,11 @@ func main() {
 			}
 			json.NewEncoder(w).Encode(rows)
 		case "/stream":
+			if r.Method == "GET" && stallStream.CompareAndSwap(1, 2) {
+				<-r.Context().Done()
+				stallStream.Store(3)
+				return
+			}
 			http.ServeFile(w, r, video)
 		default:
 			http.NotFound(w, r)
@@ -118,6 +125,12 @@ func main() {
 	server.Client.Transport = fixtureTransport{host: upstream.Host}
 	go func() {
 		control := http.NewServeMux()
+		control.HandleFunc("/stream-stall", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "POST" {
+				stallStream.Store(1)
+			}
+			fmt.Fprint(w, stallStream.Load())
+		})
 		control.HandleFunc("/torrent", func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFile(w, r, "/private/tmp/mjwatch-seed.torrent")
 		})

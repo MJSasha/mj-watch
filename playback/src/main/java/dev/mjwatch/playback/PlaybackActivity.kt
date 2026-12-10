@@ -313,7 +313,7 @@ class PlaybackActivity : ComponentActivity() {
                     try {
                         withContext(Dispatchers.IO) {
                             val api = ManagedApi(config,SecretStore(applicationContext))
-                            api to api.authorized("me").optBoolean("watchParty")
+                            api to (joinedRoom != null || api.authorized("me").optBoolean("watchParty"))
                         }.let { (api, supportsParty) ->
                             if (supportsParty) partyApi = api
                             api
@@ -477,17 +477,34 @@ class PlaybackActivity : ComponentActivity() {
                 progress?.durationMs ?: intent.getLongExtra(EXTRA_RUNTIME_MS, 0),
                 INITIAL_BUFFER_MS,
             )
-            setMedia(uri,joinedRoom?.position ?: savedInstanceState?.getLong("position") ?: if(intent.hasExtra("remotePosition"))intent.getLongExtra("remotePosition",0) else progress?.takeUnless { it.completed }?.positionMs ?: 0)
+            val roomAtStart = joinedRoom?.let { initial ->
+                val api = partyApi ?: return@let initial
+                try {
+                    withTimeoutOrNull(3_000) {
+                        withContext(Dispatchers.IO) {
+                            PartyState.read(api.authorized("watch-party/${initial.code}?buffering=1"))
+                        }
+                    } ?: initial
+                } catch (e: CancellationException) { throw e }
+                catch (e: HttpFailure) {
+                    if (e.status in listOf(401, 403, 404)) {
+                        showPartyEnded(guest = true)
+                        return@launch
+                    }
+                    initial
+                } catch (_: Exception) { initial }
+            }
+            setMedia(uri,roomAtStart?.preparationPosition() ?: savedInstanceState?.getLong("position") ?: if(intent.hasExtra("remotePosition"))intent.getLongExtra("remotePosition",0) else progress?.takeUnless { it.completed }?.positionMs ?: 0)
             startedAt=System.currentTimeMillis(); player.prepare()
-            player.playWhenReady = joinedRoom?.playing ?: savedInstanceState?.getBoolean("playing",true) ?: true
-            if (joinedRoom != null) {
-                player.setPlaybackSpeed(joinedRoom.speed)
+            player.playWhenReady = roomAtStart?.playing ?: savedInstanceState?.getBoolean("playing",true) ?: true
+            if (roomAtStart != null) {
+                player.setPlaybackSpeed(roomAtStart.speed)
                 val api = partyApi
                 if (api == null) {
                     showPartyEnded(guest = true)
                     return@launch
                 }
-                startParty(api, joinedRoom)
+                startParty(api, roomAtStart)
             } else {
                 val savedCode = savedInstanceState?.getString("party-code")
                 val api = partyApi
@@ -858,6 +875,20 @@ class PlaybackActivity : ComponentActivity() {
         externalVideo?.let { ExternalVideoProvider.revoke(this, it) }
         externalVideo = null
     }
+    private fun recoverPartyBuffer() {
+        val room = party ?: return
+        if (released || terminalError || recoveryJob?.isActive == true) return
+        diagnostics.record(Diagnostics.Event.PLAYBACK_TIMEOUT) { "party_buffer_stall=true retry=$retries" }
+        room.applyLocally { player.stop() }
+        decoderRecoveryPending = null
+        if (retries >= 2) {
+            showPlaybackFailure()
+        } else {
+            streamView = java.util.UUID.randomUUID().toString()
+            recoverPlayback(automatic = true)
+        }
+    }
+
     private fun recoverPlayback(automatic:Boolean,restartFromBeginning:Boolean=false) {
         if(!::player.isInitialized||released||recoveryJob?.isActive==true)return
         val config=playbackConfig ?: return
@@ -912,8 +943,15 @@ class PlaybackActivity : ComponentActivity() {
                         source.legacyQueue?.let {intent.putExtra("episodes",it)}
                     }
                     startedAt=System.currentTimeMillis()
-                    setMedia(intent.getStringExtra("uri")!!,position)
-                    player.prepare();player.playWhenReady=playing
+                    val room = party
+                    if (room == null) {
+                        setMedia(intent.getStringExtra("uri")!!,position)
+                        player.prepare();player.playWhenReady=playing
+                    } else room.applyLocally {
+                        setMedia(intent.getStringExtra("uri")!!, room.targetPosition())
+                        player.prepare()
+                        player.playWhenReady = room.shouldPlay()
+                    }
                     return@launch
                 } catch(e:TimeoutCancellationException) {
                     diagnostics.failure(Diagnostics.Event.PLAYBACK_PREPARATION,e)
@@ -1143,7 +1181,7 @@ class PlaybackActivity : ComponentActivity() {
         val hasParty = partyMenuAvailable()
         val rows=buildList {
             if (hasParty) add(PlaybackMenuRow(appText(R.string.player_watch_party), Icons.Outlined.Group, opensMenu=true))
-            add(PlaybackMenuRow(appText(R.string.player_speed),Icons.Outlined.Speed,formatPlaybackSpeed(player.playbackParameters.speed),opensMenu=true))
+            add(PlaybackMenuRow(appText(R.string.player_speed),Icons.Outlined.Speed,formatPlaybackSpeed(partyState?.speed ?: player.playbackParameters.speed),opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_scaling),Icons.Outlined.AspectRatio,fitLabels.getOrNull(fitModes.indexOf(view.resizeMode)),opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_autoplay_next_episode),Icons.Outlined.SkipNext,if(autoNext)appText(R.string.player_on_short) else appText(R.string.player_off_short),selected=autoNext))
             add(PlaybackMenuRow(appText(R.string.player_skip_segments),Icons.Outlined.FastForward,opensMenu=true))
@@ -1161,7 +1199,7 @@ class PlaybackActivity : ComponentActivity() {
             0 -> {
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 showPlaybackMenu(appText(R.string.player_speed),speeds.map {
-                    PlaybackMenuRow(formatPlaybackSpeed(it),selected=player.playbackParameters.speed==it)
+                    PlaybackMenuRow(formatPlaybackSpeed(it),selected=(partyState?.speed ?: player.playbackParameters.speed)==it)
                 }, parent = returnToVideo) {selection,_ ->
                     val speed=speeds[selection]
                     player.setPlaybackSpeed(speed)
@@ -1205,6 +1243,8 @@ class PlaybackActivity : ComponentActivity() {
     private fun partyLabel(): String? = partyState?.let {
         when {
             !partyConnected -> appText(R.string.player_party_reconnecting)
+            it.finished -> appText(R.string.player_playback_finished)
+            it.waitingForBuffer -> appText(R.string.player_party_waiting_for_buffer)
             it.playing -> appText(R.string.player_watch_party)
             it.pausedByYou -> appText(R.string.player_party_paused_by_you)
             it.pausedBy.isNotBlank() -> appText(R.string.player_party_paused_by, it.pausedBy)
@@ -1222,7 +1262,10 @@ class PlaybackActivity : ComponentActivity() {
             }
             partyState = next
             partyConnected = connected
-        }, { showPartyEnded(intent.hasExtra(PARTY_EXTRA)) })
+        }, { showPartyEnded(intent.hasExtra(PARTY_EXTRA)) },
+            canWatchBuffer = { !released && !terminalError && recoveryJob?.isActive != true },
+            stalled = ::recoverPartyBuffer,
+        )
         party = connection
         partyJob = connection.start(scope)
     }
@@ -1231,6 +1274,10 @@ class PlaybackActivity : ComponentActivity() {
         partyJob?.cancel()
         partyJob = null
         val connection = party
+        if (connection != null && !released) {
+            val nominalSpeed = partyState?.speed
+            if (nominalSpeed != null) connection.applyLocally { player.setPlaybackSpeed(nominalSpeed) }
+        }
         party = null
         partyState = null
         partyConnected = true
@@ -1242,13 +1289,20 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun showPartyEnded(guest: Boolean) {
+        val connection = party
+        if (connection != null) {
+            val nominalSpeed = partyState?.speed
+            connection.applyLocally {
+                player.pause()
+                if (nominalSpeed != null) player.setPlaybackSpeed(nominalSpeed)
+            }
+        } else player.pause()
         party = null
         partyJob = null
         partyState = null
         partyConnected = true
         tvSessionPlayer?.episodeChanged()
         panel?.dismiss()
-        player.pause()
         showPlaybackMenu(appText(R.string.player_watch_party), listOf(
             PlaybackMenuRow(appText(if (guest) R.string.player_party_return_home else R.string.player_close))
         ), subtitle=appText(if (guest) R.string.player_party_ended else R.string.player_party_host_ended),
@@ -1272,6 +1326,7 @@ class PlaybackActivity : ComponentActivity() {
                 val input = org.json.JSONObject().put("handle", handle).put("file", fileId)
                     .put("title", intent.getStringExtra("title") ?: path).put("filename", path.substringAfterLast('/'))
                     .put("positionMs", player.currentPosition.coerceAtLeast(0))
+                    .put("durationMs", player.duration.coerceAtLeast(0))
                     .put("playing", player.playWhenReady).put("speed", player.playbackParameters.speed.toDouble())
                 val menu = panel
                 creatingParty = scope.launch {

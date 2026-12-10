@@ -97,3 +97,73 @@ func TestWatchPartySharedControlAndFileAccess(t *testing.T) {
 		t.Fatal("malformed room code", status)
 	}
 }
+
+func TestWatchPartyBufferWaitFreezesAndReleasesClock(t *testing.T) {
+	host, guest := partyMember{"host", "one"}, partyMember{"guest", "two"}
+	now := time.Now()
+	room := &watchParty{
+		host: host, position: 10_000, playing: true, speed: 1, updated: now,
+		members: map[partyMember]time.Time{host: now, guest: now},
+	}
+	room.reportBuffer(guest, "1", now.Add(time.Second))
+	if state := room.response(host, now.Add(2*time.Second)); state["positionMs"] != int64(11_000) ||
+		state["playing"] != false || state["waitingForBuffer"] != true || state["pausedByYou"] != false {
+		t.Fatal("clock ran or presented a manual pause during buffering", state)
+	}
+	room.reportBuffer(guest, "0", now.Add(3*time.Second))
+	if state := room.response(host, now.Add(4*time.Second)); state["positionMs"] != int64(12_000) ||
+		state["playing"] != true || state["waitingForBuffer"] != false {
+		t.Fatal("room did not resume at its frozen position", state)
+	}
+
+	second := now.Add(20 * time.Second)
+	room.reportBuffer(guest, "1", second)
+	heldPosition := room.position
+	room.reportBuffer(guest, "1", second.Add(4*time.Second))
+	room.reportBuffer(guest, "1", second.Add(7*time.Second))
+	room.reportBuffer(guest, "1", second.Add(10*time.Second))
+	if state := room.response(host, second.Add(10*time.Second)); state["positionMs"] != heldPosition+2_000 ||
+		state["playing"] != true || state["waitingForBuffer"] != false {
+		t.Fatal("an unresponsive buffer kept the room frozen", state)
+	}
+	room.reportBuffer(guest, "1", second.Add(11*time.Second))
+	if !room.waitUntil.IsZero() {
+		t.Fatal("the same stall repeatedly paused the room")
+	}
+}
+
+func TestWatchPartyIgnoresMissingBufferHeartbeat(t *testing.T) {
+	host, guest := partyMember{"host", "one"}, partyMember{"guest", "two"}
+	now := time.Now()
+	room := &watchParty{
+		host: host, playing: true, speed: 1, updated: now,
+		members: map[partyMember]time.Time{host: now, guest: now},
+	}
+	room.reportBuffer(guest, "1", now)
+	room.updateBufferWait(now.Add(partyBufferLease))
+	if !room.waitUntil.IsZero() {
+		t.Fatal("a disconnected participant blocked people who were ready")
+	}
+}
+
+func TestWatchPartyStopsAtTheEndAndCanReplay(t *testing.T) {
+	s, host := fixture(t)
+	owner, _ := s.identity(host)
+	handle := Token()
+	if _, err := s.DB.Exec("INSERT INTO playback VALUES(?,?,'source-hash')", handle, owner.User); err != nil {
+		t.Fatal(err)
+	}
+	status, room := call(t, s, host, "POST", "watch-party", map[string]any{
+		"handle": handle, "file": 17, "speed": 1.0, "playing": true,
+		"positionMs": 10_000, "durationMs": 10_000,
+	})
+	if status != 200 || room["finished"] != true || room["playing"] != false || room["positionMs"] != float64(10_000) {
+		t.Fatal("room was still playing past the end", status, room)
+	}
+	code := room["code"].(string)
+	status, room = call(t, s, host, "PATCH", "watch-party/"+code, map[string]any{"action": "play", "playing": true})
+	if status != 200 || room["finished"] != false || room["playing"] != true ||
+		room["positionMs"] != float64(0) || room["seekRevision"] != float64(1) {
+		t.Fatal("room could not replay", status, room)
+	}
+}

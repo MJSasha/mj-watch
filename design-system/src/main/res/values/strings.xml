@@ -19,4 +19,5 @@
     <string name="watch_party_join_failed">Не удалось войти. Проверьте подключение и попробуйте снова.</string>
     <string name="watch_party_bad_link">Ссылка на комнату повреждена. Попросите отправить новую.</string>
     <string name="watch_party_same_server">Войдите в аккаунт на сервере, где открыта комната, и снова нажмите ссылку.</string>
+    <string name="watch_party_header">Совместный просмотр</string>
 </resources>

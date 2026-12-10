@@ -17,4 +17,5 @@
     <string name="watch_party_join_failed">Couldn’t join. Check your connection and try again.</string>
     <string name="watch_party_bad_link">This room link is invalid. Ask for a new invitation.</string>
     <string name="watch_party_same_server">Sign in to the server hosting the room, then open the link again.</string>
+    <string name="watch_party_header">Watch together</string>
 </resources>
