@@ -142,4 +142,21 @@
     <string name="player_video_unavailable">Видео недоступно</string>
     <string name="player_waiting_for_data">Ждём данные</string>
     <string name="player_watch_on_tv">Просмотр на ТВ</string>
+    <string name="player_watch_party">Совместный просмотр</string>
+    <string name="player_party_paused">Комната на паузе</string>
+    <string name="player_party_paused_by">Пауза · %1$s</string>
+    <string name="player_party_paused_by_you">Пауза · вы</string>
+    <string name="player_party_reconnecting">Комната · переподключение</string>
+    <string name="player_party_create">Создать комнату</string>
+    <string name="player_party_create_hint">Поделитесь кодом со зрителями на этом сервере. Каждый сможет ставить на паузу, продолжать и перематывать.</string>
+    <string name="player_party_create_failed">Не удалось создать комнату. Проверьте подключение и попробуйте ещё раз.</string>
+    <string name="player_party_wait_for_video">Дождитесь загрузки видео, чтобы создать комнату.</string>
+    <string name="player_party_copy_code">Скопировать код</string>
+    <string name="player_party_code_copied">Код скопирован</string>
+    <string name="player_party_room_hint">Код комнаты: %1$s</string>
+    <string name="player_party_end">Закрыть комнату для всех</string>
+    <string name="player_party_leave">Выйти из комнаты</string>
+    <string name="player_party_ended">Комната закрыта или связь с ней потеряна.</string>
+    <string name="player_party_host_ended">Связь с комнатой потеряна. Вы можете продолжить просмотр самостоятельно.</string>
+    <string name="player_party_return_home">Вернуться из плеера</string>
 </resources>

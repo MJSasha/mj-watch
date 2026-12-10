@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -52,10 +54,10 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
 internal val PlayerMint=Color(0xFF31F5C8)
-@Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={}) {
+@Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={},partyLabel:String?=null) {
     val startup=status.takeIf {beforeFirstFrame}
     if(!mobile) {
-        TvPlayerControls(player,title,visible,keepVisible,status,onRetry,onVisibility,onBack,onTracks,onVideo,episodes,episodeIndex,onEpisode,externalPanel,onTvBackHandler,mediaInteraction,startup=startup,artwork=artwork,metrics=metrics,progress=progress,skipSegments=skipSegments,advanceAfterCredits=advanceAfterCredits,episodeLabel=episodeLabel,onEpisodes=onEpisodes)
+        TvPlayerControls(player,title,visible,keepVisible,status,onRetry,onVisibility,onBack,onTracks,onVideo,episodes,episodeIndex,onEpisode,externalPanel,onTvBackHandler,mediaInteraction,startup=startup,artwork=artwork,metrics=metrics,progress=progress,skipSegments=skipSegments,advanceAfterCredits=advanceAfterCredits,episodeLabel=episodeLabel,onEpisodes=onEpisodes,partyLabel=partyLabel)
         return
     }
     val splash=updateTransition(startup,label="Playback splash")
@@ -121,8 +123,13 @@ internal val PlayerMint=Color(0xFF31F5C8)
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).statusBarsPadding().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
-                    PlayerHeader(title,episodeLabel,Modifier.weight(1f))
+                    PlayerHeader(title,episodeLabel,Modifier.weight(1f),partyLabel)
                 }
+            }
+            if (!visible && !splashBlocking && partyLabel != null) {
+                PartyPresence(partyLabel, Modifier.align(Alignment.TopStart)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .padding(horizontal=20.dp, vertical=12.dp))
             }
             if(!splashBlocking) PlayerChrome(visible&&ready,Modifier.align(Alignment.BottomCenter)) {
                 Box(contentAlignment=Alignment.BottomCenter) {
@@ -189,14 +196,29 @@ internal val PlayerMint=Color(0xFF31F5C8)
 }
 
 @Composable
-internal fun PlayerHeader(title: String, episodeLabel: String, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (episodeLabel.isNotBlank()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = .8f)))
-                Text(episodeLabel, fontSize = 16.sp)
+internal fun PlayerHeader(title: String, episodeLabel: String, modifier: Modifier = Modifier, partyLabel: String? = null) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (episodeLabel.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = .8f)))
+                    Text(episodeLabel, fontSize = 16.sp)
+                }
             }
+        }
+        if (partyLabel != null) PartyPresence(partyLabel)
+    }
+}
+
+@Composable
+internal fun PartyPresence(label: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface) {
+        Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal=8.dp, vertical=4.dp),
+            verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Outlined.Group, null, Modifier.size(16.dp), tint=MaterialTheme.colorScheme.primary)
+            Text(label, style=MaterialTheme.typography.labelMedium, maxLines=2, overflow=TextOverflow.Ellipsis)
         }
     }
 }

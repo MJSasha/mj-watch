@@ -111,7 +111,7 @@ func (p *streamProgress) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) watchStream(parent context.Context, w http.ResponseWriter, session string, stopped <-chan struct{}, progress *streamProgress, idleTimeout time.Duration) (context.Context, func()) {
+func (s *Server) watchStream(parent context.Context, w http.ResponseWriter, session string, stopped <-chan struct{}, progress *streamProgress, idleTimeout time.Duration, roomAllowed func() bool) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
@@ -126,6 +126,10 @@ func (s *Server) watchStream(parent context.Context, w http.ResponseWriter, sess
 			case <-stopped:
 				reason = "admin_stop"
 			case <-tick.C:
+				if roomAllowed != nil && !roomAllowed() {
+					reason = "party_ended"
+					break
+				}
 				if time.Since(progress.started)-time.Duration(progress.wrote.Load()) < idleTimeout {
 					var alive int
 					err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions s JOIN devices d ON d.id=s.device_id JOIN users u ON u.id=d.user_id WHERE s.id=? AND s.refresh_exp>? AND d.revoked=0 AND u.blocked=0", session, time.Now().Unix()).Scan(&alive)

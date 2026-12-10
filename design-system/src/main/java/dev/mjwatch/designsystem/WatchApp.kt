@@ -863,6 +863,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
         }
     }
     val rows=buildList {
+        if(s.config.managed && s.config.userId.isNotBlank())add("watch-party")
         if(s.catalog.isEmpty()&&!s.config.demo)add("status")
         if(continuing.isNotEmpty())add("continue")
         if(s.catalog.isNotEmpty())add("catalog")
@@ -892,6 +893,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                 CompositionLocalProvider(LocalTvShelfFocus provides trackShelfFocus) {
                     val shelfMotion=Modifier.tvPaneEntrance(s.catalogSection)
                     key(s.catalogSection) {TvHomeShelves(rows,shelfFocus,shelfMotion.weight(1f)) {row->when(row) {
+                        "watch-party"->WatchPartyEntry(s.config,true,Modifier.padding(horizontal=inset))
                         "continue"->{
                             Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_keep_watching))}
                             TvCarousel(inset,14.dp,up=if(hasCategories)tabsFocus else null) {items(continuing,key={it.key}) {e->
@@ -1019,6 +1021,7 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
                         }
                     }
             }
+            if(s.config.managed && s.config.userId.isNotBlank()) item { WatchPartyEntry(s.config,false,Modifier.padding(horizontal=inset)) }
             if(!cinematic&&s.config.metadataProvider!="tmdb") item {Box(Modifier.padding(horizontal=inset)) {Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),tv,appText(R.string.watch_release_search)) {model.page("search")}}}
             if(s.catalogBusy&&s.catalog.isEmpty()&&!s.config.demo) item {LoadingIndicator(appText(R.string.watch_loading_catalog),Modifier.padding(horizontal=inset))}
             if(!s.catalogBusy&&catalogue.isEmpty()&&s.config.metadataProvider=="tmdb"&&!s.config.demo) item {

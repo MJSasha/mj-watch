@@ -4,4 +4,15 @@
     <string name="app_language_title">App language</string>
     <string name="app_language_system">System default</string>
     <string name="app_language_close">Close</string>
+    <string name="watch_party_join_room">Join a room</string>
+    <string name="watch_party_join_hint">Enter the eight digits from Watch together in another viewer’s player on this server.</string>
+    <string name="watch_party_code">Room code</string>
+    <string name="watch_party_joining">Joining…</string>
+    <string name="watch_party_join">Join</string>
+    <string name="watch_party_code_invalid">Room not found. Check the code or ask for a new one.</string>
+    <string name="watch_party_full">There are already eight viewers in this room.</string>
+    <string name="watch_party_already_hosting">This room is already open on this device.</string>
+    <string name="watch_party_update_server">Update your MJWatch server to watch together.</string>
+    <string name="watch_party_rate_limited">Too many attempts. Try again in a minute.</string>
+    <string name="watch_party_join_failed">Couldn’t join. Check your connection and try again.</string>
 </resources>

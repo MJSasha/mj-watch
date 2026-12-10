@@ -47,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.36"
+var Version = "0.1.37"
 
 type Server struct {
 	maxStreams         int
@@ -69,6 +69,7 @@ type Server struct {
 	tmdbAPIPause      time.Time
 	tmdbImagePause    time.Time
 	remoteMu          sync.Mutex
+	parties           watchParties
 	cpu               resources.CPUSampler
 	prowlarrPages     map[string]prowlarrSnapshot
 	managementSocket  string
@@ -219,6 +220,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	rateKey, rateLimit := "api:"+i.User, 300
 	if strings.HasPrefix(path, "remote/") {
 		rateKey, rateLimit = "remote:"+i.Device, 240
+	} else if path == "watch-party" || strings.HasPrefix(path, "watch-party/") {
+		rateKey, rateLimit = "watch-party:"+i.Device, 240
 	} else if strings.HasPrefix(path, "metadata/images/") {
 		rateKey = "artwork:" + i.User
 	}
@@ -239,6 +242,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case path == "watch-party" || strings.HasPrefix(path, "watch-party/"):
+		s.watchParty(w, r, path, i)
 	case path == "diagnostics" && r.Method == "POST":
 		s.submitClientDiagnostics(w, r, i)
 	case path == "search/releases" && r.Method == "GET":
@@ -248,9 +253,9 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "me" && r.Method == "GET":
 		var name string
 		s.DB.QueryRow("SELECT name FROM users WHERE id=?", i.User).Scan(&name)
-		respond(w, 200, map[string]any{"userId": i.User, "name": name, "role": i.Role, "deviceId": i.Device, "serverId": value(s.DB, "server_id"), "serverEpoch": value(s.DB, "server_epoch"), "historyEpoch": i.Epoch, "apiVersion": 1, "serverVersion": Version, "schemaVersion": 1, "minClientApiVersion": 1, "deviceInstallationIdentity": true, "deviceAppVersion": true, "titleRatings": true})
+		respond(w, 200, map[string]any{"userId": i.User, "name": name, "role": i.Role, "deviceId": i.Device, "serverId": value(s.DB, "server_id"), "serverEpoch": value(s.DB, "server_epoch"), "historyEpoch": i.Epoch, "apiVersion": 1, "serverVersion": Version, "schemaVersion": 1, "minClientApiVersion": 1, "deviceInstallationIdentity": true, "deviceAppVersion": true, "titleRatings": true, "watchParty": true})
 	case (path == "capabilities" || path == "config") && r.Method == "GET":
-		respond(w, 200, map[string]any{"apiVersion": 1, "serverVersion": Version, "schemaVersion": 1, "minClientApiVersion": 1, "tmdb": s.publicTMDB(), "sync": true, "titleRatings": true})
+		respond(w, 200, map[string]any{"apiVersion": 1, "serverVersion": Version, "schemaVersion": 1, "minClientApiVersion": 1, "tmdb": s.publicTMDB(), "sync": true, "titleRatings": true, "watchParty": true})
 	case path == "auth/logout" && r.Method == "POST":
 		if _, err := s.DB.Exec("UPDATE devices SET revoked=1 WHERE id=?", i.Device); err != nil {
 			fail(w, 503, "database_unavailable")

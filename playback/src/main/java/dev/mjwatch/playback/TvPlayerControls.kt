@@ -55,7 +55,7 @@ import kotlinx.coroutines.delay
     onBackHandler:((()->Unit)?)->Unit, mediaInteraction:Int=0, now:()->Long={SystemClock.uptimeMillis()},
     startup:PlaybackStatus?=null, artwork:PlaybackArtwork?=null, metrics:PlaybackLoadingMetrics?=null, progress:StartupLoadingProgress?=null,
     skipSegments:List<SkipSegment> = emptyList(), advanceAfterCredits:(Boolean)->Boolean={false},
-    episodeLabel:String="", onEpisodes:()->Unit={},
+    episodeLabel:String="", onEpisodes:()->Unit={}, partyLabel:String?=null,
 ) {
     val statusRipple=LocalRippleConfiguration.current
     val windowFocused=LocalWindowInfo.current.isWindowFocused
@@ -233,7 +233,7 @@ import kotlinx.coroutines.delay
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=28.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)) {
                     IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel;down=if(ready)playFocus else FocusRequester.Cancel}.tvPlayerFocus(!modal),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
-                    PlayerHeader(title,episodeLabel,Modifier.weight(1f))
+                    PlayerHeader(title,episodeLabel,Modifier.weight(1f),partyLabel)
                     if(ready) {
                         @Composable fun headerButton(target:FocusRequester,activate:()->Unit)=Modifier.size(48.dp).then(controlFocus(target))
                             .focusProperties {down=playFocus}
@@ -258,6 +258,10 @@ import kotlinx.coroutines.delay
                         IconButton(modifier=Modifier.testTag("player-video").focusProperties {right=FocusRequester.Cancel}.then(headerButton(videoFocus,openVideo)),onClick=openVideo) {Icon(Icons.Outlined.Settings,appText(R.string.player_video_settings))}
                     }
                 }
+            }
+            if (!visible && !splashBlocking && !blockingStatus && partyLabel != null) {
+                PartyPresence(partyLabel, Modifier.align(Alignment.TopStart).statusBarsPadding()
+                    .padding(horizontal=28.dp, vertical=16.dp))
             }
             if(!splashBlocking) PlayerChrome(visible&&ready&&!blockingStatus,Modifier.align(Alignment.BottomCenter)) {
                 Box(contentAlignment=Alignment.BottomCenter) {

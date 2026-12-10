@@ -211,9 +211,17 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 	}
 	id := parts[1]
 	var hash string
+	var roomAllowed func() bool
 	if s.DB.QueryRow("SELECT hash FROM playback WHERE id=? AND user_id=?", id, i.User).Scan(&hash) != nil {
-		fail(w, 404, "not_found")
-		return
+		if len(parts) == 3 && (parts[2] == "stream" || parts[2] == "stats") && r.URL.Query().Get("download") != "1" {
+			index, _ := strconv.Atoi(r.URL.Query().Get("file"))
+			hash = s.partyPlaybackHash(id, index, i)
+			roomAllowed = func() bool { return s.partyPlaybackHash(id, index, i) != "" }
+		}
+		if hash == "" {
+			fail(w, 404, "not_found")
+			return
+		}
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
 		fail(w, 405, "method_not_allowed")
@@ -275,7 +283,7 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 		} else {
 			defer s.releaseStream(key, view)
 			progress = &streamProgress{Writer: w, started: time.Now()}
-			ctx, finish := s.watchStream(r.Context(), w, i.Session, view.stopped, progress, streamIdleTimeout)
+			ctx, finish := s.watchStream(r.Context(), w, i.Session, view.stopped, progress, streamIdleTimeout, roomAllowed)
 			defer finish()
 			r = r.WithContext(ctx)
 		}

@@ -206,7 +206,7 @@ func TestStreamWatchdogCancelsOnNoProgress(t *testing.T) {
 	i, _ := s.identity(token)
 	w := httptest.NewRecorder()
 	progress := &streamProgress{Writer: w, started: time.Now()}
-	ctx, finish := s.watchStream(t.Context(), w, i.Session, nil, progress, 20*time.Millisecond)
+	ctx, finish := s.watchStream(t.Context(), w, i.Session, nil, progress, 20*time.Millisecond, nil)
 	defer finish()
 	select {
 	case <-ctx.Done():
