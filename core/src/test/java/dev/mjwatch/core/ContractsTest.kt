@@ -15,6 +15,27 @@ import org.robolectric.annotation.Config
 @Config(sdk=[35],manifest=Config.NONE)
 class ContractsTest {
     private fun fixture(name:String)=javaClass.classLoader!!.getResource(name)!!.readText()
+    @Test fun releaseSpeedReadsBoundedRangeAndUsesTorrentRate() = runBlocking {
+        MockWebServer().use { server ->
+            val hash = "08ada5a7a6183aae1e09d831df6748d566095a10"
+            val config = dev.mjwatch.core.Config(torrServer = server.url("/").toString(), localHttp = true)
+            val client = guardedClient(config)
+            val gateway = TorrServerGateway(config, "", client, TorznabRepository(config, "", client))
+            val secrets = SecretStore(org.robolectric.RuntimeEnvironment.getApplication())
+            server.enqueue(MockResponse().setBody("""{"hash":"$hash","file_stats":[{"id":1,"path":"movie.mkv","length":600000000}]}"""))
+            server.enqueue(MockResponse().setResponseCode(206).setBody("fixture data"))
+            server.enqueue(MockResponse().setBody("""{"hash":"$hash","download_speed":2000000}"""))
+
+            val release = Release("movie", "Movie 1080p", "fixture", magnet = "magnet:?xt=urn:btih:$hash")
+            val speed = requireNotNull(ReleaseSpeedProbe(config, secrets, gateway).measure(release, 10, null, null))
+            assertEquals(2_000_000.0, speed.bytesPerSecond, 0.0)
+            assertEquals(2.0, speed.headroom, 0.0)
+            assertEquals("/torrents", server.takeRequest().path)
+            assertEquals("bytes=0-16777215", server.takeRequest().getHeader("Range"))
+            assertTrue(server.takeRequest().body.readUtf8().contains("\"action\":\"get\""))
+        }
+    }
+
     @Test fun legacyExternalPreferenceDoesNotOverrideManagedSearch() {
         val managed=decodeConfig("""{"connectionMode":"managed","managedUrl":"https://server.invalid","jackett":{"baseUrl":"https://source.invalid","external":true}}""")
         assertTrue(managed.managed)

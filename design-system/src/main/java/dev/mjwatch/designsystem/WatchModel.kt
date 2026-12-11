@@ -587,6 +587,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             remotePlayback=false,downloadSelection=false,episodeTargetId=null,episodeDownload=false)}
     }
     internal fun streamGateway(config:Config):StreamGateway = repositories(config).second
+    internal fun releaseSpeedProbe(config: Config) = ReleaseSpeedProbe(config, secrets, streamGateway(config))
     fun check(jackett:Boolean,c:Config,key:String,user:String,password:String) {
         val revision=checkRevision;checkJobs[jackett]?.cancel()
         update {if(jackett) it.copy(checkingJackett=true) else it.copy(checkingTorr=true)}

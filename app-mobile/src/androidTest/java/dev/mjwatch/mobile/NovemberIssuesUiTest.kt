@@ -112,6 +112,59 @@ class NovemberIssuesUiTest {
             server.shutdown()
         }
     }
+    @Test fun speedCheckRatesReleasesAndMovesRecommendationToTop() {
+        val m = model()
+        val names = listOf("Sintel 1080p A", "Sintel 1080p B", "Sintel 1080p C")
+        val speeds = listOf(250_000, 1_250_000, 2_000_000)
+        val hashes = names.indices.map { (it + 1).toString().repeat(40) }
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                    val response = okhttp3.mockwebserver.MockResponse()
+                    return when {
+                        request.requestUrl?.queryParameter("t") == "caps" -> response.setBody("<caps/>")
+                        request.path?.startsWith("/stream/") == true -> response.setResponseCode(206).setBody("video")
+                        request.path == "/torrents" -> {
+                            val body = org.json.JSONObject(request.body.readUtf8())
+                            val hash = body.optString("hash").ifEmpty { body.getString("link").substringAfter("urn:btih:") }
+                            val speed = speeds[hashes.indexOf(hash)]
+                            response.setBody("""{"hash":"$hash","download_speed":$speed,"file_stats":[{"id":1,"path":"Sintel.mkv","length":67108864}]}""")
+                        }
+                        else -> response.setBody(names.zip(hashes).joinToString("", "<rss><channel>", "</channel></rss>") { (name, hash) ->
+                            "<item><title>$name</title><link>magnet:?xt=urn:btih:$hash</link></item>"
+                        })
+                    }
+                }
+            }
+            val url = server.url("/").toString().trimEnd('/')
+            runBlocking { Settings(compose.activity).save(config.copy(connectionMode = "direct", demo = false, jackett = url, torrServer = url,
+                releaseApi = "prowlarr", indexers = "2", localHttp = true)) }
+            compose.waitUntil(10_000) { m.state.value.config.torrServer == url }
+            compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null)); m.findReleases() }
+            compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 3 }
+
+            val list = compose.onNodeWithTag("release-list")
+            list.performScrollToNode(hasText("Проверить скорость"))
+            compose.onNodeWithText("Проверить скорость").performClick()
+            compose.waitUntil(15_000) { compose.onAllNodesWithText("Рекомендуем").fetchSemanticsNodes().isNotEmpty() }
+            list.performScrollToNode(hasText("Рекомендуем"))
+            val top = compose.onNodeWithText(names.last()).fetchSemanticsNode().boundsInRoot.top
+            assertThatReleaseIsBelow(list, names.first(), top)
+            list.performScrollToNode(hasText("Мбит/с · хорошая", substring = true))
+            compose.onNodeWithText("Рекомендуем").assertIsDisplayed()
+            capture("release-speed-recommended")
+            list.performScrollToNode(hasText("Мбит/с · средняя", substring = true))
+            compose.onNodeWithText("Мбит/с · средняя", substring = true).assertIsDisplayed()
+            list.performScrollToNode(hasText("Мбит/с · низкая", substring = true))
+            compose.onNodeWithText("Мбит/с · низкая", substring = true).assertIsDisplayed()
+        }
+    }
+
+    private fun assertThatReleaseIsBelow(list: SemanticsNodeInteraction, title: String, top: Float) {
+        list.performScrollToNode(hasText(title))
+        Assert.assertTrue(compose.onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top > top)
+    }
+
     @Test fun serverOverviewAdaptsToBothThemes() {
         val m=model()
         for(theme in listOf("dark","light")) {

@@ -100,10 +100,10 @@ import kotlin.math.roundToInt
 }
 @Composable internal fun Badge(
     text:String,accent:Boolean=false,warning:Boolean=false,onCard:Boolean=false,
-    icon:ImageVector?=null,spokenLabel:String?=null,outlined:Boolean=false,
+    icon:ImageVector?=null,spokenLabel:String?=null,outlined:Boolean=false,contentColor:Color?=null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val ink = when {
+    val ink = contentColor ?: when {
         warning -> if (colors.background.luminance() < .5) Color(0xFFF1C879) else Color(0xFF775500)
         accent -> colors.onPrimaryContainer
         else -> colors.onSurfaceVariant
