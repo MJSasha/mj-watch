@@ -93,6 +93,12 @@ class OfflinePlaybackUiTest {
                         url.encodedPath.startsWith("/ts/stream/") -> {
                             val id=url.queryParameter("index")?.toIntOrNull() ?: return MockResponse().setResponseCode(400)
                             val payload=bytes.getValue(id)
+                            // Speed checks request a bounded prefix. Offline downloads request the whole file or an open-ended resume range.
+                            val probeEnd=request.getHeader("Range")?.takeIf {it.startsWith("bytes=0-")}
+                                ?.removePrefix("bytes=0-")?.toIntOrNull()
+                            if(probeEnd!=null && probeEnd in payload.indices) return MockResponse().setResponseCode(206)
+                                .setHeader("Content-Range","bytes 0-$probeEnd/${payload.size}")
+                                .setBody(Buffer().write(payload,0,probeEnd+1))
                             if(request.method=="GET")streamed.add(id)
                             MockResponse().setHeader("Content-Type","video/mp4")
                                 .setBody(Buffer().write(payload)).apply {
