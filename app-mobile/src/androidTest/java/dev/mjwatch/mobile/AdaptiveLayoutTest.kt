@@ -1,6 +1,8 @@
 package dev.mjwatch.mobile
 
 import android.animation.ValueAnimator
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
@@ -30,6 +32,14 @@ class AdaptiveLayoutTest {
  @get:Rule(order=1) val ui=createAndroidComposeRule<MainActivity>()
  private val device get()=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
  private val density get()=ui.activity.resources.displayMetrics.density
+ private fun hideKeyboard() {
+  val ime=WindowInsetsCompat.Type.ime()
+  val decor=ui.activity.window.decorView
+  ui.runOnUiThread { ViewCompat.getWindowInsetsController(decor)?.hide(ime) }
+  ui.waitUntil("Keyboard is hidden",5000) { ui.runOnUiThread {
+   ViewCompat.getRootWindowInsets(decor)?.let { !it.isVisible(ime) && it.getInsets(ime).bottom==0 } == true
+  } }
+ }
  private fun capture(name:String) {
   ui.waitForIdle();Thread.sleep(400)
   val c=InstrumentationRegistry.getInstrumentation().targetContext
@@ -162,6 +172,7 @@ class AdaptiveLayoutTest {
    ui.onNodeWithTag("movie-top").assertIsDisplayed()
    ui.onNodeWithText(movie.title).performClick()
    ui.onNodeWithTag("detail-title").assertTextEquals(movie.title)
+   hideKeyboard()
    device.pressBack()
    ui.waitUntil(10000) { model.state.value.page=="library-top" && ui.onNodeWithTag("movie-top").isDisplayed() }
    backToOverview()
@@ -408,7 +419,8 @@ class AdaptiveLayoutTest {
   val field=ui.onNodeWithText("Адрес TorrServer").assertIsDisplayed()
   Assert.assertTrue("Form width",field.fetchSemanticsNode().boundsInRoot.width/density<=641)
   field.performTextReplacement("http://192.0.2.1:8090")
-  capture("03-form-ime");device.pressBack()
+  capture("03-form-ime")
+  hideKeyboard()
   ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить"))
   ui.onNodeWithText("Сохранить").assertIsDisplayed()
   capture("04-form-scrolled")
@@ -417,7 +429,8 @@ class AdaptiveLayoutTest {
   ui.onNodeWithText("Не сохранять").performClick()
   ui.runOnIdle{model.page("search")}
   ui.onNodeWithTag("search-field").performTextInput("тест")
-  ui.waitUntil(10000){model.state.value.results.isNotEmpty()};device.pressBack()
+  ui.waitUntil(10000){model.state.value.results.isNotEmpty()}
+  hideKeyboard()
   ui.onNodeWithText(DemoReleases.items.first().title).performClick()
   ui.onNodeWithTag("detail-sources").assertIsDisplayed().performClick()
   ui.onNodeWithTag("release-list").performScrollToNode(hasText(DemoReleases.items.first().title))
@@ -425,18 +438,30 @@ class AdaptiveLayoutTest {
   ui.onNodeWithTag("source-continue").assertIsDisplayed()
   if(width>=840) ui.onNodeWithContentDescription("Назад").assertIsDisplayed()
   capture("05-releases")
-  device.setOrientationLeft();Thread.sleep(900);ui.waitForIdle()
-  Assert.assertEquals("releases",model.state.value.page)
-  Assert.assertEquals("тест",model.state.value.query)
-  ui.onNodeWithTag("source-continue").assertIsDisplayed()
-  capture("06-releases-rotated")
-  if(ui.activity.resources.configuration.screenWidthDp>=840) ui.onNodeWithContentDescription("Назад").performClick() else device.pressBack()
-  ui.waitUntil(5000){model.state.value.page=="detail"}
-  Assert.assertEquals(DemoReleases.items.first().id,model.state.value.selected?.id)
-  ui.onNodeWithContentDescription("Назад").performClick()
-  ui.waitUntil(5000){model.state.value.page=="search"}
-  Assert.assertEquals("тест",model.state.value.query)
-  capture("07-search-restored")
+  val previousOrientation=ui.runOnUiThread {
+   val orientation=ui.activity.requestedOrientation
+   ui.activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+   orientation
+  }
+  try {
+   ui.waitUntil("The landscape window is focused",10000) { ui.runOnUiThread {
+    ui.activity.resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE && ui.activity.hasWindowFocus()
+   } }
+   Assert.assertEquals("releases",model.state.value.page)
+   Assert.assertEquals("тест",model.state.value.query)
+   ui.onNodeWithTag("source-continue").assertIsDisplayed()
+   capture("06-releases-rotated")
+   hideKeyboard()
+   if(ui.activity.resources.configuration.screenWidthDp>=840) ui.onNodeWithContentDescription("Назад").performClick() else device.pressBack()
+   ui.waitUntil(5000){model.state.value.page=="detail"}
+   Assert.assertEquals(DemoReleases.items.first().id,model.state.value.selected?.id)
+   ui.onNodeWithContentDescription("Назад").performClick()
+   ui.waitUntil(5000){model.state.value.page=="search"}
+   Assert.assertEquals("тест",model.state.value.query)
+   capture("07-search-restored")
+  } finally {
+   ui.runOnUiThread { ui.activity.requestedOrientation=previousOrientation }
+  }
  }
  @Test fun shortEmptySearchShowsHeadingBeforeScrolling() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenHeightDp<480)

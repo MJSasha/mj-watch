@@ -14,6 +14,15 @@ failed=0
 
 for attempt in {1..5}; do
     mkdir -p "$root/$attempt"
+    if (( attempt > 1 )); then
+        # Reset Android's window, input and rotation services between attempts.
+        adb reboot
+        timeout 120s bash -c '
+            adb wait-for-disconnect && adb wait-for-device || exit 1
+            until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 2; done
+        '
+        adb shell wm dismiss-keyguard
+    fi
     rm -rf "$reports"
     if MJWATCH_FLAKY_HUNT=1 sh scripts/check-runtime-emulator.sh "$@" 2>&1 | tee "$root/$attempt/run.log"; then
         passed=$((passed + 1))
