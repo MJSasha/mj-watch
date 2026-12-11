@@ -38,7 +38,9 @@ class PhonePlaybackRouteTest {
         ui.waitUntil(5000) {ui.onAllNodesWithTag("source-continue").fetchSemanticsNodes().isNotEmpty()}
     }
     private fun chooseFirstDemoEpisode() {
-        ui.waitUntil(10000) {ui.onAllNodesWithTag("file-list").fetchSemanticsNodes().isNotEmpty()}
+        ui.waitUntil("The demo episodes have been indexed",10000) {
+            ui.onAllNodesWithText("Выберите серию").fetchSemanticsNodes().isNotEmpty()
+        }
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-3"))
         ui.onNodeWithTag("file-3").performClick()
         ui.onNodeWithTag("file-continue").performClick()

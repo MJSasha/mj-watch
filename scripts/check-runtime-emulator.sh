@@ -46,8 +46,11 @@ else
             package="dev.mjwatch.${module#app-}"
             if [ "${MJWATCH_FLAKY_HUNT:-0}" = 1 ]; then
                 adb shell pm clear "$package" | grep -qx Success
+                # Complete package-data-cleared broadcasts before restoring the app locale.
+                timeout 30s adb shell am wait-for-broadcast-idle
             fi
             adb shell cmd locale set-app-locales "$package" --locales ru
+            adb shell cmd locale get-app-locales "$package" | grep -F '[ru]'
             ;;
     esac
     ./gradlew --profile --build-cache ":${module}:connectedDebugAndroidTest" \

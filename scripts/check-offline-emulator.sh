@@ -9,8 +9,10 @@ adb install -r app-mobile/build/outputs/apk/debug/app-mobile-debug.apk
 adb install -r app-mobile/build/outputs/apk/androidTest/debug/app-mobile-debug-androidTest.apk
 if [ "${MJWATCH_FLAKY_HUNT:-0}" = 1 ]; then
   adb shell pm clear "$app" | grep -qx Success
+  timeout 30s adb shell am wait-for-broadcast-idle
 fi
 adb shell cmd locale set-app-locales "$app" --locales ru
+adb shell cmd locale get-app-locales "$app" | grep -F '[ru]'
 run_phase() {
   local result
   result=$(adb shell am instrument -w -e isolatedOffline true -e offlineViewport "${OFFLINE_VIEWPORT:-phone}" -e class "$test_class#$1" "$runner")
