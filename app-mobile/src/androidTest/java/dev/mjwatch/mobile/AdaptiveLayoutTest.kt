@@ -163,7 +163,7 @@ class AdaptiveLayoutTest {
    ui.onNodeWithText(movie.title).performClick()
    ui.onNodeWithTag("detail-title").assertTextEquals(movie.title)
    device.pressBack()
-   ui.onNodeWithTag("movie-top").assertIsDisplayed()
+   ui.waitUntil(10000) { model.state.value.page=="library-top" && ui.onNodeWithTag("movie-top").isDisplayed() }
    backToOverview()
    ui.onNodeWithTag("open-library-downloads").performClick()
    ui.onNodeWithTag("offline-list").assertIsDisplayed()

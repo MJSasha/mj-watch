@@ -15,7 +15,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
-import androidx.room.Room
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,22 +65,17 @@ class ReleaseNotifications : JobService() {
             api.client else guardedClient(config)
         val tmdb = TmdbAdapter(secrets.get("tmdb"), guardedClient(config))
         val repository = TorznabRepository(config, secrets.get("jackett:${config.jackett}"), client, api)
-        val db = Room.databaseBuilder(this, WatchDatabase::class.java, "watch.db")
-            .addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
-        val library = try {
-            if (api == null) {
-                db.dao().library().first().filter { it.bookmarked } to emptyList()
-            } else {
-                SyncEngine(api, db.syncDao()).sync()
-                val rows = db.syncDao().entities(config.scope).first()
-                val entries = rows.filter { it.kind == "opening" || it.kind == "favorite" }
-                    .mapNotNull { runCatching { it.libraryEntry() }.getOrNull() }
-                val progress = rows.filter { it.kind == "progress" }
-                    .mapNotNull { runCatching { it.progress() }.getOrNull() }
-                entries to progress
-            }
-        } finally {
-            db.close()
+        val db = WatchDatabase.get(this)
+        val library = if (api == null) {
+            db.dao().library().first().filter { it.bookmarked } to emptyList()
+        } else {
+            SyncEngine(api, db.syncDao()).sync()
+            val rows = db.syncDao().entities(config.scope).first()
+            val entries = rows.filter { it.kind == "opening" || it.kind == "favorite" }
+                .mapNotNull { runCatching { it.libraryEntry() }.getOrNull() }
+            val progress = rows.filter { it.kind == "progress" }
+                .mapNotNull { runCatching { it.progress() }.getOrNull() }
+            entries to progress
         }
         val progress = library.second.filter { it.positionMs > 0 || it.completed }.groupBy { it.releaseId }
         val titles = libraryTitles(library.first.filter { titleId.matches(it.metadataId ?: it.id) }, emptyMap())

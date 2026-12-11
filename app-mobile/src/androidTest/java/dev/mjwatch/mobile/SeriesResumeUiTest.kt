@@ -4,7 +4,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
-import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -22,7 +21,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SeriesResumeUiTest {
     private val hash="08ada5a7a6183aae1e09d831df6748d566095a10"
-    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="series-resume",userId="fixture",demo=true)
+    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="series-resume",userId="fixture-${java.util.UUID.randomUUID()}",demo=true)
     private val metadata=Metadata("tmdb:tv:777777","Сериал для продолжения",null,null,kind="tv")
     private val release=Release("fixture:series","Series S01","Fixture",hash,"magnet:?xt=urn:btih:$hash")
     private val files=listOf(TorrentFile(3,"Series.S01E01.mp4",2400000),TorrentFile(17,"Series.S01E02.mp4",2400000))
@@ -32,15 +31,13 @@ class SeriesResumeUiTest {
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("history")
         SecretStore(c).put("release:${config.scope}:${release.id}",release.json())
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
-        try {
-            db.syncDao().clearEntities(config.scope);db.syncDao().clearOutbox(config.scope)
-            db.syncDao().put(SyncCursor(config.scope,"fixture",1))
-            db.dao().put(CachedMetadata("${config.scope}:${metadata.id}",metadata.json(),System.currentTimeMillis()))
-            for(e in listOf(LibraryEntry(metadata.id,metadata.title,"TMDB",1,metadataId=metadata.id),LibraryEntry(release.id,release.title,"Fixture",2,metadataId=metadata.id)))
-                db.syncDao().put(SyncEntity(config.scope,"opening",e.id,e.syncJson().toString(),1))
-            db.syncDao().put(SyncEntity(config.scope,"progress",saved.key,saved.syncJson().toString(),1))
-        } finally {db.close()}
+        val db=WatchDatabase.get(c)
+        db.syncDao().clearEntities(config.scope);db.syncDao().clearOutbox(config.scope)
+        db.syncDao().put(SyncCursor(config.scope,"fixture",1))
+        db.dao().put(CachedMetadata("${config.scope}:${metadata.id}",metadata.json(),System.currentTimeMillis()))
+        for(e in listOf(LibraryEntry(metadata.id,metadata.title,"TMDB",1,metadataId=metadata.id),LibraryEntry(release.id,release.title,"Fixture",2,metadataId=metadata.id)))
+            db.syncDao().put(SyncEntity(config.scope,"opening",e.id,e.syncJson().toString(),1))
+        db.syncDao().put(SyncEntity(config.scope,"progress",saved.key,saved.syncJson().toString(),1))
     }}
     @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
     @Test fun continueSeriesStartsSavedEpisodeAtSavedPosition()=resumeSeries(false)
@@ -48,7 +45,7 @@ class SeriesResumeUiTest {
     @Test fun unavailableLegacyReleaseShowsAnErrorOnTheDetailScreen() {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
-        compose.waitUntil(10000) {model.scopedLibrary.value.positions.isNotEmpty()}
+        compose.waitUntil(10000) {saved in model.scopedLibrary.value.positions}
         model.secrets.put("release:${config.scope}:${release.id}","")
         compose.onNodeWithText(metadata.title).performClick()
         compose.waitUntil(10000) {model.state.value.page=="detail"}
@@ -62,19 +59,16 @@ class SeriesResumeUiTest {
 
     @Test fun earlierServerAckKeepsCompletedLocalEpisode()=runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
-            .addMigrations(*WatchDatabase.MIGRATIONS).build()
-        try {
-            val dao=db.syncDao()
-            val engine=SyncEngine(ManagedApi(config,SecretStore(context)),dao)
-            engine.enqueue("progress",saved.key,saved.syncJson(),playSession="play",sequence=1)
-            val completed=saved.copy(positionMs=12000,completed=true)
-            engine.enqueue("progress",saved.key,completed.syncJson(),playSession="play",sequence=2)
-            val first=dao.pending(config.scope).first {it.entityKey==saved.key}
-            val server=SyncEntity(config.scope,"progress",saved.key,saved.syncJson().toString(),2)
-            dao.acknowledged(first,server)
-            Assert.assertEquals(completed,dao.entity(config.scope,"progress",saved.key)?.progress())
-        } finally {db.close()}
+        val db=WatchDatabase.get(context)
+        val dao=db.syncDao()
+        val engine=SyncEngine(ManagedApi(config,SecretStore(context)),dao)
+        engine.enqueue("progress",saved.key,saved.syncJson(),playSession="play",sequence=1)
+        val completed=saved.copy(positionMs=12000,completed=true)
+        engine.enqueue("progress",saved.key,completed.syncJson(),playSession="play",sequence=2)
+        val first=dao.pending(config.scope).first {it.entityKey==saved.key}
+        val server=SyncEntity(config.scope,"progress",saved.key,saved.syncJson().toString(),2)
+        dao.acknowledged(first,server)
+        Assert.assertEquals(completed,dao.entity(config.scope,"progress",saved.key)?.progress())
     }
 
     private fun completeEpisode(mobile:Boolean) {
@@ -126,18 +120,17 @@ class SeriesResumeUiTest {
         val seriesCard = "library-${metadata.id}"
         compose.waitUntil(10000) { compose.onAllNodesWithTag(seriesCard).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(seriesCard).assertIsDisplayed()
-        val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
-            .addMigrations(*WatchDatabase.MIGRATIONS).build()
+        val db=WatchDatabase.get(context)
         try {
             val writes=runBlocking {db.syncDao().pending(config.scope)}.filter {it.entityKey==initial.contentKey}
             Assert.assertTrue(writes.isNotEmpty())
             Assert.assertTrue(writes.all {it.playSession==session})
-        } finally {db.close();clip.delete()}
+        } finally {clip.delete()}
     }
     private fun resumeSeries(withoutLocalLink:Boolean) {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
-        compose.waitUntil(10000) {model.scopedLibrary.value.positions.isNotEmpty()}
+        compose.waitUntil(10000) {saved in model.scopedLibrary.value.positions}
         // Supply local files/MP4 at the network boundary; exercise the real resume and player code.
         val gateway=object:StreamGateway {
             override suspend fun check()="fixture"

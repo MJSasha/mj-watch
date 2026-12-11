@@ -31,5 +31,24 @@ done
 
 if (( passed && failed )); then
     echo 'Mixed results on this revision. See the per-attempt logs and test reports.' >> "$summary"
+    python3 - "$root" >> "$summary" <<'PY'
+from collections import defaultdict
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+passed, failed = defaultdict(set), defaultdict(set)
+for attempt in sorted(Path(sys.argv[1]).iterdir()):
+    for report in attempt.rglob("TEST-*.xml"):
+        for case in ET.parse(report).iter("testcase"):
+            if case.find("skipped") is not None:
+                continue
+            name = f"{case.get('classname')}.{case.get('name')}"
+            results = failed if case.find("failure") is not None or case.find("error") is not None else passed
+            results[name].add(attempt.name)
+
+for name in sorted(passed.keys() & failed.keys()):
+    print(f"- `{name}` passed in {', '.join(sorted(passed[name]))} and failed in {', '.join(sorted(failed[name]))}.")
+PY
 fi
 (( failed == 0 ))

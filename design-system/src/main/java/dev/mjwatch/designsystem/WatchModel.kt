@@ -5,7 +5,6 @@ import dev.mjwatch.core.appText
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.Room
 import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -61,7 +60,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private val settings=Settings(app)
     val diagnostics=Diagnostics.get(app)
     val secrets=SecretStore(app)
-    private val db=Room.databaseBuilder(app,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
+    private val db=WatchDatabase.get(app)
     val dao=db.dao()
     internal val titleRatings=TitleRatings(app,db.syncDao())
     data class LibrarySnapshot(val context:String="",val entries:List<LibraryEntry> = emptyList(),val positions:List<Progress> = emptyList(),val metadata:Map<String,Metadata> = emptyMap()) {
@@ -693,5 +692,4 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             }
         } catch(e:Exception) { update { it.copy(busy=false,message=safeError(e)) } } }
     }
-    override fun onCleared() { db.close(); super.onCleared() }
 }
