@@ -1157,7 +1157,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     val catalogTabLabel=appText(R.string.watch_catalog)
     val releasesTabLabel=appText(R.string.watch_releases)
     val showReleases=s.metadata.isEmpty()||releasesTab
-    val speedCheck=rememberReleaseSpeedCheck(model,s.config,s.query,s.results,enabled=showReleases&&!s.busy)
+    val speedCheck=rememberReleaseSpeedCheck(model,s.config,s.query,s.results,enabled=showReleases)
     val recommended=speedCheck.recommended(s.results)
     LoadReleasePageOnScroll(listState,s.nextReleaseCursor,s.results,
         showReleases&&!s.busy&&!s.loadingMore&&s.failures.isEmpty()) {model.loadMore()}
@@ -1207,8 +1207,8 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         }}
         if(showReleases) {
             val releaseRow: @Composable (Release) -> Unit = { r ->
-                ReleaseCard(r,tv,restoreResult&&s.focusKey==r.id,speed=speedCheck.results[r],
-                    checkingSpeed=r in speedCheck.pending) {
+                ReleaseCard(r,tv,restoreResult&&s.focusKey==r.id,speed=speedCheck.speed(r),
+                    checkingSpeed=speedCheck.pending(r)) {
                     keyboard?.hide()
                     model.open(r)
                 }
@@ -1460,7 +1460,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
     }
     val speedCheck=rememberReleaseSpeedCheck(model,s.config,listOf(s.query,s.selectedMetadata?.id,currentFilters,collectionsExpanded),
-        releases,enabled=!filtering&&!searchPending,runtimeMinutes=s.selectedMetadata?.runtimeMinutes,
+        releases,enabled=!filtering,runtimeMinutes=s.selectedMetadata?.runtimeMinutes,
         season=playbackSeason,episode=s.releaseEpisode.takeIf { playbackSeason==s.releaseSeason })
     val recommended=speedCheck.recommended(releases)
     val pageCursor=s.nextReleaseCursor.takeUnless {movie!=null&&individual.isEmpty()}
@@ -1531,7 +1531,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if(scrollingHeader && sourceStatus==null) item(key="release-filters-header") {Box(Modifier.padding(horizontal=detailInset)) {header()}}
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
                 ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
-                    speed=speedCheck.results[r],checkingSpeed=r in speedCheck.pending) {
+                    speed=speedCheck.speed(r),checkingSpeed=speedCheck.pending(r)) {
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)

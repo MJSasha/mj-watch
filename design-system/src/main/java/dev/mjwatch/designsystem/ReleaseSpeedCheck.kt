@@ -11,15 +11,25 @@ import dev.mjwatch.core.Release
 import dev.mjwatch.core.ReleaseSpeed
 import dev.mjwatch.core.appText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
-internal class ReleaseSpeedCheck(candidates: List<Release>) {
-    val pending = mutableStateListOf<Release>().apply { addAll(candidates) }
-    val results = mutableStateMapOf<Release, ReleaseSpeed>()
+private val Release.speedKey get() = hash?.lowercase() ?: magnet ?: id
+
+internal class ReleaseSpeedCheck {
+    private val measured = mutableStateMapOf<String, ReleaseSpeed?>()
+    var candidates by mutableStateOf(emptyList<Release>())
+    var active by mutableStateOf<String?>(null)
+
+    fun next() = candidates.firstOrNull { it.speedKey !in measured }
+    fun complete(release: Release, speed: ReleaseSpeed?) { measured[release.speedKey] = speed }
+    fun speed(release: Release) = measured[release.speedKey]
+    fun pending(release: Release) = release.speedKey == active ||
+        (release.speedKey !in measured && candidates.any { it.speedKey == release.speedKey })
 
     fun recommended(releases: List<Release>): Release? {
-        if (pending.isNotEmpty()) return null
         return releases.asSequence().mapNotNull { release ->
-            results[release]?.takeIf { it.headroom >= 1 }?.let { release to it.headroom }
+            speed(release)?.takeIf { it.headroom >= 1 }?.let { release to it.headroom }
         }.maxByOrNull { it.second }?.first
     }
 }
@@ -30,29 +40,24 @@ internal class ReleaseSpeedCheck(candidates: List<Release>) {
 ): ReleaseSpeedCheck {
     val candidates = remember(releases, enabled, config.demo) {
         if (!enabled || config.demo) emptyList() else releases.asSequence()
-            .distinctBy { it.hash?.lowercase() ?: it.magnet ?: it.id }.take(3).toList()
+            .distinctBy { it.speedKey }.take(3).toList()
     }
-    val check = remember(config, listKey, candidates, runtimeMinutes, season, episode) { ReleaseSpeedCheck(candidates) }
+    val check = remember(config, listKey, runtimeMinutes, season, episode) { ReleaseSpeedCheck() }
+    SideEffect { check.candidates = candidates }
     LaunchedEffect(check) {
-        if (candidates.isEmpty()) return@LaunchedEffect
-        withFrameNanos { }
-        try {
-            val probe = model.releaseSpeedProbe(config)
-            for (release in candidates) {
-                try {
-                    probe.measure(release, runtimeMinutes, season, episode)?.let { check.results[release] = it }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // An unavailable release should not prevent checking the next one.
-                } finally {
-                    check.pending.remove(release)
-                }
+        val probe by lazy { model.releaseSpeedProbe(config) }
+        while (true) {
+            val release = snapshotFlow { check.next() }.filterNotNull().first()
+            check.active = release.speedKey
+            try {
+                check.complete(release, probe.measure(release, runtimeMinutes, season, episode))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                check.complete(release, null)
+            } finally {
+                check.active = null
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            check.pending.clear()
         }
     }
     return check

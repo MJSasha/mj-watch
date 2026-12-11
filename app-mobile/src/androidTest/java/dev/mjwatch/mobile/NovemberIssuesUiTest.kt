@@ -117,35 +117,52 @@ class NovemberIssuesUiTest {
         val allowSlow = CountDownLatch(1)
         val first = "Sintel 1080p First"
         val better = "Sintel 1080p Better"
+        val fastHash = "1".repeat(40)
+        val slowHash = "2".repeat(40)
+        val fastAdds = AtomicInteger()
         okhttp3.mockwebserver.MockWebServer().use { server ->
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
                     val response = okhttp3.mockwebserver.MockResponse()
+                    if (request.path?.startsWith("/stream/") == true) return response.setResponseCode(206).setBody("video")
+                    if (request.path == "/torrents") {
+                        val body = org.json.JSONObject(request.body.readUtf8())
+                        val hash = body.optString("hash").ifEmpty { body.getString("link").substringAfter("urn:btih:") }
+                        if (hash == fastHash && body.getString("action") == "add") fastAdds.incrementAndGet()
+                        val speed = if (hash == slowHash) 2_000_000 else 250_000
+                        return response.setBody("""{"hash":"$hash","download_speed":$speed,"file_stats":[{"id":1,"path":"Sintel.mkv","length":67108864}]}""")
+                    }
                     if (request.requestUrl?.queryParameter("t") == "caps") return response.setBody("<caps/>")
                     val slow = request.path?.startsWith("/2/") == true
-                    if (slow && !allowSlow.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
+                    if (slow && !allowSlow.await(16, TimeUnit.SECONDS)) return response.setResponseCode(503)
                     val title = if (slow) better else first
                     val seeds = if (slow) 30 else 2
-                    return response.setBody("""<rss><channel><item><title>$title</title><guid>$title</guid><attr name="seeders" value="$seeds"/></item></channel></rss>""")
+                    val hash = if (slow) slowHash else fastHash
+                    return response.setBody("""<rss><channel><item><title>$title</title><guid>$title</guid><link>magnet:?xt=urn:btih:$hash</link><attr name="seeders" value="$seeds"/></item></channel></rss>""")
                 }
             }
             val url = server.url("/").toString().trimEnd('/')
             runBlocking { Settings(compose.activity).save(config.copy(connectionMode = "direct", demo = false,
-                jackett = url, torrServer = "http://127.0.0.1:1", releaseApi = "prowlarr", indexers = "1,2", localHttp = true)) }
+                jackett = url, torrServer = url, releaseApi = "prowlarr", indexers = "1,2", localHttp = true)) }
             compose.waitUntil(10_000) { m.state.value.config.jackett == url }
             compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null)); m.findReleases() }
             val list = compose.onNodeWithTag("release-list")
+            val firstSpeed = hasContentDescription("Мбит/с, низкая скорость", substring = true)
+            val betterSpeed = hasContentDescription("Мбит/с, хорошая скорость", substring = true)
             try {
-                compose.waitUntil(8_000) { compose.onAllNodesWithText(first).fetchSemanticsNodes().isNotEmpty() }
+                compose.waitUntil(12_000) { compose.onAllNodes(firstSpeed).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText(first).assertIsDisplayed()
                 list.performScrollToNode(hasContentDescription("Ищем раздачи…"))
                 compose.onNodeWithContentDescription("Ищем раздачи…").assertIsDisplayed()
                 capture("release-search-partial")
             } finally { allowSlow.countDown() }
             compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 2 }
+            compose.waitUntil(10_000) { compose.onAllNodes(betterSpeed).fetchSemanticsNodes().isNotEmpty() }
             list.performScrollToNode(hasText(better))
             val top = compose.onNodeWithText(better).fetchSemanticsNode().boundsInRoot.top
             assertThatReleaseIsBelow(list, first, top)
+            compose.onNode(firstSpeed).assertIsDisplayed()
+            Assert.assertEquals(1, fastAdds.get())
             compose.onNodeWithContentDescription("Ищем раздачи…").assertDoesNotExist()
             capture("release-search-ranked")
         }
