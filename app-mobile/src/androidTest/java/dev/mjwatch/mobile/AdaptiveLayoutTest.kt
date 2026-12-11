@@ -363,7 +363,13 @@ class AdaptiveLayoutTest {
  }
  @Test fun floatingNavigationUsesTheLargerOfSystemInsetAndEightDp() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
-  val navigation=ui.onNodeWithTag("bottom-navigation").assertIsDisplayed()
+  val model=ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
+  ui.waitUntil("The demo home screen has loaded",15000) {
+   model.state.value.config.demo && model.state.value.configured && model.state.value.page=="home"
+  }
+  hideKeyboard()
+  val navigation=ui.onNodeWithTag("bottom-navigation")
+  ui.waitUntil("The floating navigation is visible",5000) { navigation.isDisplayed() }
   val window=ui.activity.window
   val type=WindowInsetsCompat.Type.navigationBars()
   val controller=WindowCompat.getInsetsController(window,window.decorView)
