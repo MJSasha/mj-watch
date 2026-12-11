@@ -1,97 +1,69 @@
 package dev.mjwatch.designsystem
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.Release
 import dev.mjwatch.core.ReleaseSpeed
 import dev.mjwatch.core.appText
 import kotlinx.coroutines.CancellationException
 
-internal class ReleaseSpeedCheck {
-    var candidates by mutableStateOf<List<Release>>(emptyList())
-    var checking by mutableStateOf(false)
-    var results by mutableStateOf<Map<Release, ReleaseSpeed>?>(null)
+internal class ReleaseSpeedCheck(candidates: List<Release>) {
+    val pending = mutableStateListOf<Release>().apply { addAll(candidates) }
+    val results = mutableStateMapOf<Release, ReleaseSpeed>()
 
     fun recommended(releases: List<Release>): Release? {
-        val measurements = results ?: return null
+        if (pending.isNotEmpty()) return null
         return releases.asSequence().mapNotNull { release ->
-            measurements[release]?.takeIf { it.headroom >= 1 }?.let { release to it.headroom }
+            results[release]?.takeIf { it.headroom >= 1 }?.let { release to it.headroom }
         }.maxByOrNull { it.second }?.first
     }
 }
 
 @Composable internal fun rememberReleaseSpeedCheck(
-    model: WatchModel, config: Config, listKey: Any?, runtimeMinutes: Int? = null,
+    model: WatchModel, config: Config, listKey: Any?, releases: List<Release>, enabled: Boolean, runtimeMinutes: Int? = null,
     season: Int? = null, episode: Int? = null,
 ): ReleaseSpeedCheck {
-    val check = remember(config, listKey, runtimeMinutes, season, episode) { ReleaseSpeedCheck() }
-    LaunchedEffect(check, check.checking) {
-        if (!check.checking) return@LaunchedEffect
-        val measured = mutableMapOf<Release, ReleaseSpeed>()
+    val candidates = remember(releases, enabled, config.demo) {
+        if (!enabled || config.demo) emptyList() else releases.asSequence()
+            .distinctBy { it.hash?.lowercase() ?: it.magnet ?: it.id }.take(3).toList()
+    }
+    val check = remember(config, listKey, candidates, runtimeMinutes, season, episode) { ReleaseSpeedCheck(candidates) }
+    LaunchedEffect(check) {
+        if (candidates.isEmpty()) return@LaunchedEffect
+        withFrameNanos { }
         try {
             val probe = model.releaseSpeedProbe(config)
-            for (release in check.candidates) {
+            for (release in candidates) {
                 try {
-                    probe.measure(release, runtimeMinutes, season, episode)?.let { measured[release] = it }
+                    probe.measure(release, runtimeMinutes, season, episode)?.let { check.results[release] = it }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     // An unavailable release should not prevent checking the next one.
+                } finally {
+                    check.pending.remove(release)
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // A connection setup failure is shown like any other unavailable measurement.
+            check.pending.clear()
         }
-        check.results = measured
-        check.checking = false
     }
     return check
 }
 
-@Composable internal fun ReleaseSpeedControl(check: ReleaseSpeedCheck, candidates: List<Release>, tv: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Action(
-            appText(if (check.checking) R.string.watch_cancel_speed_check else R.string.watch_check_release_speed),
-            tv, secondary = true, icon = Icons.Outlined.Speed,
-        ) {
-            if (check.checking) {
-                check.checking = false
-            } else {
-                check.candidates = candidates.distinctBy { it.hash?.lowercase() ?: it.magnet ?: it.id }.take(3)
-                check.results = null
-                check.checking = true
-            }
-        }
-        val message = when {
-            check.checking -> R.string.watch_measuring_release_speed
-            check.results?.isEmpty() == true -> R.string.watch_release_speed_unavailable
-            else -> null
-        }
-        if (message != null) Text(
-            appText(message),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
+@Composable internal fun ReleaseSpeedBadge(speed: ReleaseSpeed?) {
+    if (speed == null) {
+        Badge("", onCard = true, icon = Icons.Outlined.Speed, loading = true,
+            spokenLabel = appText(R.string.watch_measuring_release_speed))
+        return
     }
-}
-
-@Composable internal fun ReleaseSpeedBadge(speed: ReleaseSpeed) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < .5f
     val (label, ink) = when {
@@ -100,6 +72,6 @@ internal class ReleaseSpeedCheck {
         else -> R.string.watch_release_speed_good to if (dark) Color(0xFF87DCA0) else Color(0xFF175B30)
     }
     val rate = appText(R.string.watch_release_speed_mbps, speed.bytesPerSecond * 8 / 1_000_000)
-    Badge(appText(R.string.watch_release_speed_rating, rate, appText(label)), onCard = true,
-        icon = Icons.Outlined.Speed, contentColor = ink)
+    Badge(rate, onCard = true, icon = Icons.Outlined.Speed, contentColor = ink,
+        spokenLabel = appText(R.string.watch_release_speed_accessibility, rate, appText(label)))
 }

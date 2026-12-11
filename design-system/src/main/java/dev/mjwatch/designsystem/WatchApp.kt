@@ -814,7 +814,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
 
 @Composable private fun ReleaseCard(release:Release,tv:Boolean,focus:Boolean=false,selected:Boolean=false,
     menuFocus:FocusRequester=FocusRequester.Default,onLongClick:(()->Unit)?=null,
-    speed:ReleaseSpeed?=null,recommended:Boolean=false,onClick:()->Unit) {
+    speed:ReleaseSpeed?=null,checkingSpeed:Boolean=false,recommended:Boolean=false,onClick:()->Unit) {
     val requester=remember {FocusRequester()}
     LaunchedEffect(focus) {if(tv&&focus) {withFrameNanos {};requester.requestFocus()}}
     NativeCard(tv,Modifier.fillMaxWidth().focusRequester(requester)
@@ -825,7 +825,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
             val hdr = releaseHdrBadge.find(release.title)?.value
             val quality = release.resolution.takeUnless { it == "Не указано" }
             val showSeeds = tv || release.seeds != null
-            if (quality != null || showSeeds || speed != null || codec != null || hdr != null || release.size != null || release.source.isNotBlank()) {
+            if (quality != null || showSeeds || speed != null || checkingSpeed || codec != null || hdr != null || release.size != null || release.source.isNotBlank()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -850,7 +850,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                             icon = Icons.Outlined.ArrowUpward,
                             spokenLabel = seeds?.let { appText(R.string.watch_seeders_1, it) } ?: appText(R.string.watch_seeder_count_unknown))
                     }
-                    speed?.let { ReleaseSpeedBadge(it) }
+                    if (checkingSpeed || speed != null) ReleaseSpeedBadge(speed)
                     if (recommended) Badge(appText(R.string.watch_release_speed_recommended),accent=true,onCard=true)
                     codec?.let { Badge(it.uppercase(),onCard=true) }
                     hdr?.let { Badge(it.uppercase(),onCard=true) }
@@ -1157,7 +1157,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     val catalogTabLabel=appText(R.string.watch_catalog)
     val releasesTabLabel=appText(R.string.watch_releases)
     val showReleases=s.metadata.isEmpty()||releasesTab
-    val speedCheck=rememberReleaseSpeedCheck(model,s.config,s.query to showReleases)
+    val speedCheck=rememberReleaseSpeedCheck(model,s.config,s.query,s.results,enabled=showReleases&&!s.busy)
     val recommended=speedCheck.recommended(s.results)
     LoadReleasePageOnScroll(listState,s.nextReleaseCursor,s.results,
         showReleases&&!s.busy&&!s.loadingMore&&s.failures.isEmpty()) {model.loadMore()}
@@ -1205,12 +1205,10 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
             row.forEach {m -> Column(Modifier.weight(1f)) {MetadataCard(m,s.config,tv,restoreResult&&s.focusKey==m.id) {keyboard?.hide();model.metadata(m)}}}
             repeat(posterColumns-row.size) {Spacer(Modifier.weight(1f))}
         }}
-        if(showReleases&&!s.busy&&!s.config.demo&&s.results.isNotEmpty()) item(key="release-speed-check") {
-            ReleaseSpeedControl(speedCheck,s.results,tv)
-        }
         if(showReleases) {
             val releaseRow: @Composable (Release) -> Unit = { r ->
-                ReleaseCard(r,tv,restoreResult&&s.focusKey==r.id,speed=speedCheck.results?.get(r),recommended=r==recommended) {
+                ReleaseCard(r,tv,restoreResult&&s.focusKey==r.id,speed=speedCheck.results[r],
+                    checkingSpeed=r in speedCheck.pending,recommended=r==recommended) {
                     keyboard?.hide()
                     model.open(r)
                 }
@@ -1455,7 +1453,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var collectionsExpanded by rememberSaveable(movie?.id) {mutableStateOf(false)}
     val releases=if(collectionsExpanded) allReleases else individual
     val speedCheck=rememberReleaseSpeedCheck(model,s.config,listOf(s.query,s.selectedMetadata?.id,currentFilters,collectionsExpanded),
-        s.selectedMetadata?.runtimeMinutes,playbackSeason,s.releaseEpisode.takeIf { playbackSeason==s.releaseSeason })
+        releases,enabled=!filtering,runtimeMinutes=s.selectedMetadata?.runtimeMinutes,
+        season=playbackSeason,episode=s.releaseEpisode.takeIf { playbackSeason==s.releaseSeason })
     val recommended=speedCheck.recommended(releases)
     val pageCursor=s.nextReleaseCursor.takeUnless {movie!=null&&individual.isEmpty()}
     LoadReleasePageOnScroll(releaseScroll,pageCursor,releases,
@@ -1523,13 +1522,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         } else LazyColumn(Modifier.weight(1f).testTag("release-list").then(if(tv) Modifier.focusRestorer() else Modifier),state=releaseScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp+if(showActions) 0.dp else navigationClearance)) {
             if(detailHeader!=null) item(key="detail-header") {detailHeader()}
             if(scrollingHeader && sourceStatus==null) item(key="release-filters-header") {Box(Modifier.padding(horizontal=detailInset)) {header()}}
-            if(!filtering&&!s.config.demo&&releases.isNotEmpty()) item(key="release-speed-check") {
-                Box(Modifier.padding(horizontal=detailInset)) { ReleaseSpeedControl(speedCheck,releases,tv) }
-            }
             val initialRelease=s.selected?.id?.takeIf {id -> releases.any {it.id==id}} ?: releases.firstOrNull()?.id
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
                 ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
-                    speed=speedCheck.results?.get(r),recommended=r==recommended) {
+                    speed=speedCheck.results[r],checkingSpeed=r in speedCheck.pending,recommended=r==recommended) {
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)

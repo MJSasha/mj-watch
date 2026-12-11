@@ -100,7 +100,7 @@ import kotlin.math.roundToInt
 }
 @Composable internal fun Badge(
     text:String,accent:Boolean=false,warning:Boolean=false,onCard:Boolean=false,
-    icon:ImageVector?=null,spokenLabel:String?=null,outlined:Boolean=false,contentColor:Color?=null,
+    icon:ImageVector?=null,spokenLabel:String?=null,outlined:Boolean=false,contentColor:Color?=null,loading:Boolean=false,
 ) {
     val colors = MaterialTheme.colorScheme
     val ink = contentColor ?: when {
@@ -124,7 +124,8 @@ import kotlin.math.roundToInt
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) Icon(icon,null,Modifier.size(14.dp),tint=ink)
-        Text(text,color=ink,fontSize=12.sp,lineHeight=16.sp,
+        if (loading) CircularProgressIndicator(Modifier.size(14.dp), color = ink, strokeWidth = 2.dp)
+        else Text(text,color=ink,fontSize=12.sp,lineHeight=16.sp,
             fontWeight=if (outlined) FontWeight.SemiBold else FontWeight.Normal)
     }
 }

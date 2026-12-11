@@ -581,12 +581,9 @@
     <string name="watch_choose_an_app">"Choose an app"</string>
     <string name="watch_undo">Undo</string>
     <string name="watch_search_finds_releases_to_watch">Release search finds torrents by title.</string>
-    <string name="watch_check_release_speed">Check speed</string>
-    <string name="watch_cancel_speed_check">Cancel speed check</string>
-    <string name="watch_measuring_release_speed">Checking release speeds…</string>
-    <string name="watch_release_speed_unavailable">Couldn’t measure speed. Try again.</string>
+    <string name="watch_measuring_release_speed">Checking speed</string>
     <string name="watch_release_speed_mbps">%1$.1f Mbps</string>
-    <string name="watch_release_speed_rating">%1$s · %2$s</string>
+    <string name="watch_release_speed_accessibility">%1$s, %2$s speed</string>
     <string name="watch_release_speed_poor">low</string>
     <string name="watch_release_speed_fair">fair</string>
     <string name="watch_release_speed_good">good</string>

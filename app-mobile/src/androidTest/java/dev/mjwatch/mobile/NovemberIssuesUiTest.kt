@@ -112,11 +112,12 @@ class NovemberIssuesUiTest {
             server.shutdown()
         }
     }
-    @Test fun speedCheckRatesReleasesAndMovesRecommendationToTop() {
+    @Test fun speedCheckStartsAutomaticallyAndMovesRecommendationToTop() {
         val m = model()
         val names = listOf("Sintel 1080p A", "Sintel 1080p B", "Sintel 1080p C")
         val speeds = listOf(250_000, 1_250_000, 2_000_000)
         val hashes = names.indices.map { (it + 1).toString().repeat(40) }
+        val allowProbe = CountDownLatch(1)
         okhttp3.mockwebserver.MockWebServer().use { server ->
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
@@ -126,6 +127,9 @@ class NovemberIssuesUiTest {
                         request.path?.startsWith("/stream/") == true -> response.setResponseCode(206).setBody("video")
                         request.path == "/torrents" -> {
                             val body = org.json.JSONObject(request.body.readUtf8())
+                            if (body.optString("action") == "add" && !allowProbe.await(10, TimeUnit.SECONDS)) {
+                                return response.setResponseCode(503)
+                            }
                             val hash = body.optString("hash").ifEmpty { body.getString("link").substringAfter("urn:btih:") }
                             val speed = speeds[hashes.indexOf(hash)]
                             response.setBody("""{"hash":"$hash","download_speed":$speed,"file_stats":[{"id":1,"path":"Sintel.mkv","length":67108864}]}""")
@@ -144,19 +148,28 @@ class NovemberIssuesUiTest {
             compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 3 }
 
             val list = compose.onNodeWithTag("release-list")
-            list.performScrollToNode(hasText("Проверить скорость"))
-            compose.onNodeWithText("Проверить скорость").performClick()
+            try {
+                val checking = hasContentDescription("Проверяем скорость")
+                list.performScrollToNode(checking)
+                compose.onAllNodes(checking).onFirst().assertIsDisplayed()
+                compose.onNodeWithText("Проверить скорость").assertDoesNotExist()
+                capture("release-speed-checking")
+            } finally {
+                allowProbe.countDown()
+            }
             compose.waitUntil(15_000) { compose.onAllNodesWithText("Рекомендуем").fetchSemanticsNodes().isNotEmpty() }
             list.performScrollToNode(hasText("Рекомендуем"))
             val top = compose.onNodeWithText(names.last()).fetchSemanticsNode().boundsInRoot.top
             assertThatReleaseIsBelow(list, names.first(), top)
-            list.performScrollToNode(hasText("Мбит/с · хорошая", substring = true))
+            list.performScrollToNode(hasContentDescription("Мбит/с, хорошая скорость", substring = true))
             compose.onNodeWithText("Рекомендуем").assertIsDisplayed()
             capture("release-speed-recommended")
-            list.performScrollToNode(hasText("Мбит/с · средняя", substring = true))
-            compose.onNodeWithText("Мбит/с · средняя", substring = true).assertIsDisplayed()
-            list.performScrollToNode(hasText("Мбит/с · низкая", substring = true))
-            compose.onNodeWithText("Мбит/с · низкая", substring = true).assertIsDisplayed()
+            for (rating in listOf("средняя", "низкая")) {
+                val speed = hasContentDescription("Мбит/с, $rating скорость", substring = true)
+                list.performScrollToNode(speed)
+                compose.onNode(speed).assertIsDisplayed()
+            }
+            compose.onNodeWithContentDescription("Проверяем скорость").assertDoesNotExist()
         }
     }
 

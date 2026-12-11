@@ -581,12 +581,9 @@
     <string name="watch_choose_an_app">"Выберите приложение"</string>
     <string name="watch_undo">Отменить</string>
     <string name="watch_search_finds_releases_to_watch">Поиск находит раздачи по названию.</string>
-    <string name="watch_check_release_speed">Проверить скорость</string>
-    <string name="watch_cancel_speed_check">Отменить замер</string>
-    <string name="watch_measuring_release_speed">Проверяем скорость раздач…</string>
-    <string name="watch_release_speed_unavailable">Не удалось измерить скорость. Попробуйте ещё раз.</string>
+    <string name="watch_measuring_release_speed">Проверяем скорость</string>
     <string name="watch_release_speed_mbps">%1$.1f Мбит/с</string>
-    <string name="watch_release_speed_rating">%1$s · %2$s</string>
+    <string name="watch_release_speed_accessibility">%1$s, %2$s скорость</string>
     <string name="watch_release_speed_poor">низкая</string>
     <string name="watch_release_speed_fair">средняя</string>
     <string name="watch_release_speed_good">хорошая</string>
