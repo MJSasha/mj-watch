@@ -814,7 +814,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
 
 @Composable private fun ReleaseCard(release:Release,tv:Boolean,focus:Boolean=false,selected:Boolean=false,
     menuFocus:FocusRequester=FocusRequester.Default,onLongClick:(()->Unit)?=null,
-    speed:ReleaseSpeed?=null,checkingSpeed:Boolean=false,recommended:Boolean=false,onClick:()->Unit) {
+    speed:ReleaseSpeed?=null,checkingSpeed:Boolean=false,onClick:()->Unit) {
     val requester=remember {FocusRequester()}
     LaunchedEffect(focus) {if(tv&&focus) {withFrameNanos {};requester.requestFocus()}}
     NativeCard(tv,Modifier.fillMaxWidth().focusRequester(requester)
@@ -851,7 +851,6 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                             spokenLabel = seeds?.let { appText(R.string.watch_seeders_1, it) } ?: appText(R.string.watch_seeder_count_unknown))
                     }
                     if (checkingSpeed || speed != null) ReleaseSpeedBadge(speed)
-                    if (recommended) Badge(appText(R.string.watch_release_speed_recommended),accent=true,onCard=true)
                     codec?.let { Badge(it.uppercase(),onCard=true) }
                     hdr?.let { Badge(it.uppercase(),onCard=true) }
                     release.size?.let { Badge(sizeLabel(it),onCard=true) }
@@ -1208,7 +1207,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         if(showReleases) {
             val releaseRow: @Composable (Release) -> Unit = { r ->
                 ReleaseCard(r,tv,restoreResult&&s.focusKey==r.id,speed=speedCheck.results[r],
-                    checkingSpeed=r in speedCheck.pending,recommended=r==recommended) {
+                    checkingSpeed=r in speedCheck.pending) {
                     keyboard?.hide()
                     model.open(r)
                 }
@@ -1531,7 +1530,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if(scrollingHeader && sourceStatus==null) item(key="release-filters-header") {Box(Modifier.padding(horizontal=detailInset)) {header()}}
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
                 ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
-                    speed=speedCheck.results[r],checkingSpeed=r in speedCheck.pending,recommended=r==recommended) {
+                    speed=speedCheck.results[r],checkingSpeed=r in speedCheck.pending) {
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)

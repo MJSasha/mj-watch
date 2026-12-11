@@ -587,5 +587,4 @@
     <string name="watch_release_speed_poor">низкая</string>
     <string name="watch_release_speed_fair">средняя</string>
     <string name="watch_release_speed_good">хорошая</string>
-    <string name="watch_release_speed_recommended">Рекомендуем</string>
 </resources>

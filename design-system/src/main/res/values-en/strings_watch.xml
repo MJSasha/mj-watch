@@ -587,5 +587,4 @@
     <string name="watch_release_speed_poor">low</string>
     <string name="watch_release_speed_fair">fair</string>
     <string name="watch_release_speed_good">good</string>
-    <string name="watch_release_speed_recommended">Recommended</string>
 </resources>

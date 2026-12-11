@@ -151,7 +151,7 @@ class NovemberIssuesUiTest {
         }
     }
 
-    @Test fun speedCheckStartsAutomaticallyAndMovesRecommendationToTop() {
+    @Test fun speedCheckStartsAutomaticallyAndRanksWithoutABadge() {
         val m = model()
         val names = listOf("Sintel 1080p A", "Sintel 1080p B", "Sintel 1080p C")
         val speeds = listOf(250_000, 1_250_000, 2_000_000)
@@ -196,13 +196,18 @@ class NovemberIssuesUiTest {
             } finally {
                 allowProbe.countDown()
             }
-            compose.waitUntil(15_000) { compose.onAllNodesWithText("Рекомендуем").fetchSemanticsNodes().isNotEmpty() }
-            list.performScrollToNode(hasText("Рекомендуем"))
+            val goodSpeed = hasContentDescription("Мбит/с, хорошая скорость", substring = true)
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(goodSpeed).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithContentDescription("Проверяем скорость").fetchSemanticsNodes().isEmpty()
+            }
+            list.performScrollToNode(hasText(names.last()))
             val top = compose.onNodeWithText(names.last()).fetchSemanticsNode().boundsInRoot.top
             assertThatReleaseIsBelow(list, names.first(), top)
-            list.performScrollToNode(hasContentDescription("Мбит/с, хорошая скорость", substring = true))
-            compose.onNodeWithText("Рекомендуем").assertIsDisplayed()
-            capture("release-speed-recommended")
+            list.performScrollToNode(goodSpeed)
+            compose.onNode(goodSpeed).assertIsDisplayed()
+            compose.onNodeWithText("Рекомендуем").assertDoesNotExist()
+            capture("release-speed-ranked")
             for (rating in listOf("средняя", "низкая")) {
                 val speed = hasContentDescription("Мбит/с, $rating скорость", substring = true)
                 list.performScrollToNode(speed)
