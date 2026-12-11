@@ -28,6 +28,8 @@ class TvFormLayoutTest {
   ui.runOnIdle{model=ViewModelProvider(ui.activity)[WatchModel::class.java]}
   ui.waitUntil(15000){model.state.value.configured}
   val i=InstrumentationRegistry.getInstrumentation();val device=UiDevice.getInstance(i)
+  ui.waitUntil("The TV activity has window focus",5000){ui.runOnUiThread{ui.activity.hasWindowFocus()}}
+  device.pressDPadRight()
   val expected=ui.activity.resources.configuration.screenWidthDp*720f/1280f
   val density=ui.activity.resources.displayMetrics.density
   val decor=ui.activity.window.decorView
@@ -44,7 +46,9 @@ class TvFormLayoutTest {
   }
   for((page,label) in listOf("settings-search" to "Сбалансированный","settings-server" to "Адрес TorrServer")) {
    ui.runOnIdle{model.page(page)}
-   ui.waitUntil(5000){runCatching{ui.onNodeWithText(label).assertIsFocused();true}.getOrDefault(false)}
+   ui.waitUntil("Initial focus on $label in $page",5000){
+    ui.onAllNodes(hasText(label) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+   }
    val bounds=ui.onNodeWithTag("settings-list").fetchSemanticsNode().boundsInRoot
    Assert.assertTrue("TV task pane width",bounds.width/density<=expected+1)
    Assert.assertTrue("Form remains usable",bounds.width/density>=minOf(expected,500f)-1)

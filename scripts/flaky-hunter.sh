@@ -31,6 +31,8 @@ done
 
 if (( passed && failed )); then
     echo 'Mixed results on this revision. See the per-attempt logs and test reports.' >> "$summary"
+fi
+if (( failed )); then
     python3 - "$root" >> "$summary" <<'PY'
 from collections import defaultdict
 from pathlib import Path
