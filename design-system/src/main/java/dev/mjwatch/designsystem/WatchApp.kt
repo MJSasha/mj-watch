@@ -285,10 +285,11 @@ private fun Modifier.swipeBetweenDestinations(
                 safeHome = startupSettled && state.configured && state.page == "home" && !imeVisible &&
                     !exitRequested && !updateDialogVisible && state.legacyHistoryRecords == 0 &&
                     remoteState.conflict == null && snackbar.currentSnackbarData == null)
-            val rail=tv||(width>=600&&LocalConfiguration.current.screenHeightDp>=480&&!imeVisible)
-            val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val releaseSheet=!tv&&width<840&&state.page=="releases"
             val page=if(releaseSheet) "detail" else state.page
+            val searchDetail=page=="detail"&&state.originPage=="search"
+            val rail=tv||(!searchDetail&&width>=600&&LocalConfiguration.current.screenHeightDp>=480&&!imeVisible)
+            val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val librarySection=LibrarySection.fromRoute(page)
             val libraryPage=page in setOf("library","history")||librarySection!=null
             val indexedFiles = if (page == "files") {
@@ -661,11 +662,7 @@ private fun Modifier.swipeBetweenDestinations(
                                     "library"->LibraryOverview(state,currentLibrary,model,tv,!railFocused)
                                     "history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused,
                                         tab=LibrarySection.History)
-                                    "detail"->if(!tv&&width>=840&&state.originPage=="search") Row(Modifier.fillMaxSize()) {
-                                        Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {Heading(appText(R.string.watch_search));Spacer(Modifier.height(16.dp));SearchScreen(state,model,false,searchScroll)}
-                                        VerticalDivider()
-                                        Box(Modifier.weight(1f).fillMaxHeight().background(colors.surface)) {DetailScreen(state,library,progress,model,false,compact=true)}
-                                    } else DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus)
+                                    "detail"->DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus)
                                     "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus)
                                     "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes)
                                     "preparing"->PreparingScreen(state,model,tv)
@@ -1127,7 +1124,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
 
 @Composable private fun SearchScreen(
     s:WatchState,model:WatchModel,tv:Boolean,listState:LazyListState,
-    fieldFocus:FocusRequester=remember {FocusRequester()},allowAutoFocus:Boolean=true,
+    fieldFocus:FocusRequester,allowAutoFocus:Boolean,
 ) {
     val keyboard=LocalSoftwareKeyboardController.current
     val resultsFocus=remember {FocusRequester()}

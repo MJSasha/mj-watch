@@ -62,7 +62,7 @@ internal fun formatTmdbRating(rating: Double): String =
 @Composable
 internal fun DetailScreen(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, compact: Boolean = false, menuFocus: FocusRequester = FocusRequester.Default
+    model: WatchModel, tv: Boolean, menuFocus: FocusRequester = FocusRequester.Default
 ) {
     val parentColors = MaterialTheme.colorScheme
     val palette = if (parentColors.background.luminance() < .5f) parentColors.copy(
@@ -70,7 +70,7 @@ internal fun DetailScreen(
     ) else parentColors
     MaterialTheme(colorScheme=palette) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
-            DetailContent(s,entries,progress,model,tv,compact,maxWidth,menuFocus)
+            DetailContent(s,entries,progress,model,tv,maxWidth,menuFocus)
         }
     }
 }
@@ -78,7 +78,7 @@ internal fun DetailScreen(
 @Composable
 private fun DetailContent(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, compact: Boolean, panelWidth: Dp, menuFocus: FocusRequester
+    model: WatchModel, tv: Boolean, panelWidth: Dp, menuFocus: FocusRequester
 ) {
     val release = s.selected
     val metadata = s.selectedMetadata
@@ -146,7 +146,7 @@ private fun DetailContent(
     val header: @Composable () -> Unit = {
         Column {
             DetailHero(
-                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, compact, wide, panelWidth, inset, primaryFocus, openEpisodes, completedEpisode, choose
+                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus, openEpisodes, completedEpisode, choose
             )
             Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
                 DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
@@ -247,7 +247,7 @@ private fun DetailContent(
 @Composable
 private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
-    saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, compact: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
+    saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
     openEpisodes: (() -> Unit)?, completedEpisode: Progress?, choose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -282,12 +282,11 @@ private fun DetailHero(
     val minHeight = when {
         !art -> 0.dp
         configuration.screenHeightDp < 480 -> 220.dp
-        compact -> 380.dp
         wide -> (configuration.screenHeightDp.dp * .65f).coerceAtMost(620.dp)
         else -> 390.dp
     }
-    val titleSize = if (wide && !compact) (width.value*.06f).coerceIn(42f,78f) else 42f
-    val bottom = if(wide && !compact) 44.dp else 28.dp
+    val titleSize = if (wide) (width.value*.06f).coerceIn(42f,78f) else 42f
+    val bottom = if(wide) 44.dp else 28.dp
     val fadeEnd = MaterialTheme.colorScheme.background
     WatchTheme(if (art) "dark" else state.config.theme) {
         val colors = MaterialTheme.colorScheme
