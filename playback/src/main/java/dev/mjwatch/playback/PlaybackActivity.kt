@@ -45,7 +45,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.Futures
-import androidx.room.Room
 import coil.ImageLoader
 import dev.mjwatch.core.*
 import dev.mjwatch.core.Metadata as MovieMetadata
@@ -213,7 +212,7 @@ class PlaybackActivity : ComponentActivity() {
         contentIdentity=intent.getStringExtra("contentKey") ?: ""
         releaseId=intent.getStringExtra("releaseId") ?: ""; path=intent.getStringExtra("path") ?: ""; fileId=intent.getIntExtra("fileId",0)
         ratingOffered = savedInstanceState?.getBoolean("rating-offered") ?: false
-        db=Room.databaseBuilder(applicationContext, WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
+        db=WatchDatabase.get(applicationContext)
         window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
         val root=FrameLayout(this).apply {setBackgroundColor(android.graphics.Color.BLACK)}
         val backdropPreferences=VideoBackdropPreferences(this)
@@ -1547,17 +1546,14 @@ class PlaybackActivity : ComponentActivity() {
         val pending=lastProgressWrite; handler.removeCallbacksAndMessages(null); releasePlayer(!isChangingConfigurations)
         val finished=isFinishing
         if(active?.get()===this) active=null
-        // Finish the final atomic Room write before closing the database.
+        // Let the final playback write finish before cancelling the activity scope.
         scope.launch {
             pending?.join()
             leavingParty?.join()
             startupJob?.join()
             recoveryJob?.join()
             progressSync?.join()
-            withContext(Dispatchers.IO) {
-                if(finished)queue?.delete()
-                db.close()
-            }
+            if(finished)withContext(Dispatchers.IO) {queue?.delete()}
             scope.cancel()
         }
         super.onDestroy()

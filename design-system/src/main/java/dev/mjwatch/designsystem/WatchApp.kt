@@ -388,8 +388,9 @@ private fun Modifier.swipeBetweenDestinations(
                 if(returnTo!=page) model.page(returnTo)
                 railFocus.getValue(returnTo).requestFocus()
             }
-            LaunchedEffect(screenKey) {
-                if(tv&&!top) {
+            val editorOwnsInitialFocus=page=="settings-search"||page=="settings-server"&&!state.config.managed
+            LaunchedEffect(screenKey,editorOwnsInitialFocus) {
+                if(tv&&!top&&!editorOwnsInitialFocus) {
                     withFrameNanos {}
                     if(!screenFocused&&!screenFocus.requestFocus()) backFocus.requestFocus()
                 }
@@ -2303,8 +2304,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val searchSettings=section=="search"
     val editorScroll=rememberLazyListState()
     val initialFormFocus=remember {FocusRequester()}
-    LaunchedEffect(tv,section) {
+    val editorWindow=LocalWindowInfo.current
+    LaunchedEffect(tv,section,editorWindow) {
         if(tv&&(searchSettings||section=="server")) {
+            snapshotFlow { editorWindow.isWindowFocused }.first { it }
             editorScroll.scrollToItem(0)
             withFrameNanos {}
             initialFormFocus.requestFocus()

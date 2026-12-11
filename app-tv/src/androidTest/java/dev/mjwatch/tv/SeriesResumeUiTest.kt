@@ -7,7 +7,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
-import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -33,18 +32,16 @@ class SeriesResumeUiTest {
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("history")
         SecretStore(c).put("release:${config.scope}:${release.id}",release.json())
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
-        try {
-            db.syncDao().clearEntities(config.scope);db.syncDao().clearOutbox(config.scope)
-            db.syncDao().put(SyncCursor(config.scope,"fixture",1))
-            db.dao().put(CachedMetadata("${config.scope}:${metadata.id}",metadata.json(),System.currentTimeMillis()))
-            for(e in listOf(LibraryEntry(metadata.id,metadata.title,"TMDB",1,metadataId=metadata.id),LibraryEntry(release.id,release.title,"Fixture",2,metadataId=metadata.id)))
-                db.syncDao().put(SyncEntity(config.scope,"opening",e.id,e.syncJson().toString(),1))
-            val first=files.first()
-            val old=saved.copy(key=contentKey(hash,first.path,first.size),fileId=first.serverFileId,path=first.path,updatedAt=1)
-            for(position in listOf(old,saved))
-                db.syncDao().put(SyncEntity(config.scope,"progress",position.key,position.syncJson().toString(),1))
-        } finally {db.close()}
+        val db=WatchDatabase.get(c)
+        db.syncDao().clearEntities(config.scope);db.syncDao().clearOutbox(config.scope)
+        db.syncDao().put(SyncCursor(config.scope,"fixture",1))
+        db.dao().put(CachedMetadata("${config.scope}:${metadata.id}",metadata.json(),System.currentTimeMillis()))
+        for(e in listOf(LibraryEntry(metadata.id,metadata.title,"TMDB",1,metadataId=metadata.id),LibraryEntry(release.id,release.title,"Fixture",2,metadataId=metadata.id)))
+            db.syncDao().put(SyncEntity(config.scope,"opening",e.id,e.syncJson().toString(),1))
+        val first=files.first()
+        val old=saved.copy(key=contentKey(hash,first.path,first.size),fileId=first.serverFileId,path=first.path,updatedAt=1)
+        for(position in listOf(old,saved))
+            db.syncDao().put(SyncEntity(config.scope,"progress",position.key,position.syncJson().toString(),1))
     }}
     @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
     @Test fun continueSeriesStartsSavedEpisodeAtSavedPosition()=resumeSeries(false)
@@ -52,18 +49,15 @@ class SeriesResumeUiTest {
     @Test fun expiredReleaseLinkFallsBackToSavedTorrent()=resumeSeries(false,expiredLink=true)
     @Test fun completedLatestEpisodeStartsNextFromTheSameRelease() {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
-        val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db")
-            .addMigrations(*WatchDatabase.MIGRATIONS).enableMultiInstanceInvalidation().build()
-        try {
-            val completed=saved.copy(completed=true)
-            runBlocking {db.syncDao().put(SyncEntity(config.scope,"progress",completed.key,completed.syncJson().toString(),2))}
-            resumeSeries(withoutLocalLink=false,completed=completed)
-        } finally {db.close()}
+        val db=WatchDatabase.get(c)
+        val completed=saved.copy(completed=true)
+        runBlocking {db.syncDao().put(SyncEntity(config.scope,"progress",completed.key,completed.syncJson().toString(),2))}
+        resumeSeries(withoutLocalLink=false,completed=completed)
     }
     @Test fun unavailableLegacyReleaseShowsAnErrorOnTheDetailScreen() {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
-        compose.waitUntil(10000) {model.scopedLibrary.value.positions.isNotEmpty()}
+        compose.waitUntil(10000) {saved in model.scopedLibrary.value.positions}
         model.secrets.put("release:${config.scope}:${release.id}","")
         compose.onNodeWithText(metadata.title).performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithText(metadata.title).performKeyInput {pressKey(Key.DirectionCenter)}

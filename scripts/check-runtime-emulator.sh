@@ -43,7 +43,11 @@ else
         app-mobile|app-tv)
             # The existing UI assertions use the Russian copy on both AVDs.
             ./gradlew --build-cache ":${module}:installDebug"
-            adb shell cmd locale set-app-locales "dev.mjwatch.${module#app-}" --locales ru
+            package="dev.mjwatch.${module#app-}"
+            if [ "${MJWATCH_FLAKY_HUNT:-0}" = 1 ]; then
+                adb shell pm clear "$package" | grep -qx Success
+            fi
+            adb shell cmd locale set-app-locales "$package" --locales ru
             ;;
     esac
     ./gradlew --profile --build-cache ":${module}:connectedDebugAndroidTest" \

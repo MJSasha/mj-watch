@@ -80,6 +80,16 @@ abstract class WatchDatabase : RoomDatabase() {
     abstract fun dao(): WatchDao
     abstract fun syncDao(): SyncDao
     companion object {
+        @Volatile private var instance: WatchDatabase? = null
+
+        fun get(context: Context): WatchDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(context.applicationContext, WatchDatabase::class.java, "watch.db")
+                .addMigrations(*MIGRATIONS)
+                .enableMultiInstanceInvalidation()
+                .build()
+                .also { instance = it }
+        }
+
         val MIGRATION_2_3=object:androidx.room.migration.Migration(2,3) {
             override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS syncEntity (scope TEXT NOT NULL, kind TEXT NOT NULL, entityKey TEXT NOT NULL, json TEXT NOT NULL, revision INTEGER NOT NULL, deleted INTEGER NOT NULL, PRIMARY KEY(scope,kind,entityKey))")

@@ -1,0 +1,13 @@
+name: Фдакихантер
+on:
+  workflow_dispatch:
+  push:
+    branches: ['flaky-hunter/**']
+permissions:
+  contents: read
+jobs:
+  flaky-hunter:
+    name: Фдакихантер
+    uses: ./.github/workflows/android-runtime.yml
+    with:
+      flaky-hunt: true

@@ -7,6 +7,9 @@ runner="$app.test/androidx.test.runner.AndroidJUnitRunner"
 test_class="$app.OfflinePlaybackUiTest"
 adb install -r app-mobile/build/outputs/apk/debug/app-mobile-debug.apk
 adb install -r app-mobile/build/outputs/apk/androidTest/debug/app-mobile-debug-androidTest.apk
+if [ "${MJWATCH_FLAKY_HUNT:-0}" = 1 ]; then
+  adb shell pm clear "$app" | grep -qx Success
+fi
 adb shell cmd locale set-app-locales "$app" --locales ru
 run_phase() {
   local result

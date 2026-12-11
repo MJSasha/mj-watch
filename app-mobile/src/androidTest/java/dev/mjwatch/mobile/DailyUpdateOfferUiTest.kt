@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -35,6 +37,18 @@ class DailyUpdateOfferUiTest {
 
     private fun model() = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
 
+    private fun awaitHome() {
+        val model = model()
+        val ime = WindowInsetsCompat.Type.ime()
+        val decor = ui.activity.window.decorView
+        ui.runOnUiThread { ViewCompat.getWindowInsetsController(decor)?.hide(ime) }
+        ui.waitUntil("Focused home screen with keyboard dismissed", 8_000) {
+            model.state.value.configured && model.state.value.page == "home" && ui.runOnUiThread {
+                ui.activity.hasWindowFocus() && ViewCompat.getRootWindowInsets(decor)?.isVisible(ime) == false
+            }
+        }
+    }
+
     private fun exposeUpdate(version: Long?) {
         val model = model()
         ui.runOnIdle {
@@ -52,8 +66,8 @@ class DailyUpdateOfferUiTest {
     }
 
     private fun awaitOffer() {
-        ui.waitUntil(8_000) {
-            runCatching { ui.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        ui.waitUntil("Daily update offer", 8_000) {
+            ui.onAllNodesWithText(title).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
     }
 
@@ -103,6 +117,7 @@ class DailyUpdateOfferUiTest {
         ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Скачать обновление"))
         ui.onNodeWithText("Скачать обновление").assertIsDisplayed()
         ui.runOnIdle { model.page("home") }
+        awaitHome()
         val navigation = ui.onNodeWithTag("bottom-navigation")
         navigation.performTouchInput { down(center) }
         try {
@@ -114,6 +129,7 @@ class DailyUpdateOfferUiTest {
     }
 
     @Test fun confirmStartsExistingDownloadFromHome() {
+        awaitHome()
         exposeUpdate(1_000_999)
         awaitOffer()
         val model = model()

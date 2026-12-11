@@ -92,13 +92,20 @@ class MobilePlayerDesignTest {
         ui.onNodeWithContentDescription("Параметры видео").performSemanticsAction(SemanticsActions.OnClick)
         val panelField=PlaybackActivity::class.java.getDeclaredField("panel").apply {isAccessible=true}
         fun currentDialog()=panelField.get(activity) as? AlertDialog
-        fun assertPanelHeight() = ui.runOnUiThread {
-            val player = requireNotNull(activity).findViewById<View>(android.R.id.content)
-            val panel = requireNotNull(currentDialog()?.findViewById<View>(android.R.id.content))
-            val playerLocation = IntArray(2).also(player::getLocationOnScreen)
-            val panelLocation = IntArray(2).also(panel::getLocationOnScreen)
-            Assert.assertEquals("Panel top", playerLocation[1], panelLocation[1])
-            Assert.assertEquals("Panel height", player.height, panel.height)
+        fun assertPanelHeight() {
+            ui.waitUntil("Dialog content has been laid out",5000) {ui.runOnUiThread {
+                currentDialog()?.findViewById<View>(android.R.id.content)?.let {
+                    it.isLaidOut && !it.isLayoutRequested && it.height>0
+                } == true
+            }}
+            ui.runOnUiThread {
+                val player = requireNotNull(activity).findViewById<View>(android.R.id.content)
+                val panel = requireNotNull(currentDialog()?.findViewById<View>(android.R.id.content))
+                val playerLocation = IntArray(2).also(player::getLocationOnScreen)
+                val panelLocation = IntArray(2).also(panel::getLocationOnScreen)
+                Assert.assertEquals("Panel top", playerLocation[1], panelLocation[1])
+                Assert.assertEquals("Panel height", player.height, panel.height)
+            }
         }
         ui.waitUntil(5000) {ui.runOnUiThread {
             val dialog=currentDialog()
@@ -119,6 +126,7 @@ class MobilePlayerDesignTest {
         ui.onNodeWithContentDescription("Параметры видео").performSemanticsAction(SemanticsActions.OnClick)
         text("Скорость").click()
         text("1×")
+        assertPanelHeight()
         val outside = ui.runOnUiThread {
             val sheet = requireNotNull(currentDialog()?.findViewById<View>(dev.mjwatch.playback.R.id.playback_menu_sheet))
             val location = IntArray(2).also(sheet::getLocationOnScreen)
