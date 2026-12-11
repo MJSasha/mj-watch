@@ -112,6 +112,45 @@ class NovemberIssuesUiTest {
             server.shutdown()
         }
     }
+    @Test fun slowTrackerCanMoveAReleaseAboveTheFirstResults() {
+        val m = model()
+        val allowSlow = CountDownLatch(1)
+        val first = "Sintel 1080p First"
+        val better = "Sintel 1080p Better"
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                    val response = okhttp3.mockwebserver.MockResponse()
+                    if (request.requestUrl?.queryParameter("t") == "caps") return response.setBody("<caps/>")
+                    val slow = request.path?.startsWith("/2/") == true
+                    if (slow && !allowSlow.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
+                    val title = if (slow) better else first
+                    val seeds = if (slow) 30 else 2
+                    return response.setBody("""<rss><channel><item><title>$title</title><guid>$title</guid><attr name="seeders" value="$seeds"/></item></channel></rss>""")
+                }
+            }
+            val url = server.url("/").toString().trimEnd('/')
+            runBlocking { Settings(compose.activity).save(config.copy(connectionMode = "direct", demo = false,
+                jackett = url, torrServer = "http://127.0.0.1:1", releaseApi = "prowlarr", indexers = "1,2", localHttp = true)) }
+            compose.waitUntil(10_000) { m.state.value.config.jackett == url }
+            compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null)); m.findReleases() }
+            val list = compose.onNodeWithTag("release-list")
+            try {
+                compose.waitUntil(8_000) { compose.onAllNodesWithText(first).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(first).assertIsDisplayed()
+                list.performScrollToNode(hasContentDescription("Ищем раздачи…"))
+                compose.onNodeWithContentDescription("Ищем раздачи…").assertIsDisplayed()
+                capture("release-search-partial")
+            } finally { allowSlow.countDown() }
+            compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 2 }
+            list.performScrollToNode(hasText(better))
+            val top = compose.onNodeWithText(better).fetchSemanticsNode().boundsInRoot.top
+            assertThatReleaseIsBelow(list, first, top)
+            compose.onNodeWithContentDescription("Ищем раздачи…").assertDoesNotExist()
+            capture("release-search-ranked")
+        }
+    }
+
     @Test fun speedCheckStartsAutomaticallyAndMovesRecommendationToTop() {
         val m = model()
         val names = listOf("Sintel 1080p A", "Sintel 1080p B", "Sintel 1080p C")

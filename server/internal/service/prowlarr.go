@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -120,59 +122,18 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 			return
 		}
 	} else {
-		var rows []struct {
-			Title, Indexer, Protocol, MagnetURL, DownloadURL, InfoHash, Guid string
-			Size                                                             int64
-			Seeders                                                          *int
-			Categories                                                       json.RawMessage
-		}
-		parameters := url.Values{"query": {query}, "type": {"search"}, "limit": {"500"}}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		client := *s.Client
-		client.Timeout = 0 // Use the search deadline instead of the shared client timeout.
-		resp, err := prowlarrGet(ctx, &client, key, "/api/v1/search?"+parameters.Encode())
-		if readJSONResponse(resp, err, &rows) != nil || rows == nil {
+		if paged && params.Get("progress") == "1" && s.progressiveProwlarr(ctx, w, owner, key, query, raw) {
+			return
+		}
+		var err error
+		results, err = s.fetchProwlarrReleases(ctx, key, query, 0)
+		if err != nil {
 			fail(w, 503, "prowlarr_unavailable")
 			return
 		}
-		for _, row := range rows {
-			if row.Protocol != "torrent" || row.Title == "" {
-				continue
-			}
-			item := prowlarrRelease{Title: row.Title, Tracker: row.Indexer, Hash: row.InfoHash,
-				Size: row.Size, Seeds: row.Seeders, Categories: row.Categories}
-			if row.Guid != "" {
-				identity := sha256.Sum256([]byte(row.Indexer + "\x00" + row.Guid))
-				item.ID = base64.RawURLEncoding.EncodeToString(identity[:])
-			}
-			for _, raw := range []string{row.MagnetURL, row.DownloadURL} {
-				if strings.HasPrefix(raw, "magnet:?") && len(raw) <= 65536 {
-					item.Magnet = raw
-					break
-				}
-				if path := prowlarrProxyPath(raw); path != "" && item.Download == "" {
-					item.Download = prowlarrDownloadToken(key, path)
-				}
-			}
-			if item.Magnet != "" || item.Download != "" {
-				results = append(results, item)
-			}
-		}
-		seedCount := func(release prowlarrRelease) int {
-			if release.Seeds == nil || *release.Seeds < 0 {
-				return -1
-			}
-			return *release.Seeds
-		}
-		if !raw {
-			slices.SortStableFunc(results, func(a, b prowlarrRelease) int {
-				return cmp.Compare(seedCount(b), seedCount(a))
-			})
-		}
-		if len(results) > 500 {
-			results = results[:500]
-		}
+		results = orderProwlarrReleases(results, raw)
 	}
 	if paged && len(results) > prowlarrPageSize {
 		id := s.saveProwlarrSnapshot(owner, query, upstream, raw, results)
@@ -180,6 +141,188 @@ func (s *Server) releaseSearch(w http.ResponseWriter, r *http.Request, i identit
 		return
 	}
 	respond(w, 200, map[string]any{"provider": "prowlarr", "Results": results})
+}
+
+func (s *Server) fetchProwlarrReleases(ctx context.Context, key, query string, indexer int) ([]prowlarrRelease, error) {
+	var rows []struct {
+		Title, Indexer, Protocol, MagnetURL, DownloadURL, InfoHash, Guid string
+		Size                                                             int64
+		Seeders                                                          *int
+		Categories                                                       json.RawMessage
+	}
+	parameters := url.Values{"query": {query}, "type": {"search"}, "limit": {"500"}}
+	if indexer > 0 {
+		parameters.Set("indexerIds", strconv.Itoa(indexer))
+	}
+	client := *s.Client
+	client.Timeout = 0 // Use the search deadline instead of the shared client timeout.
+	resp, err := prowlarrGet(ctx, &client, key, "/api/v1/search?"+parameters.Encode())
+	if err = readJSONResponse(resp, err, &rows); err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		return nil, errors.New("missing Prowlarr results")
+	}
+	results := make([]prowlarrRelease, 0, len(rows))
+
+	for _, row := range rows {
+		if row.Protocol != "torrent" || row.Title == "" {
+			continue
+		}
+		item := prowlarrRelease{Title: row.Title, Tracker: row.Indexer, Hash: row.InfoHash,
+			Size: row.Size, Seeds: row.Seeders, Categories: row.Categories}
+		if row.Guid != "" {
+			identity := sha256.Sum256([]byte(row.Indexer + "\x00" + row.Guid))
+			item.ID = base64.RawURLEncoding.EncodeToString(identity[:])
+		}
+		for _, raw := range []string{row.MagnetURL, row.DownloadURL} {
+			if strings.HasPrefix(raw, "magnet:?") && len(raw) <= 65536 {
+				item.Magnet = raw
+				break
+			}
+			if path := prowlarrProxyPath(raw); path != "" && item.Download == "" {
+				item.Download = prowlarrDownloadToken(key, path)
+			}
+		}
+		if item.Magnet != "" || item.Download != "" {
+			results = append(results, item)
+		}
+	}
+	return results, nil
+}
+
+func orderProwlarrReleases(results []prowlarrRelease, raw bool) []prowlarrRelease {
+	seedCount := func(release prowlarrRelease) int {
+		if release.Seeds == nil || *release.Seeds < 0 {
+			return -1
+		}
+		return *release.Seeds
+	}
+	if !raw {
+		slices.SortStableFunc(results, func(a, b prowlarrRelease) int {
+			return cmp.Compare(seedCount(b), seedCount(a))
+		})
+	}
+	if len(results) > 500 {
+		results = results[:500]
+	}
+	return results
+}
+
+// progressiveProwlarr streams the current first page as independent trackers finish.
+func (s *Server) progressiveProwlarr(ctx context.Context, w http.ResponseWriter, owner, key, query string, raw bool) bool {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		return false
+	}
+	var configured []struct {
+		ID                     int
+		Name, Protocol         string
+		Enable, SupportsSearch bool
+	}
+	resp, err := prowlarrGet(ctx, s.Client, key, "/api/v1/indexer")
+	if readJSONResponse(resp, err, &configured) != nil {
+		return false
+	}
+	indexers := configured[:0]
+	for _, indexer := range configured {
+		if indexer.ID > 0 && indexer.Enable && indexer.SupportsSearch && indexer.Protocol == "torrent" {
+			indexers = append(indexers, indexer)
+		}
+	}
+	if len(indexers) < 2 {
+		return false
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type batch struct {
+		index int
+		rows  []prowlarrRelease
+		err   error
+	}
+	work := make(chan int, len(indexers))
+	finished := make(chan batch, len(indexers))
+	for i := range indexers {
+		work <- i
+	}
+	close(work)
+	for range min(3, len(indexers)) {
+		go func() {
+			for i := range work {
+				if ctx.Err() != nil {
+					return
+				}
+				rows, err := s.fetchProwlarrReleases(ctx, key, query, indexers[i].ID)
+				finished <- batch{i, rows, err}
+			}
+		}()
+	}
+
+	pages := make([][]prowlarrRelease, len(indexers))
+	seen := make([]bool, len(indexers))
+	var failed []string
+	var results []prowlarrRelease
+	successes := 0
+	emit := func(partial bool, cursor string) bool {
+		result := map[string]any{"provider": "prowlarr", "Results": results[:min(len(results), prowlarrPageSize)], "partial": partial}
+		if cursor != "" {
+			result["nextCursor"] = cursor
+		}
+		if !partial && len(failed) > 0 {
+			result["failedTrackers"] = failed
+		}
+		line, err := json.Marshal(result)
+		if err != nil {
+			return false
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, err = fmt.Fprintf(w, "data: %s\n\n", line)
+		if err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+
+collect:
+	for completed := range len(indexers) {
+		select {
+		case <-ctx.Done():
+			break collect
+		case result := <-finished:
+			seen[result.index] = true
+			if result.err != nil {
+				failed = append(failed, indexers[result.index].Name)
+				continue
+			}
+			successes++
+			pages[result.index] = orderProwlarrReleases(result.rows, raw)
+			results = make([]prowlarrRelease, 0)
+			for _, page := range pages {
+				results = append(results, page...)
+			}
+			results = orderProwlarrReleases(results, raw)
+			if completed+1 < len(indexers) && len(result.rows) > 0 && !emit(true, "") {
+				return true
+			}
+		}
+	}
+	for i, received := range seen {
+		if !received {
+			failed = append(failed, indexers[i].Name)
+		}
+	}
+	if successes == 0 {
+		fail(w, 503, "prowlarr_unavailable")
+		return true
+	}
+	next := ""
+	if len(results) > prowlarrPageSize {
+		next = s.saveProwlarrSnapshot(owner, query, Hash(key), raw, results) + "." + strconv.Itoa(prowlarrPageSize)
+	}
+	emit(false, next)
+	return true
 }
 
 type prowlarrSnapshot struct {

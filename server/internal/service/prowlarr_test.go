@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -14,6 +15,72 @@ import (
 	"testing"
 	"time"
 )
+
+func TestManagedProwlarrPublishesFastTrackerBeforeSlowTracker(t *testing.T) {
+	s, _ := fixture(t)
+	dir := t.TempDir()
+	s.Config.SecretKey = filepath.Join(dir, "secret.key")
+	if err := os.WriteFile(filepath.Join(dir, "search-provider.json"), []byte(`{"apiKey":"key"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	slow := make(chan struct{})
+	s.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		body := `[{"id":1,"name":"Fast","enable":true,"supportsSearch":true,"protocol":"torrent"},{"id":2,"name":"Slow","enable":true,"supportsSearch":true,"protocol":"torrent"}]`
+		if r.URL.Path == "/api/v1/search" {
+			body = `[{"title":"First","protocol":"torrent","seeders":2,"magnetUrl":"magnet:?xt=first"}]`
+			if r.URL.Query().Get("indexerIds") == "2" {
+				select {
+				case <-slow:
+					body = `[{"title":"Better","protocol":"torrent","seeders":30,"magnetUrl":"magnet:?xt=better"}]`
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+			}
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.releaseSearch(w, r, identity{Session: "test"})
+	}))
+	defer server.Close()
+	client := server.Client()
+	client.Timeout = 3 * time.Second
+	resp, err := client.Get(server.URL + "?query=Film&pageSize=20&progress=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	reader := bufio.NewReader(resp.Body)
+	read := func() ([]string, bool) {
+		t.Helper()
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frame struct {
+			Partial bool
+			Results []prowlarrRelease
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &frame); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reader.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		var titles []string
+		for _, row := range frame.Results {
+			titles = append(titles, row.Title)
+		}
+		return titles, frame.Partial
+	}
+	if titles, partial := read(); !partial || !slices.Equal(titles, []string{"First"}) {
+		t.Fatalf("first frame: %v, partial=%v", titles, partial)
+	}
+	close(slow)
+	if titles, partial := read(); partial || !slices.Equal(titles, []string{"Better", "First"}) {
+		t.Fatalf("final frame: %v, partial=%v", titles, partial)
+	}
+}
 
 func TestManagedProwlarrSearchAndDownload(t *testing.T) {
 	s, owner := fixture(t)

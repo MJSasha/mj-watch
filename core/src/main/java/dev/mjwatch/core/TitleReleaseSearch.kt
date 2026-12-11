@@ -8,7 +8,8 @@ fun rankReleaseQuery(query: String, mode: ReleaseSearchMode, releases: List<Rele
     if (mode == ReleaseSearchMode.Raw) return releases
     val phrase = query.normalizedTitle()
     if (phrase.isEmpty()) return releases
-    val (literal, alternatives) = releases.partition { " $phrase " in " ${it.title.normalizedTitle()} " }
+    val (literal, alternatives) = releases.sortedByDescending { it.seeds ?: -1 }
+        .partition { " $phrase " in " ${it.title.normalizedTitle()} " }
     return if (mode == ReleaseSearchMode.Strict) literal else literal + alternatives
 }
 

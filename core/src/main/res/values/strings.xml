@@ -259,4 +259,5 @@
     <string name="core_release_voice_original">Оригинал</string>
     <string name="core_expected_torznab_caps_xml">Ожидался Torznab caps XML.</string>
     <string name="core_prowlarr_tracker_update_failed">Prowlarr не подтвердил изменение. Обновите список трекеров.</string>
+    <string name="core_release_tracker_failed">%1$s: Не удалось получить раздачи</string>
 </resources>

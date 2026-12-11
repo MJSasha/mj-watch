@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.*
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -322,6 +323,43 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
  }
  suspend fun authorized(path:String,method:String="GET",body:JSONObject?=null,revision:String?=null):JSONObject =
   withAuthorization {token->request(path,method,body,revision,headers=mapOf("Authorization" to "Bearer $token"))}
+
+ internal suspend fun progressiveReleaseSearch(path: String, publish: suspend (JSONObject) -> Unit): JSONObject =
+  withAuthorization { token -> coroutineScope {
+   val url = base.child("api/v1/search/releases").newBuilder().encodedQuery(path.substringAfter('?')).build()
+   val request = Request.Builder().url(url).header("Authorization", "Bearer $token")
+    .header("Accept", "text/event-stream, application/json").build()
+   val call = longRequestClient.newCall(request)
+   val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
+   try {
+    withContext(Dispatchers.IO) {
+     call.execute().use { response ->
+      if (!response.isSuccessful) {
+       val failure = response.toHttpFailure()
+       throw serverMove(config, failure) ?: failure
+      }
+      val body = response.body ?: throw IOException("Empty search response")
+      val source = body.source()
+      val limit = 4L * 1024 * 1024
+      if (body.contentType()?.subtype != "event-stream") {
+       if (source.request(limit + 1)) throw IOException("Search response is too large")
+       return@withContext JSONObject(source.readUtf8())
+      }
+      var complete: JSONObject? = null
+      while (complete == null && !source.exhausted()) {
+       currentCoroutineContext().ensureActive()
+       val line = source.readUtf8LineStrict(limit)
+       if (!line.startsWith("data: ")) continue
+       val frame = JSONObject(line.removePrefix("data: "))
+       if (frame.optBoolean("partial")) publish(frame) else complete = frame
+      }
+      complete ?: throw IOException("Incomplete search response")
+     }
+    }
+   } finally {
+    cancelCall.cancel()
+   }
+  } }
 
  internal suspend fun poster(path:String):ByteArray {
   val image=MANAGED_IMAGE_PREFIX+path

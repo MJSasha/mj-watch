@@ -454,17 +454,23 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
     var retry by remember(searchKey) { mutableIntStateOf(0) }
     var page by remember(searchKey) { mutableIntStateOf(0) }
     var loadingNext by remember(searchKey) { mutableStateOf(false) }
+    var searching by remember(searchKey) { mutableStateOf(m!=null) }
     var error by remember(searchKey) { mutableStateOf("") }
     LaunchedEffect(searchKey,retry,page) {
         if (m==null) return@LaunchedEffect
         error=""
+        searching=page==0
         try {
-            val next=model.titleReleases(m,refresh=retry>0&&page==0,loadMore=page>0)
-            result=next
+            val next=model.titleReleases(m,refresh=retry>0&&page==0,loadMore=page>0) { rows ->
+                if(rows.isNotEmpty()) result=SearchResult(rows)
+            }
+            result=if(next.releases.isEmpty()&&next.failures.isNotEmpty()&&result!=null) {
+                next.copy(releases=result?.releases.orEmpty())
+            } else next
             error=next.failures.joinToString("\n")
         } catch (cancel:CancellationException) { throw cancel }
         catch (e:Exception) { error=safeError(e) }
-        finally { loadingNext=false }
+        finally { loadingNext=false;searching=false }
     }
     val cursor=result?.nextCursor
     val more=result?.more==true && (m?.kind in setOf("movie","tv") && !s.config.demo || cursor!=null)
@@ -510,5 +516,5 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
             loadingNext=true
             page++
         }
-    },onRetrySearch=retrySearch)
+    },onRetrySearch=retrySearch,searchPending=searching)
 }

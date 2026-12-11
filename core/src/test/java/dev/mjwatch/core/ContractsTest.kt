@@ -15,6 +15,31 @@ import org.robolectric.annotation.Config
 @Config(sdk=[35],manifest=Config.NONE)
 class ContractsTest {
     private fun fixture(name:String)=javaClass.classLoader!!.getResource(name)!!.readText()
+    @Test fun directSearchPublishesFastTrackerAndRanksTheLateRelease() = runBlocking {
+        MockWebServer().use { server ->
+            val unblock = java.util.concurrent.CountDownLatch(1)
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.requestUrl?.queryParameter("t") == "caps") return MockResponse().setBody("<caps/>")
+                    val slow = request.path?.startsWith("/2/") == true
+                    if (slow && !unblock.await(5, java.util.concurrent.TimeUnit.SECONDS)) return MockResponse().setResponseCode(503)
+                    val (title, seeds) = if (slow) "Sintel Better" to 30 else "Sintel First" to 2
+                    return MockResponse().setBody("""<rss><channel><item><title>$title</title><guid>$title</guid><attr name="seeders" value="$seeds"/></item></channel></rss>""")
+                }
+            }
+            val config = dev.mjwatch.core.Config(jackett = server.url("/").toString(), localHttp = true, indexers = "1,2")
+            val repository = TorznabRepository(config, "key", guardedClient(config))
+            val partial = CompletableDeferred<List<Release>>()
+            val search = async { repository.searchPage("Sintel", onProgress = { partial.complete(it) }) }
+            try {
+                assertEquals(listOf("Sintel First"), withTimeout(3_000) { partial.await() }.map { it.title })
+                assertFalse(search.isCompleted)
+            } finally { unblock.countDown() }
+            val ranked = rankReleaseQuery("Sintel", ReleaseSearchMode.Balanced, search.await().releases)
+            assertEquals(listOf("Sintel Better", "Sintel First"), ranked.map { it.title })
+        }
+    }
+
     @Test fun releaseSpeedReadsBoundedRangeAndUsesTorrentRate() = runBlocking {
         MockWebServer().use { server ->
             val hash = "08ada5a7a6183aae1e09d831df6748d566095a10"

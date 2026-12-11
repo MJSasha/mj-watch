@@ -9,6 +9,8 @@ import androidx.room.Room
 import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Credentials
 
 internal enum class LibrarySection(val route: String, private val titleId: Int) {
@@ -260,10 +262,34 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     private var titleReleaseSearch:TitleReleaseSearch?=null
 
-    private fun releasePage(repository:ReleaseRepository):suspend (String,Int,String?) -> SearchResult = { query,page,cursor ->
-        if(page==0) repository.search(query)
-        else if(repository is TorznabRepository) repository.searchPage(query,page,cursor=cursor)
-        else SearchResult(emptyList())
+    private fun releasePage(repository: ReleaseRepository, publish: (suspend (List<Release>) -> Unit)? = null):
+        suspend (String, Int, String?) -> SearchResult {
+        val partial = linkedMapOf<Triple<String, Int, String?>, List<Release>>()
+        val lock = Mutex()
+        return { query, page, cursor ->
+            if (repository is TorznabRepository) {
+                val key = Triple(query, page, cursor)
+                val update: (suspend (List<Release>) -> Unit)? = publish?.let { display ->
+                    { rows -> lock.withLock {
+                        partial[key] = rows
+                        display(partial.values.flatten())
+                    } }
+                }
+                repository.searchPage(query, page, cursor = cursor, onProgress = update).also { result ->
+                    if (result.releases.isNotEmpty()) update?.invoke(result.releases)
+                }
+            } else if (page == 0) repository.search(query) else SearchResult(emptyList())
+        }
+    }
+
+    private fun releaseOrder(query: String, item: Metadata?, mode: ReleaseSearchMode): (List<Release>) -> List<Release> {
+        if (mode == ReleaseSearchMode.Raw) return { it.distinctBy(Release::id) }
+        val strict = mode == ReleaseSearchMode.Strict
+        return when (item?.kind) {
+            "movie" -> MovieReleaseMatcher(item, strict)::rank
+            "tv" -> SeriesReleaseMatcher(item, strict)::rank
+            else -> { rows -> rankReleaseQuery(query, mode, rows).distinctBy { it.hash ?: it.id } }
+        }
     }
 
     fun search(query:String) = search(query,releasesOnly=false)
@@ -284,16 +310,24 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 }
                 try {
                     val repository=repositories(config).first
+                    val order=releaseOrder(query,item,config.releaseSearchMode)
+                    val fetch=releasePage(repository) { rows ->
+                        val ranked=order(rows)
+                        withContext(Dispatchers.Main.immediate) {
+                            if(token==generation) update {it.copy(results=ranked)}
+                        }
+                    }
                     val contextual=item?.takeUnless {config.demo}?.let {
-                        withContext(Dispatchers.IO) {TitleReleaseSearch.start(it,config.releaseSearchMode,releasePage(repository))}
+                        withContext(Dispatchers.IO) {TitleReleaseSearch.start(it,config.releaseSearchMode,fetch)}
                     }
                     val result=contextual?.result ?: withContext(Dispatchers.IO) {
-                        val first=repository.search(if(config.releaseSearchMode==ReleaseSearchMode.Raw) query else term)
+                        val first=fetch(if(config.releaseSearchMode==ReleaseSearchMode.Raw) query else term,0,null)
                         if(config.demo) first else first.copy(releases=rankReleaseQuery(query,config.releaseSearchMode,first.releases))
                     }
                     if(token==generation) {
                         titleReleaseSearch=contextual
-                        update {it.copy(results=result.releases,more=result.more,nextReleaseCursor=result.nextCursor,failures=result.failures,message=when {
+                        update {it.copy(results=result.releases.ifEmpty {if(result.failures.isEmpty()) emptyList() else it.results},
+                            more=result.more,nextReleaseCursor=result.nextCursor,failures=result.failures,message=when {
                             result.releases.isNotEmpty() -> ""
                             result.failures.isNotEmpty() -> appText(R.string.watch_could_not_search)
                             contextual!=null && item.kind=="movie" -> appText(R.string.watch_no_releases_found_for_this_movie)
@@ -369,17 +403,24 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private var detailReleaseSearch:TitleReleaseSearch?=null
 
     /** Look up sources for the detail tab without replacing the user's search results. */
-    suspend fun titleReleases(item:Metadata,refresh:Boolean=false,loadMore:Boolean=false):SearchResult {
+    suspend fun titleReleases(item:Metadata,refresh:Boolean=false,loadMore:Boolean=false,
+        publish:(suspend (List<Release>)->Unit)?=null):SearchResult {
         val config=state.value.config
         val key=DetailSourceKey(config,item.id,item.title,item.year,item.originalTitle)
         val previous=detailSourceResult.takeIf {detailSourceKey==key}
         if(!refresh && !loadMore && previous!=null &&
             (previous.releases.isNotEmpty() || previous.failures.isEmpty() || previous.more)) return previous
         val repository=repositories(config).first
+        val order=releaseOrder(item.title,item,config.releaseSearchMode)
+        val fetch=releasePage(repository,publish?.takeUnless {loadMore}?.let {display ->
+            { rows ->
+                val ranked=order(rows)
+                withContext(Dispatchers.Main.immediate) {display(ranked)}
+            }
+        })
         if(item.kind in setOf("movie","tv") && !config.demo) {
             val current=detailReleaseSearch.takeIf {detailSourceKey==key}
             val next=withContext(Dispatchers.IO) {
-                val fetch=releasePage(repository)
                 if(loadMore && current!=null) current.loadMore(fetch) else TitleReleaseSearch.start(item,config.releaseSearchMode,fetch)
             }
             detailSourceKey=key
@@ -388,7 +429,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             return next.result
         }
         return withContext(Dispatchers.IO) {
-            if(!loadMore) repository.search(item.title)
+            if(!loadMore) fetch(item.title,0,null)
             else if(previous?.nextCursor!=null && repository is TorznabRepository) {
                 val next=repository.searchPage(item.title,page=1,cursor=previous.nextCursor)
                 if(next.releases.isEmpty() && next.failures.isNotEmpty()) previous.copy(failures=next.failures)
@@ -539,6 +580,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         val origin=if(fromDetailTab) DetailOrigin(selection.selected,selection.focusKey) else null
         val episode=selection.releaseEpisode.takeIf { season==selection.releaseSeason }
         if(selection.selected?.id!=release.id)open(release)
+        else if(selection.page=="releases"&&selection.busy) cancel()
         detailOrigin=origin
         update {it.copy(remotePlayback=onTv,downloadSelection=download,releaseSeason=season,releaseEpisode=episode)}
         prepare()

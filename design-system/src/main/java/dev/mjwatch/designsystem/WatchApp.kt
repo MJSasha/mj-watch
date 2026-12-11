@@ -1374,6 +1374,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     onLoadMore:()->Unit={model.loadMore()},
     onRetrySearch:()->Unit=model::retryReleaseSearch,
     menuFocus:FocusRequester=FocusRequester.Default,
+    searchPending:Boolean=s.busy,
 ) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val preferences=LocalContext.current.getSharedPreferences("playback-preferences",0)
@@ -1400,8 +1401,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
     }
     var focusInitialRelease by rememberSaveable {mutableStateOf(tv&&detailHeader==null)}
+    var initialRelease by remember(s.query,s.selectedMetadata?.id) {mutableStateOf<String?>(null)}
     val releaseScroll=rememberLazyListState()
-    if(s.busy) {
+    if(s.busy&&s.results.isEmpty()) {
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
             LoadingIndicator(appText(R.string.watch_finding_releases))
             Action(appText(R.string.watch_cancel),tv,secondary=true) {model.back()}
@@ -1452,13 +1454,18 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val (collections,individual)=remember(allReleases,collectionIds) {allReleases.partition {it.id in collectionIds}}
     var collectionsExpanded by rememberSaveable(movie?.id) {mutableStateOf(false)}
     val releases=if(collectionsExpanded) allReleases else individual
+    LaunchedEffect(releases,focusInitialRelease) {
+        if(focusInitialRelease&&initialRelease==null) {
+            initialRelease=s.selected?.id?.takeIf {id -> releases.any {it.id==id}} ?: releases.firstOrNull()?.id
+        }
+    }
     val speedCheck=rememberReleaseSpeedCheck(model,s.config,listOf(s.query,s.selectedMetadata?.id,currentFilters,collectionsExpanded),
-        releases,enabled=!filtering,runtimeMinutes=s.selectedMetadata?.runtimeMinutes,
+        releases,enabled=!filtering&&!searchPending,runtimeMinutes=s.selectedMetadata?.runtimeMinutes,
         season=playbackSeason,episode=s.releaseEpisode.takeIf { playbackSeason==s.releaseSeason })
     val recommended=speedCheck.recommended(releases)
     val pageCursor=s.nextReleaseCursor.takeUnless {movie!=null&&individual.isEmpty()}
     LoadReleasePageOnScroll(releaseScroll,pageCursor,releases,
-        !filtering&&options===indexedOptions&&!s.loadingMore&&s.failures.isEmpty(),onLoadMore)
+        !filtering&&!searchPending&&options===indexedOptions&&!s.loadingMore&&s.failures.isEmpty(),onLoadMore)
     val seasons=options?.seasons.orEmpty()
     val voices=options?.voices.orEmpty()
     val sourceChoices=listOf(appText(R.string.watch_all_sources))+options?.sources.orEmpty()
@@ -1522,7 +1529,6 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         } else LazyColumn(Modifier.weight(1f).testTag("release-list").then(if(tv) Modifier.focusRestorer() else Modifier),state=releaseScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp+if(showActions) 0.dp else navigationClearance)) {
             if(detailHeader!=null) item(key="detail-header") {detailHeader()}
             if(scrollingHeader && sourceStatus==null) item(key="release-filters-header") {Box(Modifier.padding(horizontal=detailInset)) {header()}}
-            val initialRelease=s.selected?.id?.takeIf {id -> releases.any {it.id==id}} ?: releases.firstOrNull()?.id
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
                 ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
                     speed=speedCheck.results[r],checkingSpeed=r in speedCheck.pending,recommended=r==recommended) {
@@ -1545,6 +1551,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             }
             if(collectionsExpanded) items(collections.filterNot { it==recommended },key={it.id}) {releaseRow(it)}
             if(sourceStatus!=null) item {Box(Modifier.padding(horizontal=detailInset)) {sourceStatus()}}
+            else if(searchPending) item(key="release-search-progress") {
+                LoadingIndicator(appText(R.string.watch_finding_releases),Modifier.padding(horizontal=detailInset))
+            }
             else if(s.more||pageCursor!=null||s.loadingMore) item(key=releasePageFooter(pageCursor)) {
                 Box(Modifier.padding(horizontal=detailInset)) {ReleasePageAction(s.copy(nextReleaseCursor=pageCursor),tv,onLoadMore,onRetrySearch)}
             }

@@ -1,6 +1,8 @@
 package dev.mjwatch.core
 
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.*
@@ -161,12 +163,16 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
         require(config.hasSearchIndexerIds()) {appTextOr(R.string.core_enter_numeric_prowlarr_indexer_ids, "Укажите числовые ID индексаторов Prowlarr")}
         return config.searchIndexerIds().ifEmpty {listOf("all")}
     }
-    private suspend fun managedSearch(api:ManagedApi,query:String,cursor:String?=null):JSONObject {
+    private suspend fun managedSearch(api:ManagedApi,query:String,cursor:String?=null,
+        onProgress:(suspend (List<Release>)->Unit)?=null):JSONObject {
         val encoded=java.net.URLEncoder.encode(query,"UTF-8")
         val next=cursor?.let {"&cursor="+java.net.URLEncoder.encode(it,"UTF-8")}.orEmpty()
         val raw=if(config.releaseSearchMode==ReleaseSearchMode.Raw) "&raw=1" else ""
         try {
-            val result=api.authorized("search/releases?query=$encoded&pageSize=20&provider=prowlarr$raw$next")
+            val path="search/releases?query=$encoded&pageSize=20&provider=prowlarr$raw$next"
+            val result=if(onProgress!=null&&cursor==null&&query.isNotBlank()) {
+                api.progressiveReleaseSearch("$path&progress=1") {partial -> onProgress(prowlarrReleases(partial))}
+            } else api.authorized(path)
             check(result.optString("provider")=="prowlarr") {
                 appTextOr(R.string.core_update_mjwatch_server_to_search_for_releases, "Обновите сервер MJWatch для поиска раздач.")
             }
@@ -215,20 +221,29 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
         sources.forEach { capabilities(it) }; return appTextOr(R.string.core_verified_sources, "${if(config.releaseApi=="prowlarr") "Prowlarr" else "Torznab"}: проверено источников ${sources.size}", if(config.releaseApi=="prowlarr") "Prowlarr" else "Torznab", sources.size)
     }
     override suspend fun search(query: String): SearchResult = searchPage(query)
-    suspend fun searchPage(query:String,page:Int=0,onlySources:Set<String>?=null,cursor:String?=null):SearchResult = supervisorScope {
-        val selected=sources.filter {onlySources==null||it in onlySources}
+    suspend fun searchPage(query:String,page:Int=0,onlySources:Set<String>?=null,cursor:String?=null,
+        onProgress:(suspend (List<Release>)->Unit)?=null):SearchResult = supervisorScope {
+        val selected=sources.filter {internalSearch!=null||onlySources==null||it in onlySources}
         require(selected.isNotEmpty()) {appTextOr(R.string.core_add_indexers_in_settings, "Добавьте индексаторы в настройках")}
         val managedTimeout=40_000L
         val responses=java.util.concurrent.ConcurrentHashMap<String,SearchResult>()
+        val progressLock=Mutex()
+        fun releases(results: List<SearchResult>) = results.flatMap {it.releases}.distinctBy {
+            if(config.releaseSearchMode==ReleaseSearchMode.Raw) it.id else it.hash ?: it.id
+        }
         val jobs=selected.map {source -> async {permits.withPermit {
             val started=System.nanoTime()
             val result=try {withTimeout(if(internalSearch!=null) managedTimeout else 20_000) {
                 if(internalSearch!=null) {
                     if(page>0&&cursor==null) return@withTimeout SearchResult(emptyList())
-                    val data=managedSearch(internalSearch,query,cursor)
+                    val data=managedSearch(internalSearch,query,cursor,onProgress)
                     val next=data.optString("nextCursor").takeIf {it.isNotBlank()}
                     val releases=prowlarrReleases(data)
-                    return@withTimeout SearchResult(releases,more=next!=null,nextCursor=next)
+                    val failures=data.optJSONArray("failedTrackers")?.let { trackers ->
+                        (0 until trackers.length()).map { appTextOr(R.string.core_release_tracker_failed,
+                            "${trackers.getString(it)}: Не удалось получить раздачи", trackers.getString(it)) }
+                    }.orEmpty()
+                    return@withTimeout SearchResult(releases,failures,more=next!=null,nextCursor=next)
                 }
                 val cap=capabilities(source)
                 if(page>0&&!cap.offset) return@withTimeout SearchResult(emptyList())
@@ -245,7 +260,11 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
                 diagnostics?.failure(Diagnostics.Event.RELEASE_SEARCH,e,(System.nanoTime()-started)/1_000_000)
                 SearchResult(emptyList(),listOf("$source: ${safeError(e)}"))
             }
-            responses[source]=result
+            if(onProgress==null||internalSearch!=null) responses[source]=result
+            else progressLock.withLock {
+                responses[source]=result
+                if(result.releases.isNotEmpty()) onProgress(releases(selected.mapNotNull {responses[it]}))
+            }
         }}}
         val complete=withTimeoutOrNull(if(internalSearch!=null) managedTimeout else 25_000) {jobs.awaitAll();true}==true
         if(!complete) {
@@ -254,9 +273,7 @@ class TorznabRepository(private val config: Config, private val apiKey: String, 
         }
         jobs.forEach {it.join()}
         val results=selected.map {responses[it] ?: SearchResult(emptyList(),listOf(appTextOr(R.string.core_the_search_deadline_expired, "$it: Общий срок поиска истёк", it)))}
-        SearchResult(results.flatMap {it.releases}.distinctBy {
-            if(config.releaseSearchMode==ReleaseSearchMode.Raw) it.id else it.hash ?: it.id
-        },results.flatMap {it.failures},
+        SearchResult(releases(results),results.flatMap {it.failures},
             results.any {it.more},results.firstNotNullOfOrNull {it.nextCursor})
     }
     suspend fun resolve(release: Release, managedApi: ManagedApi? = null): TorrentInput {

@@ -259,4 +259,5 @@
     <string name="core_release_voice_original">Original</string>
     <string name="core_expected_torznab_caps_xml">Expected Torznab caps XML.</string>
     <string name="core_prowlarr_tracker_update_failed">Prowlarr did not confirm the change. Refresh the tracker list.</string>
+    <string name="core_release_tracker_failed">%1$s: Couldn’t fetch releases</string>
 </resources>

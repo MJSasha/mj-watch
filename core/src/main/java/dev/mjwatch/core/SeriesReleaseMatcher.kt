@@ -16,7 +16,8 @@ class SeriesReleaseMatcher(series: Metadata, private val strict: Boolean = false
 
     fun rank(releases: List<Release>): List<Release> = releases.mapNotNull { release ->
         match(release)?.let { release to it }
-    }.sortedBy { it.second }.map { it.first }.distinctBy { it.hash ?: it.id }
+    }.sortedWith(compareBy<Pair<Release, SeriesMatch>> { it.second }.thenByDescending { it.first.seeds ?: -1 })
+        .map { it.first }.distinctBy { it.hash ?: it.id }
 
     private fun match(release: Release): SeriesMatch? {
         if (release.categories.any { it in 1000..1999 || it == 4050 }) return null
