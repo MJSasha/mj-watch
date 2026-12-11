@@ -47,9 +47,9 @@ import kotlinx.coroutines.launch
 internal fun OfflineScreen(config: Config, offline: Boolean = false) {
     val context = LocalContext.current
     val store = remember(context) { OfflineDownloads.get(context) }
-    val downloads by key(config.profileKey, offline) {
+    val downloads = key(config.profileKey, offline) {
         remember(store, config, offline) { store.observe(config, readyOnly = offline) }.collectAsState(initial = null)
-    }
+    }.value
     val scope = rememberCoroutineScope()
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     var error by remember { mutableStateOf("") }
@@ -118,6 +118,7 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false) {
                     modifier = Modifier.testTag("offline-delete-selected")) { Text(appText(R.string.watch_delete_1, selected.size)) }
             }
         }
+        val listError = error
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 320.dp),
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("offline-list"),
@@ -125,8 +126,8 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (error.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            if (listError.isNotBlank()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(listError, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             val items = downloads
             if (items == null) item(span = { GridItemSpan(maxLineSpan) }) {

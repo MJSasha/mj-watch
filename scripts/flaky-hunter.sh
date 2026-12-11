@@ -14,8 +14,8 @@ failed=0
 
 for attempt in {1..5}; do
     mkdir -p "$root/$attempt"
-    if (( attempt > 1 )); then
-        # Reset Android's window, input and rotation services between attempts.
+    if (( attempt > 1 )) && [[ "$module" == app-mobile ]]; then
+        # Phone UI shards change system keyboard and rotation state.
         adb reboot
         timeout 120s bash -c '
             adb wait-for-disconnect && adb wait-for-device || exit 1

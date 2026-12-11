@@ -254,7 +254,9 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_DOWN);compose.onNodeWithTag("player-play").assertIsFocused()
         key(KeyEvent.KEYCODE_BACK)
         compose.waitUntil(5000) {var gone=false;instrumentation.runOnMainSync {gone=activity()==null};gone}
-        compose.onNodeWithText("История").assertExists()
+        compose.waitUntil("History is visible after closing playback",5000) {
+            compose.onAllNodesWithText("История").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty()
+        }
     }
     private fun withSystemController(block:(MediaController)->Unit) {
         val context=instrumentation.targetContext

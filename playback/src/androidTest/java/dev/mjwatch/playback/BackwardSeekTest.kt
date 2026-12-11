@@ -10,7 +10,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import org.json.JSONObject
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicLong
@@ -36,15 +35,21 @@ class BackwardSeekTest {
                 }
                 error("$path: $label")
             }
-            await("initial playback") {PlaybackActivity.remoteVideo()?.status=="playing"}
             val rendered=AtomicLong(-1)
+            lateinit var activity:PlaybackActivity
+            lateinit var playerView:PlayerView
             lateinit var frozenFrame:View
-            scenario.onActivity {activity->
+            scenario.onActivity {current->
+                activity=current
                 val content=activity.findViewById<ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)
                 frozenFrame=content.children.filterIsInstance<VideoFreezeFrame>().single()
                 var parent:View=content
                 while(parent !is PlayerView) parent=parent.parent as View
-                val player=parent.player as ExoPlayer
+                playerView=parent
+            }
+            await("initial playback") {activity.firstFrameSeen && playerView.player?.isPlaying==true}
+            scenario.onActivity {
+                val player=playerView.player as ExoPlayer
                 player.setVideoFrameMetadataListener {timestamp,_,_,_->rendered.set(timestamp)}
                 player.seekTo(minOf(12_000,player.duration-1_000))
             }
@@ -55,7 +60,7 @@ class BackwardSeekTest {
                 activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_MEDIA_REWIND))
             }
             await("new earlier frame after rewinding") {
-                rendered.get() in 0 until before-2_000_000 && PlaybackActivity.remoteVideo()?.status=="playing"
+                rendered.get() in 0 until before-2_000_000 && playerView.player?.isPlaying==true
             }
             val earlier=rendered.get()
             await("live video continues advancing") {rendered.get()>earlier+250_000&&frozenFrame.visibility==View.GONE}
