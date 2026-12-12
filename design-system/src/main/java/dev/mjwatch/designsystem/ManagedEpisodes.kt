@@ -90,8 +90,7 @@ private fun episodeStill(path: String, config: Config): String? {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ManagedEpisodes(
     item: Metadata, config: Config, model: WatchModel, tv: Boolean, progress: List<Progress> = emptyList(),
-    chooseEpisode: Boolean, restoreEpisode: Int?, menuFocus: FocusRequester,
-    resumeAfter: EpisodeNumber? = null,
+    restoreEpisode: Int?, menuFocus: FocusRequester,
     onFocusPlaced: () -> Unit, onOpenEpisode: (Int) -> Unit,
     header: @Composable () -> Unit = {}
 ) {
@@ -149,31 +148,8 @@ private fun episodeStill(path: String, config: Config): String? {
         val firstEpisodeFocus = remember { FocusRequester() }
         val scope = rememberCoroutineScope()
         val returnFocus = remember { FocusRequester() }
-        LaunchedEffect(tv, chooseEpisode, resumeAfter, restoreEpisode, season, seasons, episodes, message, groups) {
-            if (chooseEpisode && season != null) {
-                val watchedEpisode = resumeAfter?.episode
-                val watchedSeason = resumeAfter?.season ?: seasons?.firstOrNull()
-                if (watchedEpisode != null && watchedSeason != null && watchedSeason in seasons.orEmpty()) {
-                    val watchedSeasonEpisodes = catalog.episodes.get(watchedSeason)
-                    val targetSeason = if (watchedSeasonEpisodes?.none { it.number > watchedEpisode } == true) {
-                        seasons?.firstOrNull { it > watchedSeason } ?: watchedSeason
-                    } else watchedSeason
-                    if (season != targetSeason) {
-                        season = targetSeason
-                        return@LaunchedEffect
-                    }
-                    if (episodes == null && message.isBlank()) return@LaunchedEffect
-                    val next = episodes?.firstOrNull { targetSeason != watchedSeason || it.number > watchedEpisode }
-                    if (next != null) {
-                        onFocusPlaced()
-                        releases(next)
-                        return@LaunchedEffect
-                    }
-                }
-                listState.scrollToItem(1)
-                if (tv) withFrameNanos {}
-                if (!tv || seasonFocus.requestFocus()) onFocusPlaced()
-            } else if (tv && restoreEpisode != null && groups.isNotEmpty()) {
+        LaunchedEffect(tv, restoreEpisode, season, groups) {
+            if (tv && restoreEpisode != null && groups.isNotEmpty()) {
                 val row = groups.indexOfFirst { episodes -> episodes.any { it.number == restoreEpisode } }
                 if (row < 0) {
                     listState.scrollToItem(1)
@@ -287,7 +263,10 @@ private fun episodeStill(path: String, config: Config): String? {
                                     if (position != null && !position.completed && position.positionMs > 0) {
                                         if (tv) onOpenEpisode(episode.number)
                                         model.resume(position)
-                                    } else releases(episode)
+                                    } else season?.let { number ->
+                                        if (tv) onOpenEpisode(episode.number)
+                                        model.watchAutomatically(item, season = number, episode = episode.number)
+                                    }
                                 })
                         }
                         repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
@@ -309,7 +288,10 @@ private fun episodeStill(path: String, config: Config): String? {
                 }
                 Action(appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth(), secondary = true, icon = Icons.Outlined.Cast) {
                     val receiver = model.remote.value
-                    if (receiver.canLaunch && receiver.profileKey == config.profileKey) releases(episode, targetId = receiver.target?.id)
+                    if (receiver.canLaunch && receiver.profileKey == config.profileKey) {
+                        menu = null
+                        season?.let { model.watchAutomatically(item, season = it, episode = episode.number, onTv = true) }
+                    }
                     else { menu = null; connectFor = episode }
                 }
             }

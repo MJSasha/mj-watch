@@ -33,25 +33,18 @@ class VerticalFlowTest {
     compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("hero-open"))
     capture("home")
     compose.onNodeWithTag("hero-open").performClick()
-    compose.onNodeWithTag("detail-sources").assertExists()
+    compose.onNodeWithTag("detail-watch").assertExists()
     capture("detail")
-    compose.onNodeWithTag("detail-sources").performClick()
-    compose.onNodeWithTag("release-list").performScrollToNode(hasText("Тихая орбита • тестовое видео 720p"))
-    compose.onNodeWithText("Тихая орбита • тестовое видео 720p").performClick()
-    compose.onNodeWithTag("source-continue").assertIsDisplayed()
-    compose.onNodeWithTag("source-continue").performClick()
-
-    compose.waitUntil(10000) {compose.onAllNodesWithTag("file-list").fetchSemanticsNodes().isNotEmpty()}
-    capture("files")
-    compose.onNodeWithTag("file-3").performClick()
-    compose.onNodeWithText("Смотреть",substring=true).performClick()
+    compose.onNodeWithTag("detail-watch").performClick()
     val instrumentation=InstrumentationRegistry.getInstrumentation()
-    var seen=false; val deadline=System.currentTimeMillis()+20000
-    while(!seen&&System.currentTimeMillis()<deadline) {
-      instrumentation.runOnMainSync {seen=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<PlaybackActivity>().any {it.firstFrameSeen}}
-      Thread.sleep(200)
+    compose.waitUntil("Media3 first-frame callback", 20000) {
+      var seen = false
+      instrumentation.runOnMainSync {
+        seen = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+          .filterIsInstance<PlaybackActivity>().any { it.firstFrameSeen }
+      }
+      seen
     }
-    Assert.assertTrue("Media3 first-frame callback",seen)
     UiDevice.getInstance(instrumentation).wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)got it"))),1500)?.click()
     compose.mainClock.advanceTimeBy(500)
     compose.onNodeWithContentDescription("Пауза").performClick()

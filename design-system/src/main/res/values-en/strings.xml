@@ -4,12 +4,7 @@
     <string name="app_language_title">App language</string>
     <string name="app_language_system">System default</string>
     <string name="app_language_close">Close</string>
-    <string name="watch_party_join_room">Join a room</string>
-    <string name="watch_party_join_hint">Enter the eight digits from Watch together in another viewer’s player on this server.</string>
-    <string name="watch_party_code">Room code</string>
-    <string name="watch_party_joining">Joining…</string>
-    <string name="watch_party_join">Join</string>
-    <string name="watch_party_code_invalid">Room not found. Check the code or ask for a new one.</string>
+    <string name="watch_party_code_invalid">Room not found. Ask for a new invitation link.</string>
     <string name="watch_party_full">There are already eight viewers in this room.</string>
     <string name="watch_party_already_hosting">This room is already open on this device.</string>
     <string name="watch_party_update_server">Update your MJWatch server to watch together.</string>
@@ -17,5 +12,14 @@
     <string name="watch_party_join_failed">Couldn’t join. Check your connection and try again.</string>
     <string name="watch_party_bad_link">This room link is invalid. Ask for a new invitation.</string>
     <string name="watch_party_same_server">Sign in to the server hosting the room, then open the link again.</string>
-    <string name="watch_party_header">Watch together</string>
+    <string name="watch_play_first_episode">Watch the first episode</string>
+    <string name="watch_auto_finding">Finding your video</string>
+    <string name="watch_auto_finding_hint">Gathering options from available sources.</string>
+    <string name="watch_auto_choosing">Choosing a match</string>
+    <string name="watch_auto_choosing_hint">Checking the title and picking a video to play.</string>
+    <string name="watch_auto_connecting">Getting your video ready</string>
+    <string name="watch_auto_connecting_hint">The player will open as soon as the video is ready.</string>
+    <string name="watch_auto_try_again">Could not start playback</string>
+    <string name="watch_auto_no_video">No suitable video found. You can choose a release manually.</string>
+    <string name="watch_auto_search_unavailable">Sources are temporarily unavailable. Try again.</string>
 </resources>

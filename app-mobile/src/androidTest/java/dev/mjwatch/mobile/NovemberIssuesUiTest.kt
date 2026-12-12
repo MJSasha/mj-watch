@@ -112,7 +112,7 @@ class NovemberIssuesUiTest {
             server.shutdown()
         }
     }
-    @Test fun slowTrackerCanMoveAReleaseAboveTheFirstResults() {
+    @Test fun slowTrackerStillShowsPartialResultsDuringManualSpeedCheck() {
         val m = model()
         val allowSlow = CountDownLatch(1)
         val first = "Sintel 1080p First"
@@ -148,8 +148,13 @@ class NovemberIssuesUiTest {
             compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null)); m.findReleases() }
             val list = compose.onNodeWithTag("release-list")
             val firstSpeed = hasContentDescription("Мбит/с, низкая скорость", substring = true)
-            val betterSpeed = hasContentDescription("Мбит/с, хорошая скорость", substring = true)
             try {
+                compose.waitUntil(10_000) { m.state.value.results.any { it.title == first } }
+                val release = m.state.value.results.first { it.title == first }
+                val button = "release-speed-${release.id}"
+                list.performScrollToNode(hasTestTag(button))
+                Assert.assertEquals(0, fastAdds.get())
+                compose.onNodeWithTag(button).performClick()
                 compose.waitUntil(12_000) { compose.onAllNodes(firstSpeed).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText(first).assertIsDisplayed()
                 list.performScrollToNode(hasContentDescription("Ищем раздачи…"))
@@ -157,22 +162,19 @@ class NovemberIssuesUiTest {
                 capture("release-search-partial")
             } finally { allowSlow.countDown() }
             compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 2 }
-            compose.waitUntil(10_000) { compose.onAllNodes(betterSpeed).fetchSemanticsNodes().isNotEmpty() }
             list.performScrollToNode(hasText(better))
-            val top = compose.onNodeWithText(better).fetchSemanticsNode().boundsInRoot.top
-            assertThatReleaseIsBelow(list, first, top)
-            compose.onNode(firstSpeed).assertIsDisplayed()
+            compose.onNodeWithText(better).assertIsDisplayed()
             Assert.assertEquals(1, fastAdds.get())
             compose.onNodeWithContentDescription("Ищем раздачи…").assertDoesNotExist()
-            capture("release-search-ranked")
+            capture("release-search-loaded")
         }
     }
 
-    @Test fun speedCheckStartsAutomaticallyAndRanksWithoutABadge() {
+    @Test fun speedCheckRunsOnlyOnClickAndKeepsReleaseOrder() {
         val m = model()
         val names = listOf("Sintel 1080p A", "Sintel 1080p B", "Sintel 1080p C")
-        val speeds = listOf(250_000, 1_250_000, 2_000_000)
         val hashes = names.indices.map { (it + 1).toString().repeat(40) }
+        val probed = java.util.concurrent.LinkedBlockingQueue<String>()
         val allowProbe = CountDownLatch(1)
         okhttp3.mockwebserver.MockWebServer().use { server ->
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
@@ -183,12 +185,12 @@ class NovemberIssuesUiTest {
                         request.path?.startsWith("/stream/") == true -> response.setResponseCode(206).setBody("video")
                         request.path == "/torrents" -> {
                             val body = org.json.JSONObject(request.body.readUtf8())
-                            if (body.optString("action") == "add" && !allowProbe.await(10, TimeUnit.SECONDS)) {
-                                return response.setResponseCode(503)
-                            }
                             val hash = body.optString("hash").ifEmpty { body.getString("link").substringAfter("urn:btih:") }
-                            val speed = speeds[hashes.indexOf(hash)]
-                            response.setBody("""{"hash":"$hash","download_speed":$speed,"file_stats":[{"id":1,"path":"Sintel.mkv","length":67108864}]}""")
+                            if (body.optString("action") == "add") {
+                                probed.add(hash)
+                                if (!allowProbe.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
+                            }
+                            response.setBody("""{"hash":"$hash","download_speed":2000000,"file_stats":[{"id":1,"path":"Sintel.mkv","length":67108864}]}""")
                         }
                         else -> response.setBody(names.zip(hashes).joinToString("", "<rss><channel>", "</channel></rss>") { (name, hash) ->
                             "<item><title>$name</title><link>magnet:?xt=urn:btih:$hash</link></item>"
@@ -204,39 +206,102 @@ class NovemberIssuesUiTest {
             compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 3 }
 
             val list = compose.onNodeWithTag("release-list")
+            val first = m.state.value.results.first()
+            val target = m.state.value.results.last()
+            val speedButton = "release-speed-${target.id}"
+            list.performScrollToIndex(0)
+            val firstCard = compose.onNodeWithText(first.title)
+            val initialTop = firstCard.fetchSemanticsNode().boundsInRoot.top
             try {
-                val checking = hasContentDescription("Проверяем скорость")
-                list.performScrollToNode(checking)
-                compose.onAllNodes(checking).onFirst().assertIsDisplayed()
-                compose.onNodeWithText("Проверить скорость").assertDoesNotExist()
+                list.performScrollToNode(hasTestTag(speedButton))
+                compose.onNodeWithTag(speedButton).assertIsDisplayed()
+                compose.onNodeWithContentDescription("Проверяем скорость").assertDoesNotExist()
+                Assert.assertNull(probed.poll(1, TimeUnit.SECONDS))
+                compose.onNodeWithTag(speedButton).performClick()
+                compose.waitUntil(10_000) { probed.isNotEmpty() }
+                Assert.assertEquals(target.magnet!!.substringAfterLast(':'), probed.remove())
+                compose.onNodeWithContentDescription("Проверяем скорость").assertIsDisplayed()
                 capture("release-speed-checking")
             } finally {
                 allowProbe.countDown()
             }
             val goodSpeed = hasContentDescription("Мбит/с, хорошая скорость", substring = true)
-            compose.waitUntil(15_000) {
-                compose.onAllNodes(goodSpeed).fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithContentDescription("Проверяем скорость").fetchSemanticsNodes().isEmpty()
-            }
-            list.performScrollToNode(hasText(names.last()))
-            val top = compose.onNodeWithText(names.last()).fetchSemanticsNode().boundsInRoot.top
-            assertThatReleaseIsBelow(list, names.first(), top)
-            list.performScrollToNode(goodSpeed)
+            compose.waitUntil(15_000) { compose.onAllNodes(goodSpeed).fetchSemanticsNodes().isNotEmpty() }
             compose.onNode(goodSpeed).assertIsDisplayed()
-            compose.onNodeWithText("Рекомендуем").assertDoesNotExist()
-            capture("release-speed-ranked")
-            for (rating in listOf("средняя", "низкая")) {
-                val speed = hasContentDescription("Мбит/с, $rating скорость", substring = true)
-                list.performScrollToNode(speed)
-                compose.onNode(speed).assertIsDisplayed()
-            }
-            compose.onNodeWithContentDescription("Проверяем скорость").assertDoesNotExist()
+            capture("release-speed-measured")
+            list.performScrollToIndex(0)
+            Assert.assertEquals(initialTop, firstCard.fetchSemanticsNode().boundsInRoot.top, 1f)
+            Assert.assertNull(probed.poll(1, TimeUnit.SECONDS))
         }
     }
 
-    private fun assertThatReleaseIsBelow(list: SemanticsNodeInteraction, title: String, top: Float) {
-        list.performScrollToNode(hasText(title))
-        Assert.assertTrue(compose.onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top > top)
+    @Test fun watchWaitsForAllSourcesAndPlaysTheBestMatch() {
+        val m = model()
+        val video = InstrumentationRegistry.getInstrumentation().targetContext.assets.open("demo.mp4").use { it.readBytes() }
+        val slow = CountDownLatch(1)
+        val prepare = CountDownLatch(1)
+        val added = java.util.concurrent.LinkedBlockingQueue<String>()
+        val bestHash = "2".repeat(40)
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                    val response = okhttp3.mockwebserver.MockResponse()
+                    val query = request.requestUrl?.queryParameter("q")
+                    return when {
+                        request.requestUrl?.queryParameter("t") == "caps" -> response.setBody("<caps/>")
+                        request.path?.startsWith("/stream/") == true -> response.setBody(okio.Buffer().write(video))
+                        request.path == "/torrents" -> {
+                            val input = org.json.JSONObject(request.body.readUtf8())
+                            val hash = input.optString("link").substringAfterLast(':')
+                            added.add(hash)
+                            if (!prepare.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
+                            response.setBody("""{"hash":"$hash","file_stats":[{"id":17,"path":"Sintel.mp4","length":${video.size}}]}""")
+                        }
+                        else -> {
+                            val broad = query == "Sintel"
+                            if (broad && !slow.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
+                            val hash = if (broad) bestHash else "1".repeat(40)
+                            val seeds = if (broad) 50 else 2
+                            response.setBody("""<rss><channel><item><title>Sintel (2010) 1080p</title><link>magnet:?xt=urn:btih:$hash</link><attr name="seeders" value="$seeds"/></item></channel></rss>""")
+                        }
+                    }
+                }
+            }
+            val url = server.url("/").toString().trimEnd('/')
+            runBlocking { Settings(compose.activity).save(config.copy(connectionMode = "direct", demo = false, jackett = url,
+                torrServer = url, releaseApi = "prowlarr", indexers = "2", localHttp = true)) }
+            compose.waitUntil(10_000) { m.state.value.config.torrServer == url }
+            compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null, year = 2010)) }
+            try {
+                compose.onNodeWithTag("detail-watch").performClick()
+                compose.onNodeWithText("Ищем видео").assertIsDisplayed()
+                capture("auto-play-finding")
+                Assert.assertTrue("No torrent may be added during search", added.isEmpty())
+                slow.countDown()
+                compose.waitUntil(10_000) { added.isNotEmpty() }
+                Assert.assertEquals(bestHash, added.remove())
+                compose.onNodeWithText("Готовим видео").assertIsDisplayed()
+                capture("auto-play-connecting")
+            } finally {
+                slow.countDown()
+                prepare.countDown()
+            }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            var player: dev.mjwatch.playback.PlaybackActivity? = null
+            compose.waitUntil(20_000) {
+                instrumentation.runOnMainSync {
+                    player = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                        .filterIsInstance<dev.mjwatch.playback.PlaybackActivity>()
+                        .firstOrNull { it.firstFrameSeen }
+                }
+                player != null
+            }
+            instrumentation.runOnMainSync {
+                Assert.assertEquals(17, player!!.intent.getIntExtra("fileId", -1))
+                player!!.finish()
+            }
+        }
     }
 
     @Test fun serverOverviewAdaptsToBothThemes() {

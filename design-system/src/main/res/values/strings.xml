@@ -6,12 +6,7 @@
     <string name="app_language_close">Закрыть</string>
     <string name="app_language_english" translatable="false">English</string>
     <string name="app_language_russian" translatable="false">Русский</string>
-    <string name="watch_party_join_room">Войти в комнату</string>
-    <string name="watch_party_join_hint">Введите 8 цифр из меню «Совместный просмотр» в плеере другого зрителя на этом сервере.</string>
-    <string name="watch_party_code">Код комнаты</string>
-    <string name="watch_party_joining">Подключаемся…</string>
-    <string name="watch_party_join">Войти</string>
-    <string name="watch_party_code_invalid">Комната не найдена. Проверьте код или попросите новый.</string>
+    <string name="watch_party_code_invalid">Комната не найдена. Попросите новую ссылку.</string>
     <string name="watch_party_full">В комнате уже 8 зрителей.</string>
     <string name="watch_party_already_hosting">Эта комната уже открыта на этом устройстве.</string>
     <string name="watch_party_update_server">Обновите сервер MJWatch для совместного просмотра.</string>
@@ -19,5 +14,14 @@
     <string name="watch_party_join_failed">Не удалось войти. Проверьте подключение и попробуйте снова.</string>
     <string name="watch_party_bad_link">Ссылка на комнату повреждена. Попросите отправить новую.</string>
     <string name="watch_party_same_server">Войдите в аккаунт на сервере, где открыта комната, и снова нажмите ссылку.</string>
-    <string name="watch_party_header">Совместный просмотр</string>
+    <string name="watch_play_first_episode">Смотреть первую серию</string>
+    <string name="watch_auto_finding">Ищем видео</string>
+    <string name="watch_auto_finding_hint">Собираем варианты из доступных источников.</string>
+    <string name="watch_auto_choosing">Выбираем подходящий вариант</string>
+    <string name="watch_auto_choosing_hint">Сверяем название и выбираем видео для просмотра.</string>
+    <string name="watch_auto_connecting">Готовим видео</string>
+    <string name="watch_auto_connecting_hint">Откроем плеер, как только видео будет готово.</string>
+    <string name="watch_auto_try_again">Не удалось начать просмотр</string>
+    <string name="watch_auto_no_video">Подходящее видео не найдено. Можно выбрать раздачу вручную.</string>
+    <string name="watch_auto_search_unavailable">Источники временно недоступны. Попробуйте ещё раз.</string>
 </resources>

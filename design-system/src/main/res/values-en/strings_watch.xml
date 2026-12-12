@@ -70,7 +70,7 @@
     <string name="watch_about_the_series">"About the series"</string>
     <string name="watch_about_the_movie">"About the movie"</string>
     <string name="watch_continue">"Continue"</string>
-    <string name="watch_all_history">"All history"</string>
+    <string name="watch_continue_see_all">"See all"</string>
     <string name="watch_retry_search">"Retry search"</string>
     <string name="watch_loading_releases">"Loading releases…"</string>
     <string name="watch_load_more">"Load more"</string>
@@ -91,14 +91,8 @@
     <string name="watch_cached_results">"Cached results"</string>
     <string name="watch_tmdb_rating_1_out_of_10">"TMDB rating %1$s out of 10"</string>
     <string name="watch_all_sources">"All sources"</string>
-    <string name="watch_any_seeder_count">"Any seeder count"</string>
-    <string name="watch_any_language">"Any language"</string>
     <string name="watch_finding_releases">"Finding releases…"</string>
     <string name="watch_has_seeders">"Has seeders"</string>
-    <string name="watch_0_seeders">"0 seeders"</string>
-    <string name="watch_seeder_count_unknown_2">"Seeder count unknown"</string>
-    <string name="watch_russian_in_title">"Russian in title"</string>
-    <string name="watch_russian_not_listed">"Russian not listed"</string>
     <string name="watch_quality">"Quality"</string>
     <string name="watch_season">"Season"</string>
     <string name="watch_all_seasons">"All seasons"</string>
@@ -107,9 +101,7 @@
     <string name="watch_any_voice_track">"Any voice track"</string>
     <string name="watch_inferred_from_the_release_title_check_the">"Inferred from the release title. Check the tracks in the player."</string>
     <string name="watch_source">"Source"</string>
-    <string name="watch_seeders">"Seeders"</string>
     <string name="watch_language">"Language"</string>
-    <string name="watch_language_is_inferred_from_the_release_title">"Language is inferred from the release title. Check audio tracks in the player."</string>
     <string name="watch_filters">"Filters"</string>
     <string name="watch_filters_1">"Filters · %1$s"</string>
     <string name="watch_clear_all">"Clear all"</string>
@@ -582,6 +574,8 @@
     <string name="watch_undo">Undo</string>
     <string name="watch_search_finds_releases_to_watch">Release search finds torrents by title.</string>
     <string name="watch_measuring_release_speed">Checking speed</string>
+    <string name="watch_check_release_speed">Check speed</string>
+    <string name="watch_retry_release_speed">Could not measure speed. Retry</string>
     <string name="watch_release_speed_mbps">%1$.1f Mbps</string>
     <string name="watch_release_speed_accessibility">%1$s, %2$s speed</string>
     <string name="watch_release_speed_poor">low</string>

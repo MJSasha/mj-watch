@@ -1,5 +1,7 @@
 package dev.mjwatch.tv
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -26,6 +28,7 @@ class WatchPartyTest {
     private val context get() = instrumentation.targetContext
     private val device get() = UiDevice.getInstance(instrumentation)
     private lateinit var host: ManagedApi
+    private lateinit var invitationLink: String
     private lateinit var code: String
 
     @get:Rule(order = 0)
@@ -50,6 +53,7 @@ class WatchPartyTest {
             code = host.authorized("watch-party", "POST", JSONObject().put("handle", handle)
                 .put("title", "Тихая орбита").put("filename", "movie.mp4").put("positionMs", 2500)
                 .put("file", 17).put("speed", 1)).getString("code")
+            invitationLink = watchPartyInvitationLink(config.serverId, code)
             context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
             Settings(context).save(config)
             Settings(context).destination("home")
@@ -60,29 +64,33 @@ class WatchPartyTest {
 
     @After fun closePlayer() = instrumentation.runOnMainSync { PlaybackActivity.stopActivePlayback() }
 
-    @Test fun remoteControlCanJoinAndResumeWithNoSpecialPermissions() {
+    @Test fun invitationOpensRoomAndRemoteControlCanResume() {
         ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java].page("settings") }
         val playbackTab = ui.onNode(hasText("Воспроизведение") and hasClickAction())
         playbackTab.performSemanticsAction(SemanticsActions.RequestFocus)
         playbackTab.assertIsSelected()
-        ui.waitUntil(10_000) { ui.onAllNodesWithTag("watch-party-entry").fetchSemanticsNodes().isNotEmpty() }
-        val entry = ui.onNodeWithTag("watch-party-entry")
-        entry.performSemanticsAction(SemanticsActions.RequestFocus)
-        entry.assertIsFocused()
+        ui.onNodeWithText("Предпочтительное качество").assertIsDisplayed()
+        ui.onNodeWithText("Войти в комнату").assertDoesNotExist()
         capture("01-tv-settings")
-        device.pressDPadCenter()
-        ui.onNodeWithTag("watch-party-code").assertIsFocused()
-        capture("02-tv-code-focus")
-        ui.onNodeWithTag("watch-party-code").performTextReplacement(code)
-        ui.onNode(hasText("Войти") and hasClickAction()).performSemanticsAction(SemanticsActions.RequestFocus)
-        device.pressDPadCenter()
-        ui.waitUntil(18_000) { ui.onAllNodesWithText("Комната на паузе").fetchSemanticsNodes().isNotEmpty() }
-        capture("03-tv-joined")
-        val play = ui.onNodeWithContentDescription("Воспроизвести")
-        play.performSemanticsAction(SemanticsActions.RequestFocus)
-        device.pressDPadCenter()
-        ui.waitUntil(8_000) {
-            runBlocking(Dispatchers.IO) { host.authorized("watch-party/$code").getBoolean("playing") }
+        val activity = ui.activity
+        val launchIntent = activity.intent
+        try {
+            instrumentation.runOnMainSync {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(invitationLink))
+                    .setPackage(context.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+            ui.waitUntil(18_000) { ui.onAllNodesWithText("Комната на паузе").fetchSemanticsNodes().isNotEmpty() }
+            capture("03-tv-joined")
+            val play = ui.onNodeWithContentDescription("Воспроизвести")
+            play.performSemanticsAction(SemanticsActions.RequestFocus)
+            device.pressDPadCenter()
+            ui.waitUntil(8_000) {
+                runBlocking(Dispatchers.IO) { host.authorized("watch-party/$code").getBoolean("playing") }
+            }
+        } finally {
+            // ActivityScenario tracks the original activity by its launch intent.
+            instrumentation.runOnMainSync { activity.intent = launchIntent }
         }
     }
 

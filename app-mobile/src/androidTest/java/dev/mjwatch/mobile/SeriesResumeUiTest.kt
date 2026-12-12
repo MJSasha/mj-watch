@@ -40,6 +40,19 @@ class SeriesResumeUiTest {
         db.syncDao().put(SyncEntity(config.scope,"progress",saved.key,saved.syncJson().toString(),1))
     }}
     @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+    @Test fun homeContinueLinkOpensFullContinueListAndBackReturnsHome() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(10_000) { saved in model.scopedLibrary.value.positions }
+        compose.runOnIdle { model.page("home") }
+        val link = hasText("Показать все") and hasClickAction()
+        compose.onNodeWithTag("home-list").performScrollToNode(link)
+        compose.onNode(link).performClick()
+        compose.waitUntil(5_000) { model.state.value.page == "library-continue" }
+        compose.onNodeWithTag("library-${metadata.id}").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.onNodeWithTag("home-list").assertIsDisplayed()
+    }
+
     @Test fun continueSeriesStartsSavedEpisodeAtSavedPosition()=resumeSeries(false)
     @Test fun syncedSeriesResumesWithoutDeviceLocalReleaseLink()=resumeSeries(true)
     @Test fun unavailableLegacyReleaseShowsAnErrorOnTheDetailScreen() {
@@ -52,7 +65,7 @@ class SeriesResumeUiTest {
         compose.runOnIdle {model.resume(saved.copy(key="legacy-key"))}
         compose.waitUntil(10000) {!model.state.value.busy&&model.state.value.message.isNotBlank()}
         compose.waitUntil(5000) {runCatching {compose.onNodeWithText("Сохранённая раздача недоступна. Выберите другую.").assertIsDisplayed();true}.getOrDefault(false)}
-        compose.onNodeWithTag("detail-sources").assertIsDisplayed()
+        compose.onNodeWithTag("detail-watch").assertIsDisplayed()
     }
     @Test fun completedEpisodeSurvivesBackOnPhone()=completeEpisode(mobile=true)
     @Test fun completedEpisodeSurvivesNextAndImmediateBackOnTv()=completeEpisode(mobile=false)

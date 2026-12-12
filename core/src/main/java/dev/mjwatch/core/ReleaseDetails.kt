@@ -135,3 +135,28 @@ fun seasonDownloadFiles(files: List<TorrentFile>, releaseTitle: String, season: 
         number.season == season || (number.season == null && singleSeason == season && number.episode != null)
     }.map { it.first }
 }
+
+fun automaticPlaybackFile(
+    files: List<TorrentFile>, release: Release, season: Int?, episode: Int?, demo: Boolean,
+): TorrentFile? {
+    val videos = files.filter { it.video && !it.sample && it.size > 0 && it.serverFileId > 0 }
+    if (season != null && episode != null) {
+        val matchingSeason = seasonDownloadFiles(videos, release.title, season)
+        val candidates = matchingSeason.ifEmpty {
+            if (season == 1 && seasonNumbers(release.title).isEmpty() &&
+                videos.none { episodeNumber(it.path).season != null }) videos else emptyList()
+        }
+        return candidates.filter { episodeNumber(it.path).episode == episode }.maxByOrNull { it.size }
+            ?: videos.singleOrNull()?.takeIf { file ->
+                val named = episodeNumber(release.title)
+                val actual = episodeNumber(file.path)
+                named.episode == episode && (named.season ?: 1) == season &&
+                    actual.episode == null && (actual.season == null || actual.season == season)
+            }
+    }
+    if (demo) return videos.firstOrNull()
+    videos.singleOrNull()?.let { return it }
+    if (videos.any { episodeNumber(it.path).episode != null }) return null
+    val largest = videos.sortedByDescending { it.size }.take(2)
+    return largest.firstOrNull()?.takeIf { largest.size == 2 && it.size / 2 >= largest.last().size }
+}

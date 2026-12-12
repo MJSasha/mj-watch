@@ -26,10 +26,13 @@ internal enum class LibrarySection(val route: String, private val titleId: Int) 
     }
 }
 
+enum class PlaybackPreparation { Finding, Choosing, Connecting }
+
 data class WatchState(val initializing:Boolean=true,val legacyHistoryRecords:Int=0,val page:String="home", val query:String="", val results:List<Release> = emptyList(),
     val catalogSection:CatalogSection=CatalogSection.FOR_YOU,val catalog:List<Metadata> = emptyList(),val catalogBusy:Boolean=false,val catalogMessage:String="",val metadataCached:Boolean=false,val more:Boolean=false, val metadata:List<Metadata> = emptyList(), val selectedMetadata:Metadata?=null,val resumePath:String?=null,val resumeNext:Boolean=false,val releaseSeason:Int?=null,val releaseEpisode:Int?=null, val selected:Release?=null,val handle:TorrentHandle?=null,val busy:Boolean=false,val message:String="",val failures:List<String> = emptyList(),
     val episodeTargetId:String?=null,val episodeDownload:Boolean=false,
     val nextReleaseCursor:String?=null,val loadingMore:Boolean=false,
+    val preparation:PlaybackPreparation=PlaybackPreparation.Connecting,val automaticFileId:Int?=null,
     val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",val checkJackett:String=appText(R.string.watch_not_checked),val checkTorr:String=appText(R.string.watch_not_checked),val checkingJackett:Boolean=false,val checkingTorr:Boolean=false)
 data class LibraryRemoval(
     val profileKey:String,
@@ -166,7 +169,12 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     fun preferencesChanged(){val c=state.value.config;val prefs=getApplication<Application>().getSharedPreferences("playback-preferences",0);managed.storePreferences(c);if(c.historyEnabled)viewModelScope.launch(Dispatchers.IO){managed.record(c,"preferences","profile",org.json.JSONObject().put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null)))}}
     fun legacyHandled(){update {it.copy(legacyHistoryRecords=0)}}
     fun discardDraft() {draftConfig=null;draftKey="";draftUser="";draftPassword="";draftMetadata=""}
+    private var continueOrigin = "library"
+
     fun page(page:String) {
+        if (page == LibrarySection.Continue.route) {
+            continueOrigin = if (state.value.page == "home") "home" else "library"
+        }
         detailOrigin=null
         cancel()
         showPage(page)
@@ -206,7 +214,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             playerClosed()
             return
         }
-        val target=when {isTv&&!s.configured&&s.page in setOf("managed-login","server-install","settings-server","connections")->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page=="connections" -> "settings";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;LibrarySection.fromRoute(s.page)!=null -> "library";else -> "home"}
+        val target=when {isTv&&!s.configured&&s.page in setOf("managed-login","server-install","settings-server","connections")->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page=="connections" -> "settings";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;s.page==LibrarySection.Continue.route -> continueOrigin;LibrarySection.fromRoute(s.page)!=null -> "library";else -> "home"}
         showPage(target)
     }
     fun cancel() { generation++; work?.cancel(); update { it.copy(busy=false,loadingMore=false) } }
@@ -317,7 +325,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                         }
                     }
                     val contextual=item?.takeUnless {config.demo}?.let {
-                        withContext(Dispatchers.IO) {TitleReleaseSearch.start(it,config.releaseSearchMode,fetch)}
+                        withContext(Dispatchers.IO) {TitleReleaseSearch.start(it,config.releaseSearchMode,fetch=fetch)}
                     }
                     val result=contextual?.result ?: withContext(Dispatchers.IO) {
                         val first=fetch(if(config.releaseSearchMode==ReleaseSearchMode.Raw) query else term,0,null)
@@ -420,7 +428,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         if(item.kind in setOf("movie","tv") && !config.demo) {
             val current=detailReleaseSearch.takeIf {detailSourceKey==key}
             val next=withContext(Dispatchers.IO) {
-                if(loadMore && current!=null) current.loadMore(fetch) else TitleReleaseSearch.start(item,config.releaseSearchMode,fetch)
+                if(loadMore && current!=null) current.loadMore(fetch) else TitleReleaseSearch.start(item,config.releaseSearchMode,fetch=fetch)
             }
             detailSourceKey=key
             detailReleaseSearch=next
@@ -454,7 +462,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     fun open(release:Release,focusKey:String=release.id,metadata:Metadata?=state.value.selectedMetadata?.takeIf {state.value.page in setOf("releases","search","detail")}) {
         rememberTvSearch(focusKey)
         cancel(); update { it.copy(selectedMetadata=metadata,selected=release,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,page="detail",originPage=if(it.page in listOf("search","home","library","history")||LibrarySection.fromRoute(it.page)!=null) it.page else it.originPage,focusKey=if(it.page=="releases"&&metadata!=null) it.focusKey else focusKey,handle=null,message="") }
-        val c=state.value.config
+        recordOpening(state.value.config,release,metadata)
+    }
+    private fun recordOpening(c:Config,release:Release,metadata:Metadata?) {
         viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled) {
             secrets.put("release:${c.scope}:${release.id}",release.json())
             managed.record(c,"opening",release.id,LibraryEntry(release.id,release.title,release.source,System.currentTimeMillis(),metadataId=metadata?.id).syncJson())
@@ -586,28 +596,159 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     fun prepare() = prepare(null)
 
+    private data class AutomaticPlayback(
+        val config: Config, val title: Metadata?, val release: Release?, val season: Int?, val episode: Int?,
+        val tv: Pair<String, String>?,
+    )
+    private var automaticPlayback: AutomaticPlayback? = null
+    internal val isAutomaticPreparation get() = automaticPlayback != null
+
+    internal fun watchAutomatically(
+        title: Metadata?, release: Release? = null, season: Int? = null, episode: Int? = null, onTv: Boolean = false,
+    ) {
+        val current = state.value
+        if (current.busy || title == null && release == null) return
+        val target = if (onTv) remote.value.takeIf { it.canLaunch && it.profileKey == current.config.profileKey }
+            ?.target?.let { it.id to it.instance } ?: return else null
+        detailOrigin = DetailOrigin(current.selected, current.focusKey)
+        startAutomaticPlayback(AutomaticPlayback(current.config, title, release, season, episode, target))
+    }
+
+    internal fun retryPreparation() {
+        val retry = automaticPlayback.takeIf { detailOrigin != null && it?.config == state.value.config }
+        if (retry != null) startAutomaticPlayback(retry) else prepare()
+    }
+
+    private fun startAutomaticPlayback(request: AutomaticPlayback) {
+        cancel()
+        automaticPlayback = request
+        val token = generation
+        val config = request.config
+        val target = request.tv
+        val title = request.title
+        val search = title != null && !config.demo
+        update { it.copy(page = "preparing", busy = true, message = "", handle = null, automaticFileId = null,
+            selectedMetadata = title, releaseSeason = request.season, releaseEpisode = request.episode,
+            resumePath = null, resumeNext = false, remotePlayback = target != null, downloadSelection = false,
+            preparation = if (search) PlaybackPreparation.Finding else PlaybackPreparation.Connecting) }
+        work = viewModelScope.launch {
+            try {
+                val (repository, gateway) = repositories(config)
+                val result = if (search && title != null) withTimeout(90_000) {
+                    withContext(Dispatchers.IO) {
+                        val fetch = releasePage(repository)
+                        val mode = if (config.releaseSearchMode == ReleaseSearchMode.Strict) ReleaseSearchMode.Strict
+                            else ReleaseSearchMode.Balanced
+                        var pages = TitleReleaseSearch.start(title, mode, includeBroadMovieSearch = true, fetch = fetch)
+                        while (pages.result.more) pages = pages.loadMore(fetch, continueAfterFailure = true)
+                        pages.result
+                    }
+                } else SearchResult(listOfNotNull(request.release ?: if (config.demo) {
+                    DemoReleases.items.getOrNull(if (title?.kind == "tv") 1 else 0)
+                } else null))
+                update { it.copy(preparation = PlaybackPreparation.Choosing) }
+                val matcher = title?.takeIf { search && it.kind == "movie" }?.let {
+                    MovieReleaseMatcher(it, config.releaseSearchMode == ReleaseSearchMode.Strict)
+                }
+                val quality = playbackPreferences.getString("quality", "Все")
+                val candidates = withContext(Dispatchers.Default) {
+                    result.releases.filter { release ->
+                        ensureActive()
+                        val seasons = seasonNumbers(release.title)
+                        (config.demo || !release.magnet.isNullOrBlank() || !release.download.isNullOrBlank() ||
+                            (!config.managed && release.hash != null)) &&
+                            matcher?.match(release) != MovieReleaseMatch.Collection &&
+                            (request.season == null || seasons.isEmpty() || request.season in seasons)
+                    }.sortedWith(compareBy<Release> { matcher?.match(it) }
+                        .thenBy { it.seeds == 0 }.thenByDescending { it.resolution == quality })
+                }
+                check(candidates.isNotEmpty()) { appText(if (result.failures.isEmpty())
+                    R.string.watch_auto_no_video else R.string.watch_auto_search_unavailable) }
+                if (search) delay(380) // Give the choice transition time to read on fast searches.
+                check(state.value.config == config) { appText(R.string.watch_auto_try_again) }
+                check(target == null || remote.value.target?.let { it.id to it.instance } == target && canStartPlayback) {
+                    appText(R.string.watch_the_target_changed_start_playback_on_the)
+                }
+                update { it.copy(preparation = PlaybackPreparation.Connecting) }
+                withTimeout(60_000) {
+                    for (release in candidates) {
+                        val handle = try {
+                            withTimeoutOrNull(12_000) { withContext(Dispatchers.IO) { prepareHandle(gateway, release, config) } }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        } ?: continue
+                        val file = automaticPlaybackFile(handle.files, release, request.season, request.episode, config.demo)
+                        if (file == null) {
+                            if (!search && request.episode == null && generation == token && state.value.config == config) {
+                                update { it.copy(page = "files", busy = false, selected = release, handle = handle) }
+                                return@withTimeout
+                            }
+                            continue
+                        }
+                        if (generation != token) return@withTimeout
+                        check(state.value.config == config) { appText(R.string.watch_auto_try_again) }
+                        check(target == null || remote.value.target?.let { it.id to it.instance } == target && canStartPlayback) {
+                            appText(R.string.watch_the_target_changed_start_playback_on_the)
+                        }
+                        recordOpening(config, release, title)
+                        val selected = if (config.managed) release else release.copy(hash = handle.hash)
+                        update { it.copy(page = "files", busy = false, selected = selected, handle = handle, automaticFileId = file.serverFileId) }
+                        return@withTimeout
+                    }
+                    error(appText(R.string.watch_auto_no_video))
+                }
+            } catch (e: TimeoutCancellationException) {
+                if (token == generation) update { it.copy(busy = false, message = appText(R.string.watch_auto_try_again)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (token == generation) update { it.copy(busy = false, message = safeError(e)) }
+            }
+        }
+    }
+
+    private suspend fun prepareHandle(
+        gateway: StreamGateway, release: Release, config: Config, previous: TorrentHandle? = null,
+        fallback: Release? = null, acknowledged: (TorrentHandle, Release) -> Unit = { _, _ -> },
+    ): TorrentHandle {
+        val known = previous?.hash ?: release.hash.takeUnless { config.managed }
+        var source = release
+        var handle = try {
+            if (known == null) gateway.add(release) else try {
+                gateway.status(known)
+            } catch (e: HttpFailure) {
+                if (e.status != 404) throw e
+                gateway.add(release)
+            }
+        } catch (e: HttpFailure) {
+            if (fallback == null || e.status !in setOf(404, 410)) throw e
+            source = fallback
+            gateway.add(fallback)
+        }
+        acknowledged(handle, source)
+        var polls = 0
+        while (handle.files.isEmpty()) {
+            delay(if (polls++ < 10) 1000 else 2000)
+            handle = gateway.status(handle.hash)
+        }
+        return handle
+    }
+
     private fun prepare(fallback:Release?) {
         if(!canStartPlayback)return
         if(state.value.busy) return
         cancel(); val token=generation; val release=state.value.selected ?: return
-        update { it.copy(page="preparing",busy=true,message=appText(R.string.watch_sending_release_to_the_server)) }
+        automaticPlayback = null
+        update { it.copy(page="preparing",busy=true,message="",preparation=PlaybackPreparation.Connecting,automaticFileId=null) }
         work=viewModelScope.launch {
             try { val handle=withContext(Dispatchers.IO) { withTimeout(60_000) {
-                val gateway=repositories().second
-                val previous=state.value.handle
-                val known=previous?.hash ?: release.hash.takeUnless {state.value.config.managed}
-                var h=try {
-                    if(known==null) gateway.add(release) else try {gateway.status(known)} catch(e:HttpFailure) {if(e.status==404) gateway.add(release) else throw e}
-                } catch(e:HttpFailure) {
-                    if(fallback==null||e.status !in setOf(404,410)) throw e
-                    if(token==generation) update {it.copy(selected=fallback,handle=null)}
-                    gateway.add(fallback)
+                val current = state.value
+                prepareHandle(repositories(current.config).second, release, current.config, current.handle, fallback) { h, source ->
+                    // Keep the acknowledged handle for retries after a metadata timeout.
+                    if(token==generation) update {it.copy(handle=h, selected=if(it.config.managed) source else source.copy(hash=h.hash))}
                 }
-                // Keep the acknowledged handle for safe retries; never add twice after metadata timeout.
-                if(token==generation) {update {it.copy(handle=h,selected=if(it.config.managed) it.selected else it.selected?.copy(hash=h.hash),message=appText(R.string.watch_waiting_for_the_file_list))}}
-                var polls=0
-                while(h.files.isEmpty()) { delay(if(polls++<10) 1000 else 2000); h=gateway.status(h.hash) }
-                h
             } }
                 if(token==generation) update { it.copy(handle=handle,page="files",busy=false,message="") }
             } catch(e:CancellationException) {
@@ -621,11 +762,12 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }
     }
     fun playerClosed() {
+        automaticPlayback = null
         val origin=detailOrigin
         detailOrigin=null
         update {if(origin==null) it.copy(page="detail") else it.copy(page="detail",selected=origin.release,
             focusKey=origin.focusKey,message="",handle=null,releaseSeason=null,releaseEpisode=null,resumePath=null,
-            remotePlayback=false,downloadSelection=false,episodeTargetId=null,episodeDownload=false)}
+            remotePlayback=false,downloadSelection=false,episodeTargetId=null,episodeDownload=false,automaticFileId=null)}
     }
     internal fun streamGateway(config:Config):StreamGateway = repositories(config).second
     internal fun releaseSpeedProbe(config: Config) = ReleaseSpeedProbe(config, secrets, streamGateway(config))

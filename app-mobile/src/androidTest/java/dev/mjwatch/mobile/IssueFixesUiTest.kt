@@ -90,7 +90,7 @@ class IssueFixesUiTest {
         compose.onNodeWithText("О сериале").performClick()
         compose.onNodeWithText(item.overview!!).assertExists()
         screenshot("history-film-detail")
-        compose.onNodeWithTag("detail-sources").performClick()
+        compose.runOnIdle { model.findReleases() }
         compose.waitUntil(10000) {!model.state.value.busy&&model.state.value.results.isNotEmpty()}
         compose.onNodeWithText("Сезон 1").assertExists()
     }

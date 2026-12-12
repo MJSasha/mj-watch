@@ -438,7 +438,7 @@ class AdaptiveLayoutTest {
   ui.waitUntil(10000){model.state.value.results.isNotEmpty()}
   hideKeyboard()
   ui.onNodeWithText(DemoReleases.items.first().title).performClick()
-  ui.onNodeWithTag("detail-sources").assertIsDisplayed().performClick()
+  ui.onNodeWithTag("detail-tab-releases").assertIsDisplayed().performClick()
   ui.onNodeWithTag("release-list").performScrollToNode(hasText(DemoReleases.items.first().title))
   ui.onNodeWithText(DemoReleases.items.first().title).performClick()
   ui.onNodeWithTag("source-continue").assertIsDisplayed()

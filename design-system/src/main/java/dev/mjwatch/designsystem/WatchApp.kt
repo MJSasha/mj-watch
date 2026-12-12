@@ -559,7 +559,7 @@ private fun Modifier.swipeBetweenDestinations(
                             }
                             .focusRequester(nestedContentFocus).focusRestorer().focusGroup() else Modifier)
                         .then(screenMotion)) {
-                        if(!(tv&&(cinematic||page=="search"))&&page!="detail"&&!(tv&&page=="settings"&&!state.configured)) {
+                        if(!(tv&&(cinematic||page=="search"))&&page!="detail"&&page!="preparing"&&!(tv&&page=="settings"&&!state.configured)) {
                             Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
@@ -570,12 +570,7 @@ private fun Modifier.swipeBetweenDestinations(
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
                                     fontSize=when {tv->30.sp;libraryOverview->34.sp;else->24.sp},
                                     fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                                if(page=="home") {
-                                    if (!tv && state.config.historyEnabled && !state.config.demo) {
-                                        WatchPartyEntry(state.config, tv = false, inHeader = true)
-                                    }
-                                    HomeServerButton(state,model,tv)
-                                }
+                                if(page=="home") HomeServerButton(state,model,tv)
                                 else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f, tv) {
                                     backFocused=it
                                 }
@@ -815,50 +810,102 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
 
 @Composable private fun ReleaseCard(release:Release,tv:Boolean,focus:Boolean=false,selected:Boolean=false,
     menuFocus:FocusRequester=FocusRequester.Default,onLongClick:(()->Unit)?=null,
-    speed:ReleaseSpeed?=null,checkingSpeed:Boolean=false,onClick:()->Unit) {
+    speedCheck:ReleaseSpeedCheck?=null,onClick:()->Unit) {
     val requester=remember {FocusRequester()}
     LaunchedEffect(focus) {if(tv&&focus) {withFrameNanos {};requester.requestFocus()}}
-    NativeCard(tv,Modifier.fillMaxWidth().focusRequester(requester)
-        .then(if(menuFocus!=FocusRequester.Default) Modifier.focusProperties {left=menuFocus} else Modifier),selected,onLongClick,onClick) {
-        Column(Modifier.fillMaxWidth().padding(if(tv) 18.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text(release.title,fontSize=if(tv) 17.sp else 16.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            val codec = releaseCodecBadge.find(release.title)?.value
-            val hdr = releaseHdrBadge.find(release.title)?.value
-            val quality = release.resolution.takeUnless { it == "Не указано" }
-            val showSeeds = tv || release.seeds != null
-            if (quality != null || showSeeds || speed != null || checkingSpeed || codec != null || hdr != null || release.size != null || release.source.isNotBlank()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (quality != null) {
-                        val mark = when (quality) {
-                            "480p" -> "SD"
-                            "720p" -> "HD"
-                            "1080p" -> "FHD"
-                            "1440p" -> "QHD"
-                            "2160p" -> "4K"
-                            "4320p" -> "8K"
-                            else -> quality
+    val speedFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val inset = if (tv) 18.dp else 16.dp
+    val check = speedCheck?.takeIf { release.magnet != null || release.download != null }
+    val speed = check?.speed(release)
+    Box(Modifier.fillMaxWidth()) {
+        NativeCard(tv, Modifier.fillMaxWidth().focusRequester(requester).testTag("release-card-${release.id}")
+            .then(if (tv) Modifier.focusProperties {
+                if (menuFocus != FocusRequester.Default) left = menuFocus
+                if (check != null) right = speedFocus
+            } else Modifier), selected, onLongClick, onClick) {
+            Column(Modifier.fillMaxWidth().padding(
+                    start = inset, top = inset, end = if (check != null) 64.dp else inset, bottom = inset,
+                ),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                Text(release.title,fontSize=if(tv) 17.sp else 16.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                val codec = releaseCodecBadge.find(release.title)?.value
+                val hdr = releaseHdrBadge.find(release.title)?.value
+                val quality = release.resolution.takeUnless { it == "Не указано" }
+                val showSeeds = tv || release.seeds != null
+                if (quality != null || showSeeds || speed != null || codec != null || hdr != null || release.size != null || release.source.isNotBlank()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (quality != null) {
+                            val mark = when (quality) {
+                                "480p" -> "SD"
+                                "720p" -> "HD"
+                                "1080p" -> "FHD"
+                                "1440p" -> "QHD"
+                                "2160p" -> "4K"
+                                "4320p" -> "8K"
+                                else -> quality
+                            }
+                            Badge(mark,onCard=true,spokenLabel=appText(R.string.watch_resolution_1, quality),outlined=true)
                         }
-                        Badge(mark,onCard=true,spokenLabel=appText(R.string.watch_resolution_1, quality),outlined=true)
-                    }
-                    if (showSeeds) {
-                        val seeds = release.seeds
-                        Badge(seeds?.toString() ?: "—",
-                            accent = (seeds ?: 0) > 0, warning = seeds == 0, onCard = true,
-                            icon = Icons.Outlined.ArrowUpward,
-                            spokenLabel = seeds?.let { appText(R.string.watch_seeders_1, it) } ?: appText(R.string.watch_seeder_count_unknown))
-                    }
-                    if (checkingSpeed || speed != null) ReleaseSpeedBadge(speed)
-                    codec?.let { Badge(it.uppercase(),onCard=true) }
-                    hdr?.let { Badge(it.uppercase(),onCard=true) }
-                    release.size?.let { Badge(sizeLabel(it),onCard=true) }
-                    if (release.source.isNotBlank()) {
-                        Text(release.source,fontSize=if(tv) 16.sp else 13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (showSeeds) {
+                            val seeds = release.seeds
+                            Badge(seeds?.toString() ?: "—",
+                                accent = (seeds ?: 0) > 0, warning = seeds == 0, onCard = true,
+                                icon = Icons.Outlined.ArrowUpward,
+                                spokenLabel = seeds?.let { appText(R.string.watch_seeders_1, it) } ?: appText(R.string.watch_seeder_count_unknown))
+                        }
+                        if (speed != null) ReleaseSpeedBadge(speed)
+                        codec?.let { Badge(it.uppercase(),onCard=true) }
+                        hdr?.let { Badge(it.uppercase(),onCard=true) }
+                        release.size?.let { Badge(sizeLabel(it),onCard=true) }
+                        if (release.source.isNotBlank()) {
+                            Text(release.source,fontSize=if(tv) 16.sp else 13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
+            }
+        }
+        if (check != null) {
+            val checking = check.pending(release)
+            val failed = check.failed(release)
+            val label = appText(when {
+                checking -> R.string.watch_measuring_release_speed
+                failed -> R.string.watch_retry_release_speed
+                else -> R.string.watch_check_release_speed
+            })
+            val navigation = if (tv) Modifier.focusRequester(speedFocus)
+                .focusProperties { left = requester }
+                .onPreviewKeyEvent { event ->
+                    val direction = when (event.key) {
+                        Key.DirectionUp -> FocusDirection.Up
+                        Key.DirectionDown -> FocusDirection.Down
+                        else -> null
+                    }
+                    if (direction == null || event.type != KeyEventType.KeyDown) false
+                    else {
+                        // Start vertical navigation from the full card, not the speed-button column.
+                        if (requester.requestFocus()) focusManager.moveFocus(direction)
+                        true
+                    }
+                } else Modifier
+            IconButton(
+                onClick = { check.start(release) },
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp)
+                    .size(48.dp).then(navigation).tvFocusRing(tv)
+                    .testTag("release-speed-${release.id}").semantics {
+                        contentDescription = label
+                        liveRegion = LiveRegionMode.Polite
+                    },
+            ) {
+                if (checking) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                else Icon(
+                    if (failed) Icons.Outlined.Refresh else Icons.Outlined.Speed,
+                    contentDescription = null,
+                    tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -1057,7 +1104,7 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
                 }
             }
             if(continuing.isNotEmpty()) {
-                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_continue),appText(R.string.watch_all_history)) {model.page("history")}}}
+                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_continue), appText(R.string.watch_continue_see_all)) { model.page(LibrarySection.Continue.route) }}}
                 items(continuing.take(3).chunked(resumeColumns),key={"continue:${it.first().entry.id}"}) {row->
                     LibraryPreviewRow(row, resumeColumns, resumeGap, Modifier.padding(horizontal=inset)) { item ->
                         key(item.key) {
@@ -1157,8 +1204,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     val catalogTabLabel=appText(R.string.watch_catalog)
     val releasesTabLabel=appText(R.string.watch_releases)
     val showReleases=s.metadata.isEmpty()||releasesTab
-    val speedCheck=rememberReleaseSpeedCheck(model,s.config,s.query,s.results,enabled=showReleases)
-    val recommended=speedCheck.recommended(s.results)
+    val speedCheck = if (showReleases && !s.config.demo) rememberReleaseSpeedCheck(model, s.config, s.query) else null
     LoadReleasePageOnScroll(listState,s.nextReleaseCursor,s.results,
         showReleases&&!s.busy&&!s.loadingMore&&s.failures.isEmpty()) {model.loadMore()}
     val context=LocalContext.current
@@ -1207,14 +1253,12 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         }}
         if(showReleases) {
             val releaseRow: @Composable (Release) -> Unit = { r ->
-                ReleaseCard(r,tv,restoreResult&&s.focusKey==r.id,speed=speedCheck.speed(r),
-                    checkingSpeed=speedCheck.pending(r)) {
+                ReleaseCard(r,tv,restoreResult&&s.focusKey==r.id,speedCheck=speedCheck) {
                     keyboard?.hide()
                     model.open(r)
                 }
             }
-            if(recommended!=null) item(key=recommended.id) { releaseRow(recommended) }
-            items(s.results.filterNot { it==recommended },key={it.id}) { releaseRow(it) }
+            items(s.results,key={it.id}) { releaseRow(it) }
         }
         if(showReleases&&s.more&&!s.busy) item(key=releasePageFooter(s.nextReleaseCursor)) {
             ReleasePageAction(s,tv,{model.loadMore()},model::retryReleaseSearch)
@@ -1353,8 +1397,7 @@ private const val PosterAspectRatio = 2f / 3f
     return value
 }
 
-private val russianRelease=Regex("(?i)(rus|russian|рус|дубляж)")
-private data class IndexedRelease(val release:Release,val quality:String,val seasons:Set<Int>,val voices:Set<String>,val russian:Boolean)
+private data class IndexedRelease(val release:Release,val quality:String,val seasons:Set<Int>,val voices:Set<String>)
 private class ReleaseOptions(
     val rows:List<IndexedRelease>,
     val seasons:List<Int>,
@@ -1363,7 +1406,7 @@ private class ReleaseOptions(
     val sources:List<String>,
     val collectionIds:Set<String>,
 )
-private data class ReleaseListFilters(val criteria:ReleaseFilter,val source:String?,val seeds:Int,val language:Int)
+private data class ReleaseListFilters(val criteria:ReleaseFilter,val source:String?,val hasSeeders:Boolean)
 private data class VisibleReleaseList(val options:ReleaseOptions,val filters:ReleaseListFilters,val releases:List<Release>)
 
 @Composable internal fun ReleasesScreen(
@@ -1383,8 +1426,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var filter by rememberSaveable(rawSearch) {mutableStateOf(if(rawSearch) "Все" else preferences.getString("quality","Все") ?: "Все")}
     var selectedId by rememberSaveable {mutableStateOf(s.selected?.id)}
     var source by rememberSaveable {mutableStateOf<String?>(null)}
-    var seeds by rememberSaveable {mutableIntStateOf(R.string.watch_any_seeder_count)}
-    var language by rememberSaveable {mutableIntStateOf(R.string.watch_any_language)}
+    var hasSeeders by rememberSaveable {mutableStateOf(false)}
     var season by rememberSaveable(rawSearch) {mutableStateOf(s.releaseSeason.takeUnless {rawSearch})}
     val playbackSeason=season ?: s.releaseSeason.takeIf {rawSearch}
     var voice by rememberSaveable {mutableStateOf<String?>(null)}
@@ -1421,7 +1463,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             else matcher.rank(s.results+selectedFallback)
         val rows=candidates.map {
             ensureActive()
-            IndexedRelease(it,it.resolution,seasonNumbers(it.title),releaseVoices(it.title),russianRelease.containsMatchIn(it.title))
+            IndexedRelease(it,it.resolution,seasonNumbers(it.title),releaseVoices(it.title))
         }
         ReleaseOptions(rows,rows.flatMap {it.seasons}.distinct().sorted(),rows.flatMap {it.voices}.distinct().sorted(),
             rows.map {it.quality}.distinct().sorted(),candidates.map {it.source}.distinct(),
@@ -1429,9 +1471,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
     val criteria=ReleaseFilter(filter,season,voice)
     val selectedSource=source
-    val selectedSeeds=seeds
-    val selectedLanguage=language
-    val currentFilters=ReleaseListFilters(criteria,selectedSource,selectedSeeds,selectedLanguage)
+    val requireSeeders=hasSeeders
+    val currentFilters=ReleaseListFilters(criteria,selectedSource,requireSeeders)
     var displayed by remember(s.query,s.selectedMetadata?.id) {mutableStateOf<VisibleReleaseList?>(null)}
     LaunchedEffect(indexedOptions,currentFilters,s.query,s.selectedMetadata?.id) {
         val options=indexedOptions ?: return@LaunchedEffect
@@ -1442,8 +1483,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 (criteria.season==null||criteria.season in row.seasons)&&
                 (criteria.voice==null||criteria.voice in row.voices)&&
                 (selectedSource==null||r.source==selectedSource)&&
-                when(selectedSeeds) {R.string.watch_has_seeders -> (r.seeds ?: 0)>0;R.string.watch_0_seeders -> r.seeds==0;R.string.watch_seeder_count_unknown_2 -> r.seeds==null;else -> true}&&
-                when(selectedLanguage) {R.string.watch_russian_in_title -> row.russian;R.string.watch_russian_not_listed -> !row.russian;else -> true}
+                (!requireSeeders||(r.seeds ?: 0)>0)
         }.map {it.release}}
         displayed=VisibleReleaseList(options,currentFilters,filtered)
     }
@@ -1459,23 +1499,19 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             initialRelease=s.selected?.id?.takeIf {id -> releases.any {it.id==id}} ?: releases.firstOrNull()?.id
         }
     }
-    val speedCheck=rememberReleaseSpeedCheck(model,s.config,listOf(s.query,s.selectedMetadata?.id,currentFilters,collectionsExpanded),
-        releases,enabled=!filtering,runtimeMinutes=s.selectedMetadata?.runtimeMinutes,
-        season=playbackSeason,episode=s.releaseEpisode.takeIf { playbackSeason==s.releaseSeason })
-    val recommended=speedCheck.recommended(releases)
+    val speedCheck = if (!s.config.demo) rememberReleaseSpeedCheck(model, s.config, s.query to s.selectedMetadata?.id,
+        runtimeMinutes = s.selectedMetadata?.runtimeMinutes, season = playbackSeason,
+        episode = s.releaseEpisode.takeIf { playbackSeason == s.releaseSeason }) else null
     val pageCursor=s.nextReleaseCursor.takeUnless {movie!=null&&individual.isEmpty()}
     LoadReleasePageOnScroll(releaseScroll,pageCursor,releases,
         !filtering&&!searchPending&&options===indexedOptions&&!s.loadingMore&&s.failures.isEmpty(),onLoadMore)
     val seasons=options?.seasons.orEmpty()
     val voices=options?.voices.orEmpty()
     val sourceChoices=listOf(appText(R.string.watch_all_sources))+options?.sources.orEmpty()
-    val seedChoices=listOf(R.string.watch_any_seeder_count,R.string.watch_has_seeders,
-        R.string.watch_0_seeders,R.string.watch_seeder_count_unknown_2)
-    val languageChoices=listOf(R.string.watch_any_language,R.string.watch_russian_in_title,R.string.watch_russian_not_listed)
-    val activeFilters=listOf(filter!="Все",season!=null,voice!=null,source!=null,seeds!=R.string.watch_any_seeder_count,language!=R.string.watch_any_language).count {it}
+    val activeFilters=listOf(filter!="Все",season!=null,voice!=null,source!=null,hasSeeders).count {it}
     fun resetFilters() {
         focusInitialRelease=false
-        filter="Все";season=null;voice=null;source=null;seeds=R.string.watch_any_seeder_count;language=R.string.watch_any_language
+        filter="Все";season=null;voice=null;source=null;hasSeeders=false
         releaseScroll.requestScrollToItem(if(detailHeader==null) 0 else 1)
     }
     if(filters) ReleaseFiltersDialog(tv,allReleases.size.takeUnless {filtering},filterDialogFocus,onReset={resetFilters()},onDismiss={
@@ -1484,11 +1520,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }) {
         ReleaseFilterChoices(appText(R.string.watch_quality),Icons.Outlined.HighQuality,listOf("Все")+(options?.qualities.orEmpty()+filter).filterNot {it=="Все"}.distinct().sorted(),
             filter,tv,selectedFocus=filterDialogFocus) {filter=it}
-        if(seasons.isNotEmpty())ReleaseFilterChoices(appText(R.string.watch_season),Icons.Outlined.Layers,listOf(appText(R.string.watch_all_seasons))+seasons.map {appText(R.string.watch_season_1, it)},season?.let {appText(R.string.watch_season_1, it)} ?: appText(R.string.watch_all_seasons),tv){label->season=seasons.firstOrNull {appText(R.string.watch_season_1, it)==label}}
         if(voices.isNotEmpty())ReleaseFilterChoices(appText(R.string.watch_voice_tracks),Icons.Outlined.RecordVoiceOver,listOf(appText(R.string.watch_any_voice_track))+voices,voice ?: appText(R.string.watch_any_voice_track),tv,hint=appText(R.string.watch_inferred_from_the_release_title_check_the)){voice=it.takeUnless {it==appText(R.string.watch_any_voice_track)}}
         ReleaseFilterChoices(appText(R.string.watch_source),Icons.Outlined.Storage,sourceChoices,source ?: sourceChoices.first(),tv){source=it.takeUnless {it==sourceChoices.first()}}
-        ReleaseFilterChoices(appText(R.string.watch_seeders),Icons.Outlined.PeopleOutline,seedChoices.map {appText(it)},appText(seeds),tv){label->seeds=seedChoices.first {appText(it)==label}}
-        ReleaseFilterChoices(appText(R.string.watch_language),Icons.Outlined.Translate,languageChoices.map {appText(it)},appText(language),tv,hint=appText(R.string.watch_language_is_inferred_from_the_release_title)){label->language=languageChoices.first {appText(it)==label}}
+        SettingsGroup(tv) {
+            SettingsToggle(appText(R.string.watch_has_seeders),hasSeeders,{hasSeeders=it},icon=Icons.Outlined.PeopleOutline)
+        }
     }
     val header:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
         if(!tv&&detailHeader==null&&LocalConfiguration.current.screenWidthDp<840) Heading(appText(R.string.watch_choose_a_release))
@@ -1498,18 +1534,18 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 Pill(if(label=="2160p") "4K" else releaseFacetLabel(label),filter==label,tv) {focusInitialRelease=false;filter=label}
             }
         }
+        if(seasons.isNotEmpty()) LazyRow(modifier=if(tv) Modifier.focusRestorer() else Modifier,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            item {Pill(appText(R.string.watch_all_seasons),season==null,tv){focusInitialRelease=false;season=null}}
+            items(seasons,key={it}) {number->Pill(appText(R.string.watch_season_1, number),season==number,tv){focusInitialRelease=false;season=number}}
+        }
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
             Action(if(activeFilters==0)appText(R.string.watch_filters) else appText(R.string.watch_filters_1, activeFilters),tv,
                 modifier=if(tv) Modifier.focusRequester(filterButtonFocus) else Modifier,
                 secondary=true,icon=Icons.Outlined.Tune) {focusInitialRelease=false;filters=true}
             if(activeFilters>0)TextButton(onClick={resetFilters()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_clear_all))}
         }
-        if(seasons.isNotEmpty()) LazyRow(modifier=if(tv) Modifier.focusRestorer() else Modifier,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            item {Pill(appText(R.string.watch_all_seasons),season==null,tv){focusInitialRelease=false;season=null}}
-            items(seasons,key={it}) {number->Pill(appText(R.string.watch_season_1, number),season==number,tv){focusInitialRelease=false;season=number}}
-        }
-        if(voice!=null||source!=null||seeds!=R.string.watch_any_seeder_count||language!=R.string.watch_any_language)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            listOfNotNull(voice?.let(::releaseFacetLabel),source,seeds.takeUnless {it==R.string.watch_any_seeder_count}?.let {appText(it)},language.takeUnless {it==R.string.watch_any_language}?.let {appText(it)}).forEach {Badge(it,accent=true)}
+        if(voice!=null||source!=null||hasSeeders)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            listOfNotNull(voice?.let(::releaseFacetLabel),source,appText(R.string.watch_has_seeders).takeIf {hasSeeders}).forEach {Badge(it,accent=true)}
         }
         if(filtering) LoadingIndicator(appText(R.string.watch_applying_filters))
         else {
@@ -1531,15 +1567,14 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if(scrollingHeader && sourceStatus==null) item(key="release-filters-header") {Box(Modifier.padding(horizontal=detailInset)) {header()}}
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
                 ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
-                    speed=speedCheck.speed(r),checkingSpeed=speedCheck.pending(r)) {
+                    speedCheck=speedCheck) {
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)
                     }
                 }
             }}
-            if(recommended!=null) item(key=recommended.id) {releaseRow(recommended)}
-            items(individual.filterNot { it==recommended },key={it.id}) {releaseRow(it)}
+            items(individual,key={it.id}) {releaseRow(it)}
             if(collections.isNotEmpty()) item(key="release-collections") {
                 Box(Modifier.padding(horizontal=detailInset)) {
                     Action(appText(R.string.watch_collections_1, collections.size),tv,secondary=true,
@@ -1549,7 +1584,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     }
                 }
             }
-            if(collectionsExpanded) items(collections.filterNot { it==recommended },key={it.id}) {releaseRow(it)}
+            if(collectionsExpanded) items(collections,key={it.id}) {releaseRow(it)}
             if(sourceStatus!=null) item {Box(Modifier.padding(horizontal=detailInset)) {sourceStatus()}}
             else if(searchPending) item(key="release-search-progress") {
                 LoadingIndicator(appText(R.string.watch_finding_releases),Modifier.padding(horizontal=detailInset))
@@ -1574,12 +1609,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             }}
         }
         val selected=if(filtering) null else releases.firstOrNull {it.id==selectedId}
-        if(showActions) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=detailInset).padding(bottom=12.dp+navigationClearance)) {
-            val gap=8.dp
-            val density = LocalDensity.current
-            val buttonWidth = if (maxWidth >= 320.dp * density.fontScale.coerceAtLeast(1f)) {
-                with(density) { ((constraints.maxWidth - gap.roundToPx()) / 2).toDp().coerceAtMost(240.dp) }
-            } else maxWidth
+        if(showActions) Box(Modifier.fillMaxWidth().padding(horizontal=detailInset).padding(bottom=12.dp+navigationClearance)) {
             val target=remote.target?.takeIf {remote.connected&&remote.profileKey==s.config.profileKey}
             if (s.episodeDownload || s.episodeTargetId != null) {
                 val download = s.episodeDownload
@@ -1590,37 +1620,46 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     if (selected!=null && (download || current.canLaunch && current.profileKey==s.config.profileKey && current.target?.id==s.episodeTargetId))
                         model.playRelease(selected,playbackSeason,onTv=!download,download=download)
                 }
-                return@BoxWithConstraints
+                return@Box
             }
-            var chooseDevice by remember(selected?.id,season,target?.id,target?.instance) {mutableStateOf(false)}
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(gap),verticalArrangement=Arrangement.spacedBy(gap)) {
-                Box {
-                    val watchButton=Modifier.width(buttonWidth).testTag("source-continue").semantics {
-                        if(target!=null)stateDescription=appText(R.string.watch_choose_screen)
-                    }
-                    Action(appText(R.string.watch_watch),false,watchButton,enabled=selected!=null,
-                        icon=Icons.Outlined.PlayArrow,
-                        trailingIcon=if(target!=null) Icons.Outlined.ExpandMore else null) {
-                        if(selected!=null) {
-                            if(target==null)model.playRelease(selected,playbackSeason,fromDetailTab=detailHeader!=null) else chooseDevice=true
-                        }
-                    }
-                    if(target!=null&&selected!=null) DropdownMenu(expanded=chooseDevice,onDismissRequest={chooseDevice=false}) {
-                        DropdownMenuItem(text={Text(appText(R.string.watch_on_this_device))},leadingIcon={Icon(Icons.Outlined.Devices,null)},
-                            modifier=Modifier.heightIn(min=48.dp).testTag("source-continue-local"),onClick={
-                                chooseDevice=false
-                                model.playRelease(selected,playbackSeason,fromDetailTab=detailHeader!=null)
-                            })
-                        DropdownMenuItem(text={Text(appText(R.string.watch_on_tv_1, target.name))},leadingIcon={Icon(Icons.Outlined.Tv,null)},
-                            modifier=Modifier.heightIn(min=48.dp).testTag("source-continue-tv"),enabled=remote.canLaunch,onClick={
-                                chooseDevice=false
-                                val current=model.remote.value.target
-                                if(current?.id==target.id&&current.instance==target.instance)model.playRelease(selected,playbackSeason,onTv=true,fromDetailTab=detailHeader!=null)
-                            })
+            val colors = MaterialTheme.colorScheme
+            val iconColors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = colors.surface, contentColor = colors.onSurface,
+            )
+            val shape = MaterialTheme.shapes.medium
+            Row(
+                Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Action(appText(R.string.watch_watch), false, Modifier.weight(1f).testTag("source-continue"),
+                    enabled = selected != null, icon = Icons.Outlined.PlayArrow) {
+                    selected?.let { model.playRelease(it, playbackSeason, fromDetailTab = detailHeader != null) }
+                }
+                if (target != null) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            val current = model.remote.value.target
+                            if (current?.id == target.id && current.instance == target.instance) selected?.let {
+                                model.playRelease(it, playbackSeason, onTv = true, fromDetailTab = detailHeader != null)
+                            }
+                        },
+                        modifier = Modifier.size(52.dp).testTag("source-continue-tv"),
+                        enabled = selected != null && remote.canLaunch,
+                        shape = shape, colors = iconColors,
+                    ) {
+                        Icon(Icons.Outlined.Tv, appText(R.string.watch_watch_on_tv_1, target.name))
                     }
                 }
-                Action(appText(R.string.watch_download),false,Modifier.width(buttonWidth).heightIn(min=52.dp).testTag("source-download"),enabled=selected!=null&&!s.config.demo,secondary=true,icon=Icons.Outlined.FileDownload) {
-                    selected?.let {model.playRelease(it,playbackSeason,download=true,fromDetailTab=detailHeader!=null)}
+                FilledTonalIconButton(
+                    onClick = {
+                        selected?.let { model.playRelease(it, playbackSeason, download = true, fromDetailTab = detailHeader != null) }
+                    },
+                    modifier = Modifier.size(52.dp).testTag("source-download"),
+                    enabled = selected != null && !s.config.demo,
+                    shape = shape, colors = iconColors,
+                ) {
+                    Icon(Icons.Outlined.FileDownload, appText(R.string.watch_download))
                 }
             }
         }
@@ -1738,7 +1777,6 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         .putExtra(PlaybackActivity.EXTRA_RUNTIME_MS,(metadata?.runtimeMinutes ?: 0) * 60_000L)
                         .putExtra("remoteContentId","${handle.contentHash}:${file.serverFileId}")
                         .putExtra("metadataId",metadata?.id).putExtra("artMetadataId",metadata?.id)
-                        .putExtra(PlaybackActivity.EXTRA_RATING_MOVIE,metadata?.takeIf { isRateableMovie(it.id) }?.json())
                         .putExtra("segmentSeason",season ?: -1).putExtra("segmentEpisode",episode ?: -1)
                         .putExtra(PlaybackActivity.EXTRA_SEGMENT_QUEUE_SEASON,implicitSeason ?: -1)
                         .putExtra("artBackdrop",metadata?.backdrop).putExtra("artPoster",metadata?.poster).putExtra("artLogo",metadata?.logo)
@@ -1761,7 +1799,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
     }
     val awaitingRemote=!tv&&s.remotePlayback&&!remote.canLaunch
-    LaunchedEffect(handle?.hash,s.resumePath,indexed,s.downloadSelection,awaitingRemote) {
+    LaunchedEffect(handle?.hash,s.resumePath,s.automaticFileId,indexed,s.downloadSelection,awaitingRemote) {
         if(indexed==null) return@LaunchedEffect
         if(s.downloadSelection) {
             if(downloadSelection==null) downloadSelection=listOfNotNull(videos.singleOrNull {it.canDownload}?.serverFileId)
@@ -1769,6 +1807,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
         if(autoLaunched||awaitingRemote) return@LaunchedEffect
         val target=when {
+            s.automaticFileId!=null -> allFiles.firstOrNull { it.serverFileId==s.automaticFileId && it.video }
             s.resumePath==null -> videos.singleOrNull()
             s.resumeNext -> nextEpisodeFile(allFiles,s.resumePath)
             else -> allFiles.singleOrNull {it.video&&it.path==s.resumePath}
@@ -1782,6 +1821,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             }
             model.consumeResume(target==null&&!s.resumeNext)
         }
+    }
+    if(s.automaticFileId!=null&&launchError.isBlank()&&!awaitingRemote) {
+        PreparingScreen(s.copy(busy=true),model,tv)
+        return
     }
     val file=visibleFiles.firstOrNull {it.serverFileId==selection&&it.video}
     val downloadFiles=remember(indexed,downloadSelection) {
@@ -2445,7 +2488,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
                 R.string.watch_connections->SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
                 R.string.watch_account->AccountLinks(s,model,true)
-                R.string.watch_playback->{PlaybackPreferences(true,model,s.config);VideoBackdropSettings(true)}
+                R.string.watch_playback->{PlaybackPreferences(true,model);VideoBackdropSettings(true)}
                 R.string.watch_appearance->appearance()
                 else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text(appText(R.string.watch_optional_tmdb_catalog_this_product_uses_the))}
             }}
@@ -2455,7 +2498,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.managed)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
-        item {PlaybackPreferences(false,model,s.config)}
+        item {PlaybackPreferences(false,model)}
         if (!s.config.demo && s.config.metadataProvider == "tmdb") item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
             SettingsGroup(false) {
@@ -2479,7 +2522,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         item {Text(appText(R.string.watch_mjwatch_1_noptional_tmdb_catalog_this_product, model.updates.versionName),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}
     }
 }
-@Composable private fun PlaybackPreferences(tv:Boolean,model:WatchModel,config:Config) {
+@Composable private fun PlaybackPreferences(tv:Boolean,model:WatchModel) {
     val context=LocalContext.current
     val prefs=remember {context.getSharedPreferences("playback-preferences",0)}
     var audio by remember {mutableStateOf(prefs.getString("audio-language",null))}
@@ -2498,9 +2541,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         }}
     }},confirmButton={TextButton(onClick={subtitleDialog=false}) {Text(appText(R.string.watch_close))}})
     SettingsCard(appText(R.string.watch_playback),Icons.Outlined.PlayCircleOutline,tv) {
-        if (config.managed && config.userId.isNotBlank()) {
-            WatchPartyEntry(config, tv)
-        }
         SettingsGroup(tv) {
         SettingsActionRow(Icons.Outlined.HighQuality,appText(R.string.watch_preferred_quality),if(quality=="Все") appText(R.string.watch_any) else quality,tv) {qualityDialog=true}
         SettingsDivider()
@@ -2531,41 +2571,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         if(chevron) Icon(if(expanded==true)Icons.Outlined.ExpandLess else if(expanded==false)Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable private fun PreparingScreen(s:WatchState,model:WatchModel,tv:Boolean) {
-    val recoveryFocus=remember {FocusRequester()}
-    val canRetry=!s.busy&&!s.message.contains(appText(dev.mjwatch.core.R.string.core_no_magnet_link_or_torrent_file),ignoreCase=true)&&model.canStartPlayback
-    LaunchedEffect(s.busy,canRetry) {if(tv){withFrameNanos {};recoveryFocus.requestFocus()}}
-    var elapsed by remember {mutableIntStateOf(0)}
-    LaunchedEffect(s.busy) {while(s.busy) {delay(1000);elapsed++}}
-    val artwork:@Composable ()->Unit={Artwork(s.selectedMetadata,s.config,Modifier.fillMaxWidth().aspectRatio(if(tv) 1.4f else 2f).clip(RoundedCornerShape(20.dp)),backdrop=true,demo=s.selected?.id?.startsWith("demo:")==true)}
-    val content:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(if(tv) 12.dp else 20.dp)) {
-        Text(s.selectedMetadata?.title ?: s.selected?.displayTitle().orEmpty(),fontSize=12.sp,letterSpacing=1.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Heading(if(s.busy) appText(R.string.watch_preparing_playback) else appText(R.string.watch_could_not_prepare_stream))
-        if(s.busy) {
-            Column(Modifier.fillMaxWidth().background(featureSurfaceGradient(),MaterialTheme.shapes.large).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                PreparationStep(Icons.Outlined.CheckCircle,appText(R.string.watch_release_selected),s.selected?.resolution?.let(::releaseFacetLabel).orEmpty(),true)
-                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.15f))
-                Row(horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {CircularProgressIndicator(Modifier.size(24.dp),strokeWidth=2.dp);Column {Text(appText(R.string.watch_getting_file_information),fontWeight=FontWeight.Medium);Text(appText(R.string.watch_waiting_for_torrserver),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
-                HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.15f))
-                PreparationStep(Icons.Outlined.PlayCircle,appText(R.string.watch_next_choose_a_file),appText(R.string.watch_the_video_will_open_in_the_player),false)
-            }
-            Text(appText(R.string.watch_1_s_elapsed_you_can_cancel_at, elapsed),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if(!s.busy&&s.message.isNotBlank()) Text(s.message,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
-        if(!s.busy) {Icon(Icons.Outlined.CloudOff,null,Modifier.size(48.dp),tint=MaterialTheme.colorScheme.error);if(canRetry)Action(appText(R.string.watch_retry),tv,Modifier.focusRequester(recoveryFocus),icon=Icons.Outlined.Refresh) {model.prepare()};Action(appText(R.string.watch_connections),tv,secondary=true,icon=Icons.Outlined.Settings) {model.page("connections")}}
-        Action(if(s.busy) appText(R.string.watch_cancel) else appText(R.string.watch_back_to_releases),tv,(if(tv&&!canRetry) Modifier.focusRequester(recoveryFocus) else Modifier).then(if(tv) Modifier else Modifier.fillMaxWidth()),secondary=true,icon=Icons.Outlined.Close) {model.back()}
-    }}
-    if(tv) Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top=24.dp),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
-        if(s.busy) {Box(Modifier.weight(1.1f)) {content()};Box(Modifier.weight(.9f)) {artwork()}} else {Box(Modifier.weight(.8f)) {artwork()};Box(Modifier.weight(1.2f)) {content()}}
-    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {artwork();content()}
-}
-@Composable private fun PreparationStep(icon:ImageVector,title:String,subtitle:String,complete:Boolean) {
-    Row(horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {
-        Icon(icon,null,tint=if(complete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Column {Text(title,fontWeight=FontWeight.Medium,lineHeight=22.sp,color=if(complete) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant);Text(subtitle,fontSize=13.sp,lineHeight=18.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-    }
-}
-
 @Composable internal fun SettingsGroup(tv:Boolean,featured:Boolean=false,content:@Composable ColumnScope.()->Unit) {
     val shape=MaterialTheme.shapes.large
     val background=if(featured) Modifier.background(featureSurfaceGradient(),shape) else Modifier.background(MaterialTheme.colorScheme.surface,shape)

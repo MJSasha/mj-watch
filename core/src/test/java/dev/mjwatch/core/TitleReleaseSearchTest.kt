@@ -9,6 +9,33 @@ import org.junit.Test
 class TitleReleaseSearchTest {
     private val bear = Metadata("tmdb:tv:136315", "Медведь", null, null, kind = "tv", year = 2022, originalTitle = "The Bear")
 
+    @Test fun automaticSearchConsumesEveryPageAndKeepsResultsFromHealthyQueries() = runBlocking {
+        val movie = Metadata("tmdb:movie:1", "Shrek", null, null, year = 2001)
+        fun release(id: String, seeds: Int) = Release(id, "Shrek (2001) 1080p", "fixture", seeds = seeds)
+        val fetch: suspend (String, Int, String?) -> SearchResult = { query, page, _ ->
+            when (query to page) {
+                "Shrek 2001" to 0 -> SearchResult(listOf(release("a", 1), release("b", 2), release("c", 3)), more = true)
+                "Shrek" to 0 -> SearchResult(listOf(release("broad", 5)), more = true)
+                "Shrek" to 1 -> SearchResult(listOf(release("best", 50)))
+                "Shrek 2001" to 1 -> SearchResult(emptyList(), failures = listOf("Fixture unavailable"))
+                else -> error("Unexpected request: $query/$page")
+            }
+        }
+        var search = TitleReleaseSearch.start(movie, ReleaseSearchMode.Balanced, includeBroadMovieSearch = true, fetch = fetch)
+        while (search.result.more) search = search.loadMore(fetch, continueAfterFailure = true)
+        assertEquals(listOf("best", "broad", "c", "b", "a"), search.result.releases.map { it.id })
+        assertEquals(listOf("Fixture unavailable"), search.result.failures)
+    }
+
+    @Test fun automaticEpisodeSelectionUsesTheRequestedSeasonAndEpisode() {
+        val release = Release("pack", "The Bear S01-S02", "fixture")
+        val wrongSeason = TorrentFile(8, "S02E01.mkv", 99)
+        val wrongEpisode = TorrentFile(9, "S01E02.mkv", 80)
+        val right = TorrentFile(5, "S01E01.mkv", 42)
+        assertEquals(right, automaticPlaybackFile(listOf(wrongSeason, wrongEpisode, right), release, 1, 1, false))
+        assertEquals(null, automaticPlaybackFile(listOf(wrongSeason, wrongEpisode), release, 1, 1, false))
+    }
+
     @Test fun searchesBothNamesOfASeriesAndKeepsTheirPagesSeparate() = runBlocking {
         val original = Release("original", "The.Bear.S03.1080p.WEB-DL", "fixture", hash = "shared")
         val localized = Release("localized", "Медведь (4 сезон) WEB-DL 1080p", "fixture")
@@ -120,7 +147,7 @@ class TitleReleaseSearchTest {
             if (page == 0) SearchResult(provider, more = true, nextCursor = "next")
             else SearchResult(listOf(confirmed, sameHash))
         }
-        val raw = TitleReleaseSearch.start(bear, ReleaseSearchMode.Raw, fetch)
+        val raw = TitleReleaseSearch.start(bear, ReleaseSearchMode.Raw, fetch = fetch)
         assertEquals(provider, raw.result.releases)
         assertEquals(provider + sameHash, raw.loadMore(fetch).result.releases)
         assertEquals(listOf(Triple("Медведь", 0, null), Triple("Медведь", 1, "next")), requests)

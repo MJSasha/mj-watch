@@ -26,9 +26,6 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.media3.common.*
@@ -47,7 +44,6 @@ import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.Futures
 import coil.ImageLoader
 import dev.mjwatch.core.*
-import dev.mjwatch.core.Metadata as MovieMetadata
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -66,7 +62,6 @@ class PlaybackActivity : ComponentActivity() {
         const val EXTRA_SEGMENT_QUEUE_SEASON = "segmentQueueSeason"
         const val EXTRA_FILE_BYTES = "playbackFileBytes"
         const val EXTRA_RUNTIME_MS = "playbackRuntimeMs"
-        const val EXTRA_RATING_MOVIE = "playbackRatingMovie"
 
         fun offlineIntent(
             context:Context,
@@ -173,10 +168,6 @@ class PlaybackActivity : ComponentActivity() {
     private lateinit var diagnostics: Diagnostics
     private var decoderRecoveryPending: DecoderFallback.Recovery? = null
     private var playbackConfig:Config?=null
-    private val ratings by lazy { TitleRatings(applicationContext, db.syncDao()) }
-    private var ratingOffered = false
-    private var seekToEnd = false
-    private var ratingPrompt by androidx.compose.runtime.mutableStateOf<MovieMetadata?>(null)
     private var playbackSession=java.util.UUID.randomUUID().toString()
     private var streamView=java.util.UUID.randomUUID().toString()
     private var remoteContentId=""
@@ -211,7 +202,6 @@ class PlaybackActivity : ComponentActivity() {
         remoteContentId=intent.getStringExtra("remoteContentId").orEmpty()
         contentIdentity=intent.getStringExtra("contentKey") ?: ""
         releaseId=intent.getStringExtra("releaseId") ?: ""; path=intent.getStringExtra("path") ?: ""; fileId=intent.getIntExtra("fileId",0)
-        ratingOffered = savedInstanceState?.getBoolean("rating-offered") ?: false
         db=WatchDatabase.get(applicationContext)
         window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
         val root=FrameLayout(this).apply {setBackgroundColor(android.graphics.Color.BLACK)}
@@ -238,21 +228,8 @@ class PlaybackActivity : ComponentActivity() {
         root.addView(view,FrameLayout.LayoutParams(-1,-1))
         view.useController=false
         overlay=androidx.compose.ui.platform.ComposeView(this).apply {setContent {
-            PlayerControls(player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks()},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip||ratingPrompt!=null,skipSegments=if(partyState==null)skipSegments else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
+            PlayerControls(player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks()},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip,skipSegments=if(partyState==null)skipSegments else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
                 torrentStats,streamBytesPerSecond,intent.getIntExtra("trackerSeeders",-1).takeIf {it>=0},streamBytesReceived),progress=startupProgress)
-            if (!inPip) ratingPrompt?.let { movie ->
-                MaterialTheme(colorScheme = darkColorScheme(
-                    primary = PlayerMint, onPrimary = Color(0xFF161622),
-                    primaryContainer = Color(0xFF06543F), onPrimaryContainer = PlayerMint,
-                    surface = Color(0xFF222232), onSurface = Color(0xFFF4F4FA),
-                    surfaceContainerHigh = Color(0xFF222232),
-                )) {
-                    TitleRatingDialog(movie.title, savedScore = null, tv = !intent.getBooleanExtra("mobile",true),
-                        afterPlayback = true, onDismiss = { ratingPrompt = null }) { score ->
-                        ratings.setRating(requireNotNull(playbackConfig), movie, score)
-                    }
-                }
-            }
         }}
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
         setContentView(root)
@@ -285,9 +262,6 @@ class PlaybackActivity : ComponentActivity() {
             }
             episodeIndex=episodes.indexOfFirst {it.path==path&&it.fileId==fileId}
             val config=Settings(applicationContext).config.first();playbackConfig=config
-            if (savedInstanceState?.getString("rating-profile") == config.titleRatingScope) {
-                ratingPrompt = savedInstanceState.getString("rating-prompt")?.let(::metadataFromJson)
-            }
             val uri=intent.getStringExtra("uri") ?: return@launch finish()
             val joinedRoom = intent.getStringExtra(PARTY_EXTRA)?.let { raw ->
                 if (intent.getStringExtra(PARTY_PROFILE) != config.profileKey || !config.managed) {
@@ -414,7 +388,6 @@ class PlaybackActivity : ComponentActivity() {
                             return
                         }
                         save(true)
-                        if (player.playWhenReady && !seekToEnd) offerMovieRating(config)
                         if (player.playWhenReady && episodeIndex in 0 until episodes.lastIndex &&
                             preferences.getBoolean("auto-next", true)
                         ) {
@@ -434,9 +407,6 @@ class PlaybackActivity : ComponentActivity() {
                     if(!isPlaying)save() else stablePlayback=scope.launch {delay(20_000);retries=0}
                 }
                 override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,newPosition: Player.PositionInfo,reason:Int) {
-                    if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-                        seekToEnd = player.duration > 0 && newPosition.positionMs >= player.duration
-                    }
                     save()
                 }
                 override fun onPlayerError(error: PlaybackException) {
@@ -1486,30 +1456,6 @@ class PlaybackActivity : ComponentActivity() {
         }
     }
 
-    private fun offerMovieRating(config: Config) {
-        val id = intent.getStringExtra("metadataId").orEmpty().ifBlank { releaseId }
-        if (ratingOffered || !isRateableMovie(id)) return
-        ratingOffered = true
-        scope.launch {
-            try {
-                if (ratings.observeRating(config, id).first() != null) return@launch
-                if (released || isFinishing) return@launch
-                val namespace = if (config.managed) config.scope else "direct"
-                val movie = (intent.getStringExtra(EXTRA_RATING_MOVIE) ?: try {
-                    db.dao().metadata("$namespace:$id")?.json
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                })?.let { runCatching { metadataFromJson(it) }.getOrNull() }
-                    ?: MovieMetadata(id, intent.getStringExtra("title").orEmpty(), null, null)
-                if (!released && !isFinishing && player.playbackState == Player.STATE_ENDED) ratingPrompt = movie
-            } catch (_: IOException) {
-                // The end-of-playback UI stays usable when local ratings cannot be read.
-            }
-        }
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
         if (::player.isInitialized && !released) {
             outState.putLong("position", player.currentPosition)
@@ -1518,9 +1464,6 @@ class PlaybackActivity : ComponentActivity() {
             outState.putInt("resize-mode", view.resizeMode)
         }
         partyState?.let { outState.putString("party-code", it.code) }
-        outState.putBoolean("rating-offered", ratingOffered)
-        outState.putString("rating-prompt", ratingPrompt?.json())
-        outState.putString("rating-profile", playbackConfig?.titleRatingScope)
         super.onSaveInstanceState(outState)
     }
     override fun onStart() {

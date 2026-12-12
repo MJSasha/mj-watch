@@ -62,7 +62,7 @@ class OfflineDesignReviewTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitTag("app-content")
             selectRelease(scenario, "Тихая орбита 720p")
-            if (!before) assertTwoActions()
+            if (!before) assertReleaseActions(connected = false)
             capture("01-actions-without-tv")
             if (!before) {
                 ui.onNodeWithTag("source-continue").performClick()
@@ -122,7 +122,7 @@ class OfflineDesignReviewTest {
                 }
 
                 selectRelease(scenario, "Тихая орбита")
-                if (!before) assertTwoActions()
+                if (!before) assertReleaseActions(connected = true)
                 capture("02-unknown-quality-with-tv")
 
                 ui.onNodeWithTag("source-download").performClick()
@@ -153,8 +153,7 @@ class OfflineDesignReviewTest {
 
                 if (!before) {
                     selectRelease(scenario, "Тихая орбита")
-                    ui.onNodeWithTag("source-continue").performClick()
-                    ui.onNodeWithTag("source-continue-local").assertIsDisplayed()
+                    ui.onNodeWithTag("source-continue").assertIsDisplayed()
                     ui.onNodeWithTag("source-continue-tv").assertIsDisplayed()
                     capture("03-playback-destination")
                     ui.onNodeWithTag("source-continue-tv").performClick()
@@ -168,7 +167,6 @@ class OfflineDesignReviewTest {
 
                     selectRelease(scenario, "Тихая орбита")
                     ui.onNodeWithTag("source-continue").performClick()
-                    ui.onNodeWithTag("source-continue-local").performClick()
                     awaitLocalFrame()
                     assertEquals("Local selection did not issue another TV load", 1, received.size)
                     device.pressBack()
@@ -188,7 +186,7 @@ class OfflineDesignReviewTest {
                 metadata = Metadata("tmdb:movie:120","Тихая орбита",null,"История о встрече за пределами знакомого мира.")
             )
         }
-        ui.onNodeWithTag("detail-sources").performClick()
+        ui.onNodeWithTag("detail-tab-releases").performClick()
         awaitTag("source-continue")
         val release = hasText(title) and hasClickAction()
         ui.onNodeWithTag("release-list").performScrollToNode(release)
@@ -199,16 +197,21 @@ class OfflineDesignReviewTest {
         } else card.performTouchInput { click() }
     }
 
-    private fun assertTwoActions() {
+    private fun assertReleaseActions(connected: Boolean) {
         val watch = ui.onNodeWithTag("source-continue").assertIsDisplayed().assertTextEquals("Смотреть")
-        val download = ui.onNodeWithTag("source-download").assertIsDisplayed().assertTextEquals("Скачать")
+        val download = ui.onNodeWithTag("source-download").assertIsDisplayed().assertContentDescriptionEquals("Скачать")
         val minimumTouchHeight = 48 * context.resources.displayMetrics.density
         val watchBounds = watch.fetchSemanticsNode().boundsInRoot
         val downloadBounds = download.fetchSemanticsNode().boundsInRoot
         assertTrue(watchBounds.height >= minimumTouchHeight - 1)
         assertTrue(downloadBounds.height >= minimumTouchHeight - 1)
         assertEquals("Actions share the same row at the review viewport", watchBounds.top, downloadBounds.top, 1f)
-        ui.onNodeWithTag("source-continue-tv").assertDoesNotExist()
+        val tv = ui.onNodeWithTag("source-continue-tv")
+        if (connected) {
+            val tvBounds = tv.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertEquals(watchBounds.top, tvBounds.top, 1f)
+            assertTrue(watchBounds.right < tvBounds.left && tvBounds.right < downloadBounds.left)
+        } else tv.assertDoesNotExist()
         ui.onNodeWithText("Размер не указан").assertDoesNotExist()
         ui.onNodeWithText("Сиды не указаны").assertDoesNotExist()
     }

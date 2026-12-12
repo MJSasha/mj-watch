@@ -38,12 +38,13 @@ fun TitleRatingDialog(
     title: String,
     savedScore: Int?,
     tv: Boolean,
-    afterPlayback: Boolean = false,
     rateLabel: String = appText(R.string.player_rate_movie),
     onDismiss: () -> Unit,
     onSave: suspend (Int?) -> Unit,
 ) {
     var score by rememberSaveable(savedScore) { mutableStateOf(savedScore) }
+    var focusedScore by remember { mutableStateOf<Int?>(null) }
+    val displayedScore = focusedScore ?: score
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -103,24 +104,27 @@ fun TitleRatingDialog(
                                         enabled = !saving,
                                         modifier = (if (tv && value == (savedScore ?: 1)) {
                                             Modifier.focusRequester(focus)
-                                        } else Modifier).size(48.dp).ratingFocus(tv).testTag("rating-score-$value")
+                                        } else Modifier).size(48.dp).then(if (tv) Modifier.onFocusChanged {
+                                            if (it.isFocused) focusedScore = value
+                                            else if (focusedScore == value) focusedScore = null
+                                        } else Modifier).ratingFocus(tv).testTag("rating-score-$value")
                                             .semantics {
                                                 selected = active
                                                 contentDescription = appText(R.string.player_rating_out_of_ten, value)
                                                 role = Role.RadioButton
                                             },
                                         shape = MaterialTheme.shapes.small,
-                                        color = if (active) MaterialTheme.colorScheme.primaryContainer
+                                        color = if (displayedScore == value) MaterialTheme.colorScheme.primaryContainer
                                             else MaterialTheme.colorScheme.surface,
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            val filled = value <= (score ?: 0)
+                                            val filled = value <= (displayedScore ?: 0)
                                             Icon(
                                                 if (filled) Icons.Filled.Star else Icons.Outlined.StarBorder,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(28.dp),
                                                 tint = when {
-                                                    active -> MaterialTheme.colorScheme.onPrimaryContainer
+                                                    displayedScore == value -> MaterialTheme.colorScheme.onPrimaryContainer
                                                     filled -> MaterialTheme.colorScheme.primary
                                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                                 },
@@ -133,7 +137,7 @@ fun TitleRatingDialog(
                     }
                 }
                 Text(
-                    score?.let { appText(R.string.player_rating_out_of_ten, it) } ?: appText(R.string.player_rating_choose_score),
+                    displayedScore?.let { appText(R.string.player_rating_out_of_ten, it) } ?: appText(R.string.player_rating_choose_score),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -149,7 +153,7 @@ fun TitleRatingDialog(
                         }
                     }
                     TextButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.ratingFocus(tv)) {
-                        Text(if (afterPlayback) appText(R.string.player_skip) else appText(R.string.player_cancel))
+                        Text(appText(R.string.player_cancel))
                     }
                     Button(onClick = { save(score) }, enabled = !saving && score != null,
                         modifier = Modifier.ratingFocus(tv).testTag("rating-save")) {

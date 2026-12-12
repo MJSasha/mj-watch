@@ -27,11 +27,11 @@ import androidx.compose.ui.unit.dp
  }}
 }
 
-@Composable internal fun SettingsDisclosure(title:String,subtitle:String,icon:ImageVector,tv:Boolean,initiallyOpen:Boolean=false,content:@Composable ColumnScope.()->Unit){
+@Composable internal fun SettingsDisclosure(title:String,subtitle:String?,icon:ImageVector,tv:Boolean,initiallyOpen:Boolean=false,content:@Composable ColumnScope.()->Unit){
  var open by rememberSaveable{mutableStateOf(initiallyOpen)}
  SettingsGroup(tv){
   Box(Modifier.semantics{stateDescription=if(open)appText(R.string.management_expanded) else appText(R.string.management_collapsed)}){
-   SettingsActionRow(icon,title,if(open)appText(R.string.management_hide_options) else subtitle,tv,expanded=open){open=!open}
+   SettingsActionRow(icon,title,if(open&&subtitle!=null)appText(R.string.management_hide_options) else subtitle,tv,expanded=open){open=!open}
   }
   if(open)Column(Modifier.padding(start=20.dp,end=20.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp),content=content)
  }

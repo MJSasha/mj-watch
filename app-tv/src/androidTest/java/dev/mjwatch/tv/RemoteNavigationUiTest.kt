@@ -217,8 +217,8 @@ class RemoteNavigationUiTest {
         shot("tv-search-result")
         remote.pressDPadCenter()
         compose.waitUntil(5000) {model.state.value.page=="detail"}
-        compose.onNodeWithTag("detail-choose-episode").assertIsFocused()
-        remote.pressDPadCenter()
+        compose.onNodeWithTag("detail-watch").assertIsFocused()
+        compose.onNode(hasText("Сезон 1") and isSelectable()).performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNode(hasText("Сезон 1") and isFocused()).assertIsSelected()
         remote.pressDPadDown()
         val firstEpisode=compose.onNodeWithTag("episode-1").assertIsFocused()
@@ -233,17 +233,11 @@ class RemoteNavigationUiTest {
         val episode=compose.onNodeWithTag("episode-2").assertIsFocused()
         shot("tv-episode-selection")
         remote.pressDPadCenter()
-        compose.waitUntil(5000) {model.state.value.page=="releases"&&!model.state.value.busy}
+        compose.waitUntil(10000) {
+            model.state.value.automaticFileId == 17 &&
+                compose.onAllNodesWithTag("player-play").fetchSemanticsNodes().isNotEmpty()
+        }
         Assert.assertEquals(2,model.state.value.releaseEpisode)
-        val release=compose.onNode(hasText(DemoReleases.items.last().title) and hasAnyAncestor(hasTestTag("release-list")))
-        compose.waitUntil(5000) {runCatching {release.assertIsDisplayed()}.isSuccess}
-        release.performSemanticsAction(SemanticsActions.RequestFocus)
-        remote.pressDPadLeft()
-        compose.onNode(hasText("Поиск") and isSelected()).assertIsFocused()
-        remote.pressDPadDown()
-        compose.onNode(hasText("История") and isFocused()).assertExists()
-        remote.pressBack()
-        release.assertIsFocused()
         remote.pressBack()
         compose.waitUntil(5000) {model.state.value.page=="detail"}
         episode.assertIsFocused()

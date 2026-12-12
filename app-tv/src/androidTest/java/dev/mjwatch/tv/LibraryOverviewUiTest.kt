@@ -93,6 +93,25 @@ class LibraryOverviewUiTest {
         openTop.assertIsFocused()
     }
 
+    @Test fun ratingFocusPreviewsScoreUntilConfirmed() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(10000) { model.scopedLibrary.value.entries.size == 2 }
+        compose.runOnIdle { model.metadata(movie) }
+        compose.onNodeWithTag("detail-rate").performClick()
+        val saved = compose.onNodeWithTag("rating-score-9")
+        val preview = compose.onNodeWithTag("rating-score-8")
+        compose.waitUntil(5000) { compose.onAllNodes(isFocused() and hasTestTag("rating-score-9")).fetchSemanticsNodes().isNotEmpty() }
+        saved.performKeyInput { pressKey(Key.DirectionLeft) }
+        preview.assertIsFocused().assertIsNotSelected()
+        saved.assertIsSelected()
+        compose.onNodeWithText("8 из 10").assertIsDisplayed()
+        capture("rating-preview")
+        preview.performKeyInput { pressKey(Key.DirectionCenter) }
+        preview.assertIsSelected()
+        compose.onNodeWithTag("rating-save").performClick()
+        compose.onNodeWithText("Моя оценка · 8/10").assertIsDisplayed()
+    }
+
     private fun capture(name: String) {
         if (InstrumentationRegistry.getArguments().getString("captureLibrary") != "true") return
         val screenshot = File(instrumentation.targetContext.getExternalFilesDir(null), "library-$name.png")

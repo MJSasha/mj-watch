@@ -1,0 +1,114 @@
+package dev.mjwatch.designsystem
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.mjwatch.core.appText
+
+@Composable
+internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val primaryFocus = remember { FocusRequester() }
+    val canRetry = !s.busy && model.canStartPlayback
+    LaunchedEffect(tv, s.busy, canRetry) {
+        if (tv) {
+            withFrameNanos { }
+            primaryFocus.requestFocus()
+        }
+    }
+    val title = s.selectedMetadata?.title ?: s.selected?.displayTitle().orEmpty()
+    val inset = if (tv) 44.dp else 24.dp
+    Box(Modifier.fillMaxSize().testTag("playback-preparation").background(colors.background), contentAlignment = Alignment.Center) {
+        if (s.selectedMetadata?.backdrop != null || s.config.demo) {
+            Artwork(s.selectedMetadata, s.config, Modifier.matchParentSize(), backdrop = true, demo = s.config.demo)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                listOf(colors.background.copy(alpha = .73f), colors.background.copy(alpha = .94f), colors.background)
+            )))
+        }
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(inset),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                if (s.busy) {
+                    CircularProgressIndicator(Modifier.matchParentSize(), color = colors.primary,
+                        trackColor = colors.outlineVariant.copy(alpha = .55f), strokeWidth = 3.dp)
+                }
+                Surface(shape = CircleShape, color = colors.primaryContainer, modifier = Modifier.size(80.dp)) {
+                    Crossfade(s.preparation to s.busy, animationSpec = tween(240), label = "Playback stage") { (phase, running) ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (!running) Icons.Outlined.CloudOff else when (phase) {
+                                    PlaybackPreparation.Finding -> Icons.Outlined.Search
+                                    PlaybackPreparation.Choosing -> Icons.Outlined.Tune
+                                    PlaybackPreparation.Connecting -> Icons.Outlined.PlayArrow
+                                }, contentDescription = null, modifier = Modifier.size(36.dp),
+                                tint = colors.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
+            Crossfade(s.preparation to s.busy, animationSpec = tween(240), label = "Playback message") { (phase, running) ->
+                Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val headline = if (!running) R.string.watch_auto_try_again else when (phase) {
+                        PlaybackPreparation.Finding -> R.string.watch_auto_finding
+                        PlaybackPreparation.Choosing -> R.string.watch_auto_choosing
+                        PlaybackPreparation.Connecting -> R.string.watch_auto_connecting
+                    }
+                    val body = if (!running) s.message else appText(when (phase) {
+                        PlaybackPreparation.Finding -> R.string.watch_auto_finding_hint
+                        PlaybackPreparation.Choosing -> R.string.watch_auto_choosing_hint
+                        PlaybackPreparation.Connecting -> R.string.watch_auto_connecting_hint
+                    })
+                    Text(appText(headline), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                    if (body.isNotBlank() && body != appText(headline))
+                        Text(body, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                }
+            }
+            if (s.busy && model.isAutomaticPreparation) Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlaybackPreparation.entries.forEach { phase ->
+                    val width by animateDpAsState(if (phase == s.preparation) 28.dp else 9.dp, label = "Step width")
+                    val color by animateColorAsState(
+                        if (phase <= s.preparation) colors.primary else colors.outlineVariant, label = "Step color",
+                    )
+                    Box(Modifier.width(width).height(5.dp).background(color, RoundedCornerShape(4.dp)))
+                }
+            }
+            if (canRetry) Action(appText(R.string.watch_retry), tv, Modifier.focusRequester(primaryFocus)) { model.retryPreparation() }
+            Action(appText(if (s.busy) R.string.watch_cancel else R.string.watch_back), tv,
+                if (canRetry) Modifier else Modifier.focusRequester(primaryFocus), secondary = true) { model.back() }
+        }
+    }
+}

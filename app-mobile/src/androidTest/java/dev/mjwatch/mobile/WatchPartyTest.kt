@@ -3,7 +3,7 @@ package dev.mjwatch.mobile
 import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -12,6 +12,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.mjwatch.core.*
+import dev.mjwatch.designsystem.WatchModel
 import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -112,14 +113,14 @@ class WatchPartyTest {
         }
         val newCode = invitation.getString("code")
         val newRoom = "watch-party/$newCode"
-        ui.onNodeWithTag("watch-party-entry").assertDoesNotExist()
-        val header = ui.onNodeWithTag("watch-party-header")
-        header.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        ui.onNodeWithTag("watch-party-header").assertDoesNotExist()
         capture("06-home")
-        header.performClick()
-        ui.onNodeWithTag("watch-party-code").assertIsDisplayed()
-        capture("07-header-code")
-        ui.onNodeWithText("Отмена").performClick()
+        val model = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
+        ui.runOnIdle { model.page("settings") }
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Предпочтительное качество"))
+        ui.onNodeWithText("Войти в комнату").assertDoesNotExist()
+        capture("07-playback-settings")
+        ui.runOnIdle { model.page("home") }
         val activity = ui.activity
         val launchIntent = activity.intent
         fun openLink(serverId: String) {

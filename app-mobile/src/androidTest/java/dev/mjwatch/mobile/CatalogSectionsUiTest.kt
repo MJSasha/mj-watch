@@ -58,22 +58,45 @@ class CatalogSectionsUiTest {
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java];model.search("тест")}
         compose.waitUntil(10000){!model.state.value.busy&&model.state.value.results.size==2}
         compose.runOnIdle {model.page("releases")}
+        compose.onNodeWithText("Сезон 1").performClick()
+        compose.waitUntil(5000) {compose.onAllNodesWithText(DemoReleases.items.first().title).fetchSemanticsNodes().isEmpty()}
+        compose.onNodeWithText(DemoReleases.items.last().title).assertExists()
+        compose.onNodeWithText("Все сезоны").performClick()
+        compose.waitUntil(5000) {compose.onAllNodesWithText(DemoReleases.items.first().title).fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Фильтры").performClick()
-        val quality=hasText("1080p") and hasAnyAncestor(hasTestTag("release-filters"))
-        compose.waitUntil(5000) {compose.onAllNodes(quality).fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithTag("release-filters").performScrollToNode(hasText("Есть сиды"))
+        compose.onNode(hasText("Есть сиды") and hasAnyAncestor(hasTestTag("release-filters"))).assertIsOff().performClick().assertIsOn()
+        compose.waitUntil(5000) {compose.onAllNodesWithText("Показать результаты (1)").fetchSemanticsNodes().isNotEmpty()}
+        val quality=hasText("720p") and hasAnyAncestor(hasTestTag("release-filters"))
+        compose.onNodeWithTag("release-filters").performScrollToNode(quality)
         compose.onNode(quality).performClick()
-        compose.onNodeWithTag("release-filters").performScrollToNode(hasText("0 сидов"))
-        compose.onNode(hasText("0 сидов") and hasAnyAncestor(hasTestTag("release-filters"))).performClick()
+        compose.onNodeWithText("0 сидов").assertDoesNotExist()
+        compose.onNodeWithText("Русский (название)").assertDoesNotExist()
         shot("release-filters-dialog")
         compose.waitUntil(5000) {compose.onAllNodesWithText("Показать результаты (1)").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Показать результаты (1)").performClick()
-        compose.onNodeWithText(DemoReleases.items.last().title).assertExists()
-        compose.onNodeWithText(DemoReleases.items.first().title).assertDoesNotExist()
+        compose.onNodeWithText(DemoReleases.items.first().title).assertExists()
+        compose.onNodeWithText(DemoReleases.items.last().title).assertDoesNotExist()
         compose.onNodeWithText("Фильтры · 2").assertExists()
         shot("release-filters-applied")
         compose.onNodeWithText("Сбросить всё").performClick()
         compose.waitUntil(5000) {compose.onAllNodesWithText(DemoReleases.items.first().title).fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText(DemoReleases.items.first().title).assertExists()
         compose.onNodeWithText(DemoReleases.items.last().title).assertExists()
+    }
+
+    @Test fun similarTitlesAreRevealedBelowTheDescription() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(10000) { model.state.value.catalog.isNotEmpty() }
+        compose.runOnIdle { model.metadata(Metadata("tmdb:movie:910000", "Тестовый фильм", null, "Описание тестового фильма")) }
+        val about = compose.onNodeWithTag("detail-about")
+        about.performScrollToNode(hasText("Описание тестового фильма"))
+        about.performScrollToNode(hasText("Похожие"))
+        compose.onNodeWithTag("detail-tab-related").assertDoesNotExist()
+        compose.onNodeWithText("Карточка: all").assertDoesNotExist()
+        compose.onNodeWithText("Похожие").performClick()
+        about.performScrollToNode(hasText("Карточка: all"))
+        compose.onNodeWithText("Карточка: all").assertIsDisplayed()
+        shot("detail-similar-expanded")
     }
 }

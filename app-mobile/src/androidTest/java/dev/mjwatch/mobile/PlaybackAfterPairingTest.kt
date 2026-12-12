@@ -57,15 +57,9 @@ class PlaybackAfterPairingTest {
             }
         } finally {inbox.close()}
         ui.runOnIdle {model.metadata(Metadata("tmdb:movie:777778","Managed fixture",null,null))}
-        ui.onNodeWithTag("detail-sources").performClick()
-        ui.waitUntil(15000) {model.state.value.results.isNotEmpty()&&!model.state.value.busy}
-        ui.onNodeWithTag("release-list").performScrollToNode(hasText("Managed fixture 720p"))
-        ui.onNodeWithText("Managed fixture 720p").performClick()
-        ui.waitForIdle()
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val dir=File(c.getExternalFilesDir(null),"playback-after-pairing").apply {mkdirs()}
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(File(dir,"selected-release.png"))
-        ui.onNodeWithTag("source-continue").assertIsDisplayed().assertIsEnabled().performClick()
+        ui.onNodeWithTag("detail-watch").assertIsDisplayed().assertIsEnabled().performClick()
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         var player:PlaybackActivity?=null
         ui.waitUntil(30000) {

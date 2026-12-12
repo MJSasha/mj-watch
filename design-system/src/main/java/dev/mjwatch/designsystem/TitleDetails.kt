@@ -95,7 +95,7 @@ private fun DetailContent(
         !s.config.demo && s.config.metadataProvider == "tmdb" &&
             (it.id.startsWith("tmdb:movie:") || it.id.startsWith("tmdb:tv:"))
     }
-    val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes }, about, appText(R.string.watch_releases), appText(R.string.watch_cast).takeIf { castTitle != null }, appText(R.string.watch_similar_titles))
+    val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes }, about, appText(R.string.watch_releases))
     var selectedTab by rememberSaveable(id) { mutableStateOf(tabs.first()) }
     val tab = selectedTab.takeIf { it in tabs } ?: tabs.first()
     LaunchedEffect(id,s.config) { metadata?.let { model.loadTitleFacts(it,s.config) } }
@@ -131,30 +131,22 @@ private fun DetailContent(
         }.maxByOrNull { it.updatedAt }
     }
     val bookmarked = entries.any { it.id == id && it.bookmarked }
-    val choose: () -> Unit = { if (release == null || metadata?.kind == "movie") model.findReleases() else model.page("releases") }
     val primaryFocus = remember { FocusRequester() }
     val tabFocus = remember { FocusRequester() }
     var focusTab by remember(id) { mutableStateOf(false) }
     var lastEpisode by rememberSaveable(id) { mutableStateOf<Int?>(null) }
     var restoreEpisode by remember(id) { mutableStateOf(lastEpisode) }
-    var chooseEpisode by remember(id) { mutableStateOf(false) }
     var firstFocus by remember(id) { mutableStateOf(restoreEpisode == null || tab != appText(R.string.watch_episodes)) }
-    val openEpisodes: (() -> Unit)? = if (showEpisodes && saved == null && (tv || latest != null)) {{
-        selectedTab = appText(R.string.watch_episodes)
-        chooseEpisode = true
-    }} else null
     val header: @Composable () -> Unit = {
         Column {
             DetailHero(
-                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus, openEpisodes, completedEpisode, choose
+                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus, completedEpisode
             )
             Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
                 DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
                     when (label) {
                         appText(R.string.watch_releases) -> if (saved == null) "detail-tab-releases" else "detail-sources"
                         appText(R.string.watch_episodes) -> "detail-tab-episodes"
-                        appText(R.string.watch_cast) -> "detail-tab-cast"
-                        appText(R.string.watch_similar_titles) -> "detail-tab-related"
                         else -> "detail-tab-about"
                     }
                 }) { next -> if (next != tab) { focusTab = tv; selectedTab = next } }
@@ -185,37 +177,17 @@ private fun DetailContent(
         tabStates.SaveableStateProvider(tab) {
             when {
                 tab == appText(R.string.watch_episodes) && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,
-                    chooseEpisode=chooseEpisode,resumeAfter=completedEpisode?.let { episodeNumber(it.path) },
                     restoreEpisode=restoreEpisode,menuFocus=menuFocus,
-                    onFocusPlaced={chooseEpisode=false;restoreEpisode=null},
+                    onFocusPlaced={restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header)
                 tab == appText(R.string.watch_releases) -> DetailSources(s,model,tv,inset,header)
-                tab == appText(R.string.watch_cast) && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
                 else -> LazyColumn(
-                    Modifier.fillMaxSize().then(if(tv) Modifier.focusRestorer() else Modifier),
+                    Modifier.fillMaxSize().then(if(tv) Modifier.focusRestorer() else Modifier).testTag("detail-about"),
                     contentPadding = PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current),
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     item(key="detail-header") { header() }
-                    if (tab == appText(R.string.watch_similar_titles)) {
-                        val related = s.catalog.filter { it.id != metadata?.id && it.kind == metadata?.kind && it.animation == metadata?.animation }
-                        if (related.isEmpty()) item {
-                            Box(Modifier.padding(horizontal=inset)) {
-                                Empty(appText(R.string.watch_no_similar_titles_yet),appText(R.string.watch_try_searching_by_title),tv,onClick={model.page("search")})
-                            }
-                        } else item {
-                            val cardWidth = if(tv) tvUnit(240f) else 156.dp
-                            val cards: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-                                items(related,key={it.id}) { item ->
-                                    Box(Modifier.width(cardWidth)) {
-                                        MetadataCard(item,s.config,tv) {model.metadata(item)}
-                                    }
-                                }
-                            }
-                            if (tv) TvCarousel(inset,content=cards)
-                            else LazyRow(contentPadding=PaddingValues(horizontal=inset),horizontalArrangement=Arrangement.spacedBy(12.dp),content=cards)
-                        }
-                    } else item {
+                    item {
                         Column(
                             Modifier.padding(horizontal=inset).widthIn(max=760.dp),
                             verticalArrangement=Arrangement.spacedBy(12.dp)
@@ -237,6 +209,37 @@ private fun DetailContent(
                             }
                         }
                     }
+                    if (castTitle != null) item(key = "detail-cast:$id") {
+                        Box(Modifier.padding(horizontal = inset)) {
+                            SettingsDisclosure(appText(R.string.watch_cast), null, Icons.Outlined.PeopleOutline, tv) {
+                                TitleCast(castTitle, s.config, model, tv)
+                            }
+                        }
+                    }
+                    item(key = "detail-related:$id") {
+                        Box(Modifier.padding(horizontal = inset)) {
+                            SettingsDisclosure(appText(R.string.watch_similar_titles), null, Icons.Outlined.Movie, tv) {
+                                val related = remember(s.catalog, metadata) {
+                                    s.catalog.filter { it.id != metadata?.id && it.kind == metadata?.kind && it.animation == metadata?.animation }
+                                }
+                                if (related.isEmpty()) {
+                                    Empty(appText(R.string.watch_no_similar_titles_yet), appText(R.string.watch_try_searching_by_title),
+                                        tv, onClick = { model.page("search") })
+                                } else {
+                                    val cardWidth = if (tv) tvUnit(240f) else 156.dp
+                                    val cards: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+                                        items(related, key = { it.id }) { item ->
+                                            Box(Modifier.width(cardWidth)) {
+                                                MetadataCard(item, s.config, tv) { model.metadata(item) }
+                                            }
+                                        }
+                                    }
+                                    if (tv) TvCarousel(content = cards)
+                                    else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), content = cards)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -248,7 +251,7 @@ private fun DetailContent(
 private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
     saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
-    openEpisodes: (() -> Unit)?, completedEpisode: Progress?, choose: () -> Unit
+    completedEpisode: Progress?
 ) {
     val context = LocalContext.current
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
@@ -261,7 +264,7 @@ private fun DetailHero(
     val playingOnTv = target?.video?.let { video ->
         video.active && (video.releaseId == r?.id.orEmpty() || m != null && video.metadataId == m.id)
     } == true
-    val showRemoteResume = saved != null && remote?.connected == true && target != null && !playingOnTv
+    val showRemotePlay = remote?.connected == true && target != null && !playingOnTv
     val ratingTitle = m?.takeIf { it.canBeRated }
         ?: r?.takeIf { m == null && it.id in setOf("demo:orbit", "demo:series") }
             ?.let { Metadata(it.id, title, null, null, kind = if (series) "tv" else "movie") }
@@ -330,16 +333,15 @@ private fun DetailHero(
                             offlinePosition != null -> appText(R.string.watch_resume_downloaded_video_at_1, time(offlinePosition.positionMs))
                             offline != null -> appText(R.string.watch_watch_downloaded_video)
                             completedEpisode != null -> appText(R.string.watch_next_episode)
-                            openEpisodes != null -> appText(R.string.watch_choose_episode)
-                            saved == null -> appText(R.string.watch_choose_release)
+                            saved == null && series -> appText(R.string.watch_play_first_episode)
+                            saved == null -> appText(R.string.watch_watch)
                             series && episode != null -> appText(R.string.watch_resume_episode_1, episode)
                             else -> appText(R.string.watch_resume_at_1, time(saved.positionMs))
                         }
                         val primaryTag = when {
                             offline != null -> "detail-offline"
                             saved != null || completedEpisode != null -> "detail-resume"
-                            openEpisodes != null -> "detail-choose-episode"
-                            else -> "detail-sources"
+                            else -> "detail-watch"
                         }
                         val primaryModifier = Modifier.focusRequester(focus).testTag(primaryTag)
                         val loading = offline == null && state.busy && state.page == "detail"
@@ -349,7 +351,6 @@ private fun DetailHero(
                                 scope.launch {
                                     try {
                                         val intent = offlinePlaybackIntent(context, state.config, offline, mobile = true)
-                                        ratingTitle?.let { intent.putExtra(dev.mjwatch.playback.PlaybackActivity.EXTRA_RATING_MOVIE, it.json()) }
                                         if (model.state.value.config == state.config) player.launch(intent)
                                     } catch (e: CancellationException) {
                                         throw e
@@ -358,8 +359,8 @@ private fun DetailHero(
                                     }
                                 }
                             } else if (completedEpisode != null) model.resume(completedEpisode, nextEpisode = true)
-                            else if (openEpisodes != null) openEpisodes()
-                            else if (saved == null) choose() else model.resume(saved)
+                            else if (saved != null) model.resume(saved)
+                            else model.watchAutomatically(m, r, season = 1.takeIf { series }, episode = 1.takeIf { series })
                             Unit
                         }
                         if (tv) {
@@ -367,11 +368,18 @@ private fun DetailHero(
                         } else {
                             HeroAction(label, Icons.Outlined.PlayArrow, primaryModifier, primary = true, wide = wide, loading = loading, onClick = play)
                         }
-                        if (showRemoteResume) {
+                        if (showRemotePlay) {
                             HeroAction(appText(R.string.watch_on_tv).takeIf { wide }, Icons.Outlined.Tv,
-                                Modifier.testTag("watch-on-tv").semantics { contentDescription = appText(R.string.watch_resume_on_tv_1, target.name) },
+                                Modifier.testTag("watch-on-tv").semantics { contentDescription = appText(R.string.watch_watch_on_tv_1, target.name) },
                                 primary = false, wide = wide, loading = remote.busy, enabled = remote.canLaunch,
-                                onClick = { model.resume(saved,onTv=true) })
+                                onClick = {
+                                    when {
+                                        completedEpisode != null -> model.resume(completedEpisode, onTv = true, nextEpisode = true)
+                                        saved != null -> model.resume(saved, onTv = true)
+                                        else -> model.watchAutomatically(m, r, season = 1.takeIf { series },
+                                            episode = 1.takeIf { series }, onTv = true)
+                                    }
+                                })
                         }
                         val bookmarkLabel = if (bookmarked) appText(R.string.watch_remove_from_watchlist) else appText(R.string.watch_add_to_watchlist)
                         val bookmarkIcon = if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder
@@ -389,7 +397,7 @@ private fun DetailHero(
                         }
                     }
                     if (remote != null && (target != null || remote.busy) &&
-                        (!showRemoteResume || remote.message.isNotBlank())) {
+                        (!showRemotePlay || remote.message.isNotBlank())) {
                         RemoteStatus(remote,playingTitle=playingOnTv,showConnected=saved==null)
                     }
                     if (offlineError.isNotEmpty()) OperationMessage(offlineError, error = true)

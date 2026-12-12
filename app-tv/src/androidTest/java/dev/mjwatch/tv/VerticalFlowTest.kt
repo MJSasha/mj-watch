@@ -39,7 +39,7 @@ class VerticalFlowTest {
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить и продолжить"))
     remoteClick("Сохранить и продолжить")
     compose.waitUntil(15000) {compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty()}
-    val filmCard=hasText("Тихая орбита • тестовое видео 720p") and hasClickAction()
+    val filmCard=hasText("Тестовый сериал S01 • 1080p") and hasClickAction()
     compose.waitUntil(5000) {compose.onAllNodes(filmCard).fetchSemanticsNodes().size==1}
     val homeFilm=compose.onNode(filmCard)
     homeFilm.performSemanticsAction(SemanticsActions.RequestFocus)
@@ -47,28 +47,24 @@ class VerticalFlowTest {
     compose.onNodeWithText("Для вас").assertIsDisplayed()
     capture("home")
     homeFilm.performKeyInput {pressKey(Key.DirectionCenter)}
-    compose.onNodeWithTag("detail-sources").assertExists()
+    val watch = compose.onNodeWithTag("detail-watch").assertIsDisplayed().assertIsFocused()
+    watch.assertTextEquals("Смотреть первую серию")
     capture("detail")
-    compose.onNodeWithTag("detail-sources").performSemanticsAction(SemanticsActions.RequestFocus)
-    compose.onNodeWithTag("detail-sources").performKeyInput {pressKey(Key.DirectionCenter)}
-    compose.onNodeWithTag("release-list").performScrollToNode(hasText("Тихая орбита • тестовое видео 720p"))
-    compose.onNodeWithTag("source-download").assertDoesNotExist()
-    remoteClick("Тихая орбита • тестовое видео 720p")
-
-    compose.waitUntil(10000) {compose.onAllNodesWithTag("file-list").fetchSemanticsNodes().isNotEmpty()}
-    capture("files")
-    val firstFile=compose.onNodeWithTag("file-3")
-    firstFile.performSemanticsAction(SemanticsActions.RequestFocus)
-    firstFile.performKeyInput {pressKey(Key.DirectionCenter)}
-    compose.onNodeWithTag("file-download").assertDoesNotExist()
-    remoteClick("Смотреть")
+    watch.performKeyInput { pressKey(Key.DirectionCenter) }
     val instrumentation=InstrumentationRegistry.getInstrumentation()
-    var seen=false; val deadline=System.currentTimeMillis()+20000
-    while(!seen&&System.currentTimeMillis()<deadline) {
-      instrumentation.runOnMainSync {seen=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<PlaybackActivity>().any {it.firstFrameSeen}}
-      Thread.sleep(200)
+    compose.waitUntil("Media3 first-frame callback", 20000) {
+      var seen = false
+      instrumentation.runOnMainSync {
+        seen = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+          .filterIsInstance<PlaybackActivity>().any { it.firstFrameSeen }
+      }
+      seen
     }
-    Assert.assertTrue("Media3 first-frame callback",seen)
+    instrumentation.runOnMainSync {
+      val player = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+        .filterIsInstance<PlaybackActivity>().single()
+      Assert.assertEquals(3, player.intent.getIntExtra("fileId", -1))
+    }
     UiDevice.getInstance(instrumentation).wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)got it"))),1500)?.click()
     capture("player")
     Thread.sleep(6000)

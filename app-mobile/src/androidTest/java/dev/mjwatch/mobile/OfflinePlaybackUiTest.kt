@@ -132,7 +132,8 @@ class OfflinePlaybackUiTest {
                             metadata=if(inlineReleaseTab) null else Metadata("tmdb:${if(media===film)"movie" else "tv"}:${media.files.first().first}",media.title,null,null,
                                 kind=if(media===film)"movie" else "tv"))
                     }
-                    ui.onNodeWithTag(if(inlineReleaseTab) "detail-tab-releases" else "detail-sources").performClick()
+                    if (inlineReleaseTab) ui.onNodeWithTag("detail-tab-releases").performClick()
+                    else scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].findReleases() }
                     awaitTag("source-download")
                     val release=hasText("${media.title} 720p") and hasClickAction()
                     ui.onNodeWithTag("release-list").performScrollToNode(release)

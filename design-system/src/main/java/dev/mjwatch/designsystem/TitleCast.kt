@@ -4,7 +4,6 @@ import dev.mjwatch.core.appText
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -26,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -44,41 +42,29 @@ internal fun TitleCast(
     config: Config,
     model: WatchModel,
     tv: Boolean,
-    inset: Dp,
-    header: @Composable () -> Unit,
 ) = key(title.id, config) {
     var actor by remember { mutableStateOf<CastMember?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val cast = rememberCredits(attempt) { model.cast(title.id, config) }
-    LazyColumn(Modifier.fillMaxSize().testTag("detail-cast-list"), contentPadding = PaddingValues(bottom = 24.dp + LocalFloatingNavigationClearance.current)) {
-        item(key = "detail-header") { header() }
-        item {
-            val members = cast?.getOrNull().orEmpty()
-            if (members.isEmpty()) {
-                Box(Modifier.padding(horizontal = inset, vertical = 16.dp)) {
-                    val error = cast?.exceptionOrNull()
-                    val message = if (config.managed && error is HttpFailure && error.status == 404) {
-                        appText(R.string.watch_update_the_mjwatch_server_to_see_the)
-                    } else {
-                        appText(R.string.watch_could_not_load_cast)
-                    }
-                    CreditsStatus(cast, appText(R.string.watch_loading_cast), appText(R.string.watch_cast_is_unavailable),
-                        message, tv) { attempt++ }
-                }
-            } else {
-                val cards: LazyListScope.() -> Unit = {
-                    items(members, key = { it.id }) { member ->
-                        ActorCard(member, tv) { actor = member }
-                    }
-                }
-                val spacing = 12.dp
-                Box(Modifier.padding(vertical = 16.dp)) {
-                    if (tv) TvCarousel(inset, spacing, content = cards)
-                    else LazyRow(contentPadding = PaddingValues(horizontal = inset),
-                        horizontalArrangement = Arrangement.spacedBy(spacing), content = cards)
-                }
+    val members = cast?.getOrNull().orEmpty()
+    if (members.isEmpty()) {
+        val error = cast?.exceptionOrNull()
+        val message = if (config.managed && error is HttpFailure && error.status == 404) {
+            appText(R.string.watch_update_the_mjwatch_server_to_see_the)
+        } else {
+            appText(R.string.watch_could_not_load_cast)
+        }
+        CreditsStatus(cast, appText(R.string.watch_loading_cast), appText(R.string.watch_cast_is_unavailable),
+            message, tv) { attempt++ }
+    } else {
+        val cards: LazyListScope.() -> Unit = {
+            items(members, key = { it.id }) { member ->
+                ActorCard(member, tv) { actor = member }
             }
         }
+        val spacing = 12.dp
+        if (tv) TvCarousel(spacing = spacing, content = cards)
+        else LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing), content = cards)
     }
     actor?.let { member ->
         ActorFilmography(member, config, model, tv, onClose = { actor = null }) {
