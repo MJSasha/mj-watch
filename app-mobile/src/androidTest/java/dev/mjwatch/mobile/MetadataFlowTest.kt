@@ -106,13 +106,17 @@ class MetadataFlowTest {
         compose.onNode(withinNavigation and hasText("Поиск"),useUnmergedTree=true).assertDoesNotExist()
     }
  }
- @Test fun dismissingSourcesKeepsTheSameDetailScreenAndTab() {
+ @Test fun dismissingSourcesKeepsSimilarTitlesExpanded() {
     lateinit var model: WatchModel
     compose.runOnIdle { model=ViewModelProvider(compose.activity)[WatchModel::class.java] }
     compose.waitUntil(10000) { model.state.value.configured }
     compose.runOnIdle { model.metadata(item) }
-    compose.onNodeWithText("Похожие").performClick().assertIsSelected()
-    val detailNode=compose.onNodeWithTag("detail-title").fetchSemanticsNode().id
+    val about=compose.onNodeWithTag("detail-about")
+    val related=hasText("Похожих пока нет")
+    about.performScrollToNode(hasText("Похожие"))
+    compose.onNodeWithText("Похожие").performClick()
+    about.performScrollToNode(related)
+    compose.onNode(related).assertIsDisplayed()
 
     compose.runOnIdle { model.findReleases() }
     compose.waitUntil(10000) { !model.state.value.busy&&model.state.value.results.isNotEmpty() }
@@ -120,8 +124,9 @@ class MetadataFlowTest {
     UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
     compose.waitUntil(5000) { model.state.value.page=="detail" }
 
-    compose.onNodeWithText("Похожие").assertIsSelected()
-    Assert.assertEquals(detailNode,compose.onNodeWithTag("detail-title").fetchSemanticsNode().id)
+    Assert.assertEquals(item.id,model.state.value.selectedMetadata?.id)
+    about.performScrollToNode(related)
+    compose.onNode(related).assertIsDisplayed()
  }
 
  @Test fun cachedMetadataDetailBookmarksAndReleaseAssociation() {

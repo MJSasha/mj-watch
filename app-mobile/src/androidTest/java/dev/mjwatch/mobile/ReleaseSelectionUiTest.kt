@@ -93,7 +93,7 @@ class ReleaseSelectionUiTest {
         shot("release-4k")
         ui.onNodeWithTag("release-list").performScrollToIndex(0)
         ui.onNodeWithText("Фильтры").performClick();shot("filters")
-        ui.onNodeWithTag("release-filters").performScrollToNode(hasText("Русский не указан"));shot("filters-bottom")
+        ui.onNodeWithTag("release-filters").performScrollToNode(hasText("Есть сиды"));shot("filters-bottom")
         showFilterResults(3)
         ui.runOnIdle{model.playRelease(releases.first(),null)}
         ui.waitUntil(10000){model.state.value.page=="files"}
@@ -102,27 +102,35 @@ class ReleaseSelectionUiTest {
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-17"))
         ui.onNodeWithTag("file-17").performClick();awaitSelectedFileVisible();shot("episode-selected")
     }
-    @Test fun filtersKeepAllSixChoicesAndResetTogether(){
+    @Test fun quickAndAdvancedFiltersResetTogether(){
         val model=model();ui.runOnIdle{model.search("орбита")}
         ui.waitUntil(10000){!model.state.value.busy&&model.state.value.results.size==3}
         ui.runOnIdle{model.page("releases")}
-        ui.onNodeWithText("Фильтры").performClick()
-        awaitNode(hasText("Показать результаты (3)"))
-        for(label in listOf("1080p","Сезон 2","LostFilm","Источник A","Есть сиды","Русский (название)")) {
+        awaitNode(hasText("Сезон 2")).performClick()
+        ui.onNodeWithText("1080p").performClick()
+        val filtersButton="Фильтры · 5"
+        ui.onNodeWithText("Фильтры · 2").performClick()
+        awaitNode(hasText("Показать результаты (1)"))
+        for(label in listOf("LostFilm","Источник A","Есть сиды")) {
             ui.onNodeWithTag("release-filters").performScrollToNode(hasText(label))
             ui.onNode(hasText(label) and hasAnyAncestor(hasTestTag("release-filters"))).performClick()
         }
         showFilterResults(1)
-        ui.onNodeWithText("Фильтры · 6").assertExists()
-        ui.onNodeWithText(releases.first().title).assertExists()
-        ui.onNodeWithText(releases[1].title).assertDoesNotExist()
-        ui.onNodeWithText("Фильтры · 6").performClick()
+        val list=ui.onNodeWithTag("release-list")
+        val matching=hasTestTag("release-card-${releases.first().id}")
+        val excluded=hasTestTag("release-card-${releases[1].id}")
+        list.performScrollToNode(matching)
+        ui.onNode(matching).assertIsDisplayed()
+        ui.onNode(excluded).assertDoesNotExist()
+        list.performScrollToIndex(0)
+        ui.onNodeWithText(filtersButton).performClick()
         ui.onNodeWithContentDescription("Закрыть фильтры").performClick()
-        ui.onNodeWithText("Фильтры · 6").performClick()
+        ui.onNodeWithText(filtersButton).performClick()
         ui.onNode(hasText("Сбросить всё") and hasAnyAncestor(hasTestTag("release-filters-dialog"))).performClick()
         showFilterResults(3)
         ui.onNodeWithText("Фильтры").assertExists()
-        ui.onNodeWithText(releases[1].title).assertExists()
+        list.performScrollToNode(excluded)
+        ui.onNode(excluded).assertIsDisplayed()
     }
     @Test fun seriesKeepProgressSelectionAndAdditionalFiles(){
         val model=model();ui.runOnIdle{model.playRelease(releases.first(),null)}
