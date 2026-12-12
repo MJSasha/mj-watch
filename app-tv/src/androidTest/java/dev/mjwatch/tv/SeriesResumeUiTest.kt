@@ -65,7 +65,8 @@ class SeriesResumeUiTest {
         compose.runOnIdle {model.resume(saved.copy(key="legacy-key"))}
         compose.waitUntil(10000) {!model.state.value.busy&&model.state.value.message.isNotBlank()}
         compose.waitUntil(5000) {runCatching {compose.onNodeWithText("Сохранённая раздача недоступна. Выберите другую.").assertIsDisplayed();true}.getOrDefault(false)}
-        compose.onNodeWithTag("detail-watch").assertIsDisplayed()
+        compose.onNodeWithTag("detail-resume").assertIsDisplayed()
+        compose.onNodeWithTag("detail-sources").assertHasClickAction()
     }
     private fun resumeSeries(withoutLocalLink:Boolean,expiredLink:Boolean=false,completed:Progress?=null) {
         lateinit var model:WatchModel

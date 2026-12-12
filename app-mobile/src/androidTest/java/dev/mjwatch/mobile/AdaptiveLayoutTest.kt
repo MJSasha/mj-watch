@@ -453,13 +453,12 @@ class AdaptiveLayoutTest {
    ui.waitUntil("The activity has a landscape configuration",10000) { ui.runOnUiThread {
     ui.activity.resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE
    } }
-   Assert.assertEquals("releases",model.state.value.page)
+   Assert.assertEquals("detail",model.state.value.page)
    Assert.assertEquals("тест",model.state.value.query)
+   Assert.assertEquals(DemoReleases.items.first().id,model.state.value.selected?.id)
    ui.onNodeWithTag("source-continue").assertIsDisplayed()
    capture("06-releases-rotated")
-   if(ui.activity.resources.configuration.screenWidthDp>=840) ui.onNodeWithContentDescription("Назад").performClick() else device.pressBack()
-   ui.waitUntil(5000){model.state.value.page=="detail"}
-   Assert.assertEquals(DemoReleases.items.first().id,model.state.value.selected?.id)
+   ui.onNodeWithTag("release-list").performScrollToNode(hasTestTag("detail-toolbar"))
    ui.onNodeWithContentDescription("Назад").performClick()
    ui.waitUntil(5000){model.state.value.page=="search"}
    Assert.assertEquals("тест",model.state.value.query)
