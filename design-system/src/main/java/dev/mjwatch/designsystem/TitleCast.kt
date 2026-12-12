@@ -4,8 +4,7 @@ import dev.mjwatch.core.appText
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -20,11 +19,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -42,29 +43,45 @@ internal fun TitleCast(
     config: Config,
     model: WatchModel,
     tv: Boolean,
+    inset: Dp,
+    header: @Composable () -> Unit,
 ) = key(title.id, config) {
     var actor by remember { mutableStateOf<CastMember?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     val cast = rememberCredits(attempt) { model.cast(title.id, config) }
     val members = cast?.getOrNull().orEmpty()
-    if (members.isEmpty()) {
-        val error = cast?.exceptionOrNull()
-        val message = if (config.managed && error is HttpFailure && error.status == 404) {
-            appText(R.string.watch_update_the_mjwatch_server_to_see_the)
-        } else {
-            appText(R.string.watch_could_not_load_cast)
-        }
-        CreditsStatus(cast, appText(R.string.watch_loading_cast), appText(R.string.watch_cast_is_unavailable),
-            message, tv) { attempt++ }
-    } else {
-        val cards: LazyListScope.() -> Unit = {
-            items(members, key = { it.id }) { member ->
-                ActorCard(member, tv) { actor = member }
+    val spacing = 12.dp
+    val tileWidth = if (tv) tvUnit(168f) else 132.dp
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = ((maxWidth - inset * 2 + spacing) / (tileWidth + spacing)).toInt().coerceAtLeast(1)
+        val rows = remember(members, columns) { members.chunked(columns) }
+        LazyColumn(
+            Modifier.fillMaxSize().then(if (tv) Modifier.focusRestorer() else Modifier).testTag("detail-cast-list"),
+            contentPadding = PaddingValues(bottom = 24.dp + LocalFloatingNavigationClearance.current),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+        ) {
+            item(key = "detail-header") { header() }
+            if (rows.isEmpty()) item {
+                val error = cast?.exceptionOrNull()
+                val message = if (config.managed && error is HttpFailure && error.status == 404) {
+                    appText(R.string.watch_update_the_mjwatch_server_to_see_the)
+                } else {
+                    appText(R.string.watch_could_not_load_cast)
+                }
+                Box(Modifier.padding(horizontal = inset)) {
+                    CreditsStatus(cast, appText(R.string.watch_loading_cast), appText(R.string.watch_cast_is_unavailable),
+                        message, tv) { attempt++ }
+                }
+            }
+            items(rows, key = { it.first().id }) { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    row.forEach { member ->
+                        ActorCard(member, tv, Modifier.weight(1f)) { actor = member }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
-        val spacing = 12.dp
-        if (tv) TvCarousel(spacing = spacing, content = cards)
-        else LazyRow(horizontalArrangement = Arrangement.spacedBy(spacing), content = cards)
     }
     actor?.let { member ->
         ActorFilmography(member, config, model, tv, onClose = { actor = null }) {
@@ -75,21 +92,20 @@ internal fun TitleCast(
 }
 
 @Composable
-private fun ActorCard(actor: CastMember, tv: Boolean, onClick: () -> Unit) {
-    NativeCard(tv, Modifier.width(if (tv) tvUnit(168f) else 132.dp).testTag("cast-member-${actor.id}"), onClick = onClick) {
-        Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Outlined.Person, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            actor.profile?.let { profile ->
-                AsyncImage(profile, null, LocalImages.current, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+private fun ActorCard(actor: CastMember, tv: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val card = modifier.testTag("cast-member-${actor.id}")
+        .then(if (tv) Modifier.onFocusChanged { focused = it.hasFocus } else Modifier)
+    NativeCard(tv, card, onClick = onClick, outlined = !tv) {
+        Box(if (tv) Modifier.padding(TvPosterClearance).tvPosterFocus(focused) else Modifier) {
+            CinematicArtworkTile(actor.name, actor.character, "cast-portrait-${actor.id}", PosterAspectRatio) { artwork ->
+                Box(artwork.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Person, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    actor.profile?.let { profile ->
+                        AsyncImage(profile, null, LocalImages.current, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                }
             }
-        }
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(actor.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(actor.character, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

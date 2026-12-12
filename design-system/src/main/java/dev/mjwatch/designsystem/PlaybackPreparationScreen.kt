@@ -46,9 +46,16 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
     Box(Modifier.fillMaxSize().testTag("playback-preparation").background(colors.background), contentAlignment = Alignment.Center) {
         if (s.selectedMetadata?.backdrop != null || s.config.demo) {
             Artwork(s.selectedMetadata, s.config, Modifier.matchParentSize(), backdrop = true, demo = s.config.demo)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                listOf(colors.background.copy(alpha = .73f), colors.background.copy(alpha = .94f), colors.background)
-            )))
+            Box(Modifier.matchParentSize()
+                .background(Brush.verticalGradient(
+                    listOf(colors.background.copy(alpha = .73f), colors.background.copy(alpha = .94f), colors.background)
+                ))
+                .background(Brush.horizontalGradient(
+                    0f to colors.background,
+                    .12f to colors.background.copy(alpha = 0f),
+                    .88f to colors.background.copy(alpha = 0f),
+                    1f to colors.background,
+                )))
         }
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(inset),

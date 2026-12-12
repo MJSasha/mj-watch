@@ -95,7 +95,9 @@ private fun DetailContent(
         !s.config.demo && s.config.metadataProvider == "tmdb" &&
             (it.id.startsWith("tmdb:movie:") || it.id.startsWith("tmdb:tv:"))
     }
-    val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes }, about, appText(R.string.watch_releases))
+    val castTab = appText(R.string.watch_cast)
+    val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes }, about,
+        appText(R.string.watch_releases), castTab.takeIf { castTitle != null })
     var selectedTab by rememberSaveable(id) { mutableStateOf(tabs.first()) }
     val tab = selectedTab.takeIf { it in tabs } ?: tabs.first()
     LaunchedEffect(id,s.config) { metadata?.let { model.loadTitleFacts(it,s.config) } }
@@ -147,6 +149,7 @@ private fun DetailContent(
                     when (label) {
                         appText(R.string.watch_releases) -> if (saved == null) "detail-tab-releases" else "detail-sources"
                         appText(R.string.watch_episodes) -> "detail-tab-episodes"
+                        castTab -> "detail-tab-cast"
                         else -> "detail-tab-about"
                     }
                 }) { next -> if (next != tab) { focusTab = tv; selectedTab = next } }
@@ -181,6 +184,7 @@ private fun DetailContent(
                     onFocusPlaced={restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header)
                 tab == appText(R.string.watch_releases) -> DetailSources(s,model,tv,inset,header)
+                tab == castTab && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
                 else -> LazyColumn(
                     Modifier.fillMaxSize().then(if(tv) Modifier.focusRestorer() else Modifier).testTag("detail-about"),
                     contentPadding = PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current),
@@ -206,13 +210,6 @@ private fun DetailContent(
                                 saved.durationMs?.takeIf { it > 0 }?.let { duration ->
                                     LinearProgressIndicator(progress={ (saved.positionMs.toFloat()/duration).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
                                 }
-                            }
-                        }
-                    }
-                    if (castTitle != null) item(key = "detail-cast:$id") {
-                        Box(Modifier.padding(horizontal = inset)) {
-                            SettingsDisclosure(appText(R.string.watch_cast), null, Icons.Outlined.PeopleOutline, tv) {
-                                TitleCast(castTitle, s.config, model, tv)
                             }
                         }
                     }

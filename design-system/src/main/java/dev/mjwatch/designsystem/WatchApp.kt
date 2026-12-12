@@ -1302,7 +1302,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
 
 private fun titleSubtitle(metadata:Metadata) = listOfNotNull(metadata.year?.toString(),titleKind(metadata)).joinToString(" · ")
 
-private const val PosterAspectRatio = 2f / 3f
+internal const val PosterAspectRatio = 2f / 3f
 
 @Composable private fun CinematicTitleTile(
     metadata:Metadata?,
