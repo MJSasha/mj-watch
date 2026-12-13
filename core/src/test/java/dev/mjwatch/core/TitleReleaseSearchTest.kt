@@ -131,6 +131,28 @@ class TitleReleaseSearchTest {
             .matches(Release("slash", "Nip/Tuck S01", "fixture")))
     }
 
+    @Test fun balancedSeriesSearchKeepsSeasonPacksWithSeparateTitleAndSeasonSegments() = runBlocking {
+        val series = Metadata("alchemy", "Алхимия душ", null, null, kind = "tv", year = 2022, originalTitle = "환혼")
+        val firstSeason = Release("first", "Алхимия душ / Hwanhon / Alchemy of Souls / S1E1-20 of 20 (2022) WEB-DL [H.264/1080p] SOFTBOX",
+            "NoNaMe Club", seeds = 6, categories = setOf(5000, 100922))
+        val secondSeason = Release("second", "Алхимия душ: Свет и тень / Alchemy of Souls: Light and Shadow / S2E1-10 of 10 (2022) WEB-DL [H.264/1080p] Softbox",
+            "NoNaMe Club", seeds = 3, categories = setOf(5000, 100922))
+        val unrelated = listOf(
+            Release("soundtrack", "OST - Алхимия душ / Alchemy of Souls [2CD] (2022) MP3", "RuTor"),
+            Release("other", "Алхимия душевной жизни / S01", "fixture"),
+            Release("no-season", "Алхимия душ: Свет и тень / 1080p", "fixture"),
+        )
+
+        val result = TitleReleaseSearch.start(series, ReleaseSearchMode.Balanced) { query, _, _ ->
+            SearchResult(if (query == series.title) unrelated + secondSeason + firstSeason else emptyList())
+        }.result
+        assertEquals(listOf(firstSeason, secondSeason), result.releases)
+        assertEquals(listOf(firstSeason), SeriesReleaseMatcher(series, strict = true).rank(result.releases))
+        assertEquals(result.releases, result.releases.filter(ReleaseFilter(voice = "SoftBox")::matches))
+        assertEquals(setOf("High Hopes", "Green Tea", "DubLikTV"),
+            releaseVoices("Алхимия душ / S1E1-20 WEB-DL High Hopes, Green Tea, DublikTV"))
+    }
+
     @Test fun modesRankUnconfirmedSearchResultsOrPassThemThrough() = runBlocking {
         val uncertain = Release("uncertain", "Медведь 1080p", "fixture")
         val unrelated = Release("other", "Boonie Bears S01", "fixture")

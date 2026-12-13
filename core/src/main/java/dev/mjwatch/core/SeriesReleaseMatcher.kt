@@ -5,6 +5,7 @@ private val seriesMarker = Regex(
 )
 private val releaseGroupPrefix = Regex("""^(?:\[[^\]]+\]\s*)+""")
 private val editionPrefix = Regex("""^(?:us|uk|au|ca) """)
+private val releaseSegmentSeparator = Regex("""\s+[/|]\s+""")
 
 private enum class SeriesMatch { Confirmed, Unconfirmed }
 
@@ -24,7 +25,19 @@ class SeriesReleaseMatcher(series: Metadata, private val strict: Boolean = false
         val full = matchPart(release.title, allowBareName = true)
         val aliases = if ('/' in release.title) release.title.split('/')
             .mapNotNull { matchPart(it, allowBareName = false) } else emptyList()
-        return (listOfNotNull(full) + aliases).minOrNull()?.takeUnless { strict && it == SeriesMatch.Unconfirmed }
+        val separated = matchSeparatedSeason(release.title)
+        return (listOfNotNull(full, separated) + aliases).minOrNull()?.takeUnless { strict && it == SeriesMatch.Unconfirmed }
+    }
+
+    private fun matchSeparatedSeason(title: String): SeriesMatch? {
+        val parts = title.split(releaseSegmentSeparator)
+        val seasonIndex = parts.indexOfFirst { seriesMarker.containsMatchIn(it.normalizedTitle()) }
+        if (seasonIndex <= 0) return null
+        val titles = parts.take(seasonIndex)
+        if (titles.any { it.normalizedTitle() in names }) return SeriesMatch.Confirmed
+        return SeriesMatch.Unconfirmed.takeIf {
+            titles.any { ':' in it && it.substringBefore(':').normalizedTitle() in names }
+        }
     }
 
     private fun matchPart(part: String, allowBareName: Boolean): SeriesMatch? {

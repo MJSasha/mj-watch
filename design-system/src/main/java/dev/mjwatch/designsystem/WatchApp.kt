@@ -827,7 +827,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
             Column(Modifier.fillMaxWidth().padding(
                     start = inset, top = inset, end = if (check != null) 64.dp else inset, bottom = inset,
                 ),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Text(release.title,fontSize=if(tv) 17.sp else 16.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(release.title,fontSize=if(tv) 17.sp else 16.sp,lineHeight=22.sp,fontWeight=FontWeight.Bold)
                 val codec = releaseCodecBadge.find(release.title)?.value
                 val hdr = releaseHdrBadge.find(release.title)?.value
                 val quality = release.resolution.takeUnless { it == "Не указано" }

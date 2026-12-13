@@ -77,6 +77,8 @@ private val voicePatterns=listOf(
         "HDrezka" to "hdrezka(?:[ ._-]+studio)?", "Кубик в Кубе" to "кубик[ ._-]+в[ ._-]+кубе",
         "Кураж-Бамбей" to "кураж[ ._-]*бамбей", "Кинопоиск" to "кинопоиск",
         "AlexFilm" to "alex[ ._-]?film", "RuDub" to "rudub", "AniLibria" to "anilibria",
+        "SoftBox" to "soft[ ._-]?box", "High Hopes" to "high[ ._-]?hopes",
+        "Green Tea" to "green[ ._-]?tea", "DubLikTV" to "dublik[ ._-]?tv",
         "AniDub" to "anidub", "Дубляж" to "дубляж|дублированн[а-я]*|dub",
         "Многоголосая" to "многоголос[а-я]*|mvo", "Двухголосая" to "двухголос[а-я]*|dvo",
         "Одноголосая" to "одноголос[а-я]*|vo", "Оригинал" to "оригинал|original")
