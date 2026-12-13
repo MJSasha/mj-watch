@@ -41,6 +41,8 @@ data class LibraryRemoval(
     val history:List<SyncEntity>,
 )
 
+internal val WatchState.hasAutomaticFileRequest get() = resumePath != null || automaticFileId != null
+
 class WatchModel(app:Application): AndroidViewModel(app) {
     private var cachedEpisodeCatalog: EpisodeCatalog? = null
     internal fun episodeCatalog(id: String, config: Config): EpisodeCatalog =
@@ -214,6 +216,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             playerClosed()
             return
         }
+        if(s.page in setOf("preparing","files")&&s.hasAutomaticFileRequest) clearAutomaticFileRequest("")
         val target=when {isTv&&!s.configured&&s.page in setOf("managed-login","server-install","settings-server","connections")->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page=="connections" -> "settings";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;s.page==LibrarySection.Continue.route -> continueOrigin;LibrarySection.fromRoute(s.page)!=null -> "library";else -> "home"}
         showPage(target)
     }
@@ -520,7 +523,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             } catch(e:CancellationException) {throw e} catch(e:Exception) {if(token==generation) update {it.copy(busy=false,message=safeError(e))}}
         }
     }
-    fun consumeResume(missing:Boolean) {update {it.copy(resumePath=null,resumeNext=false,message=if(missing) appText(R.string.watch_could_not_find_the_previously_used_file) else "")}}
+    internal fun clearAutomaticFileRequest(message:String) {
+        update {it.copy(resumePath=null,resumeNext=false,automaticFileId=null,message=message)}
+    }
     fun isFileSelectionActive(hash:String?,releaseId:String?):Boolean {
         val s=state.value;val ok=canStartPlayback&&s.page=="files"&&s.handle?.hash==hash&&s.selected?.id==releaseId
         if(!ok) android.util.Log.d("MJWatch","Ignored stale playback launch: page=${s.page}, sameHandle=${s.handle?.hash==hash}, sameRelease=${s.selected?.id==releaseId}")
@@ -765,7 +770,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         automaticPlayback = null
         val origin=detailOrigin
         detailOrigin=null
-        update {if(origin==null) it.copy(page="detail") else it.copy(page="detail",selected=origin.release,
+        update {if(origin==null) it.copy(page="detail",resumePath=null,resumeNext=false,automaticFileId=null) else it.copy(page="detail",selected=origin.release,
             focusKey=origin.focusKey,message="",handle=null,releaseSeason=null,releaseEpisode=null,resumePath=null,
             remotePlayback=false,downloadSelection=false,episodeTargetId=null,episodeDownload=false,automaticFileId=null)}
     }

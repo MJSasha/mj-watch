@@ -17,6 +17,8 @@ import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class SeriesResumeUiTest {
@@ -146,11 +148,17 @@ class SeriesResumeUiTest {
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
         compose.waitUntil(10000) {saved in model.scopedLibrary.value.positions}
         // Supply local files/MP4 at the network boundary; exercise the real resume and player code.
+        val openingStream=CountDownLatch(1)
+        val allowStream=CountDownLatch(1)
         val gateway=object:StreamGateway {
             override suspend fun check()="fixture"
             override suspend fun add(release:Release)=TorrentHandle("fixture-handle",files,hash)
             override suspend fun status(hash:String)=TorrentHandle("fixture-handle",files,this@SeriesResumeUiTest.hash)
-            override fun stream(handle:TorrentHandle,file:TorrentFile)=StreamRequest("asset:///demo.mp4")
+            override fun stream(handle:TorrentHandle,file:TorrentFile):StreamRequest {
+                openingStream.countDown()
+                check(allowStream.await(15,TimeUnit.SECONDS))
+                return StreamRequest("asset:///demo.mp4")
+            }
         }
         compose.runOnIdle {
             WatchModel::class.java.getDeclaredField("cachedConfig").apply {isAccessible=true}.set(model,config)
@@ -161,6 +169,14 @@ class SeriesResumeUiTest {
         compose.waitUntil(10000) {model.state.value.page=="detail"}
         compose.waitUntil(10000) { compose.onAllNodesWithTag("detail-resume").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("detail-resume").performClick()
+        try {
+            compose.waitUntil(10000) {openingStream.count==0L}
+            compose.onNodeWithTag("playback-preparation").assertIsDisplayed()
+            compose.onNodeWithText(appText(dev.mjwatch.designsystem.R.string.watch_choose_an_episode)).assertDoesNotExist()
+            compose.onNodeWithTag("file-list").assertDoesNotExist()
+        } finally {
+            allowStream.countDown()
+        }
         val i=InstrumentationRegistry.getInstrumentation()
         var player:PlaybackActivity?=null
         compose.waitUntil(15000) {

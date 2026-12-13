@@ -286,13 +286,16 @@ private fun Modifier.swipeBetweenDestinations(
                     !exitRequested && !updateDialogVisible && state.legacyHistoryRecords == 0 &&
                     remoteState.conflict == null && snackbar.currentSnackbarData == null)
             val releaseSheet=!tv&&width<840&&state.page=="releases"
-            val page=if(releaseSheet) "detail" else state.page
+            val route=if(releaseSheet) "detail" else state.page
+            val awaitingRemote=!tv&&state.remotePlayback&&!remoteState.canLaunch
+            val handingOff=route=="files"&&state.hasAutomaticFileRequest&&!awaitingRemote
+            val page=if(handingOff) "preparing" else route
             val searchDetail=page=="detail"&&state.originPage=="search"
             val rail=tv||(!searchDetail&&width>=600&&LocalConfiguration.current.screenHeightDp>=480&&!imeVisible)
             val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val librarySection=LibrarySection.fromRoute(page)
             val libraryPage=page in setOf("library","history")||librarySection!=null
-            val indexedFiles = if (page == "files") {
+            val indexedFiles = if (route == "files") {
                 val files = state.handle?.files.orEmpty()
                 backgroundValue(files) { sortedVideoFiles(files).map { it to episodeNumber(it.path) } }
             } else null
@@ -305,12 +308,13 @@ private fun Modifier.swipeBetweenDestinations(
             val cinematic=page in setOf("home","detail")
             val releaseSelection=state.query+":${state.releaseSeason}:${state.releaseEpisode}"
             val releaseKey="releases"+releaseSelection
-            val screenKey=page+when(page) {
+            val routeKey=route+when(route) {
                 "detail"->state.selectedMetadata?.id ?: state.selected?.id.orEmpty()
                 "releases"->releaseSelection
                 "files"->state.selected?.id.orEmpty()+state.config.torrServer+":${state.releaseSeason}:${state.releaseEpisode}"
                 else->if(libraryPage) state.config.titleRatingScope else ""
             }
+            val screenKey=if(handingOff) "preparing" else routeKey
             val railFocus=remember(tv) {railItems.associate {it.id to FocusRequester()}}
             val searchFieldFocus=remember {FocusRequester()}
             val settingsSectionFocus=remember {FocusRequester()}
@@ -636,8 +640,9 @@ private fun Modifier.swipeBetweenDestinations(
                                 else page in setOf("settings","connections","settings-search","settings-server","settings-catalog","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")&&!(page=="settings-server"&&state.config.managed)
                             BoundedPane(bounded,maxWidth=if(tv) tvUnit(720f) else if(page=="releases"||page=="files") 840.dp else 640.dp) {
                             CompositionLocalProvider(LocalFloatingNavigationClearance provides clearance) {
-                            saved.SaveableStateProvider(screenKey) {
-                                when(page) {
+                            if(page=="preparing") PreparingScreen(state.copy(busy=state.busy||handingOff),model,tv)
+                            saved.SaveableStateProvider(routeKey) {
+                                when(route) {
                                     "invitation-register"->InvitationScreen(model,tv)
                                     "home"->HomeScreen(state,currentLibrary,model,tv,!railFocused)
                                     "settings"->if(state.configured) SettingsOverview(state,model,tv,settingsSectionFocus,onExit={exitRequested=true}) else ServerScreen(state.copy(page="connection-choice"),model,tv,onBack={if(tv) exitRequested=true else model.back()},registerBack={editorBack=it})
@@ -660,8 +665,8 @@ private fun Modifier.swipeBetweenDestinations(
                                         tab=LibrarySection.History)
                                     "detail"->DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus)
                                     "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus)
-                                    "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes)
-                                    "preparing"->PreparingScreen(state,model,tv)
+                                    "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes,handingOff,awaitingRemote)
+                                    "preparing"->Unit
                                     else->if(librarySection!=null) BoundedPane(!tv) {
                                         LibraryScreen(state,currentLibrary,model,tv,!railFocused,librarySection)
                                     }
@@ -1668,6 +1673,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 
 @Composable private fun FilesScreen(
     s:WatchState,model:WatchModel,tv:Boolean,indexed:List<Pair<TorrentFile,EpisodeNumber>>?,selectingEpisodes:Boolean,
+    handingOff:Boolean,awaitingRemote:Boolean,
 ) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val context=LocalContext.current
@@ -1712,8 +1718,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val fileListFocus=remember {FocusRequester()}
     var focusInitialFile by remember {mutableStateOf(tv)}
     val initialFileId=videos.firstOrNull()?.serverFileId
-    LaunchedEffect(initialFileId) {
-        if(focusInitialFile&&initialFileId!=null) {
+    LaunchedEffect(initialFileId,handingOff) {
+        if(!handingOff&&focusInitialFile&&initialFileId!=null) {
             withFrameNanos {}
             focusInitialFile=false
             initialFileFocus.requestFocus()
@@ -1728,6 +1734,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var downloadSelection by rememberSaveable(handle?.hash,release?.id,s.releaseSeason,s.releaseEpisode) {
         mutableStateOf<List<Int>?>(null)
     }
+    fun launchFailed(message:String) {
+        launchError=message
+        if(s.hasAutomaticFileRequest&&model.isFileSelectionActive(handle?.hash,release?.id)) {
+            model.clearAutomaticFileRequest("")
+        }
+    }
     fun launch(file:TorrentFile) {
         if(s.downloadSelection||launching||handle==null||release==null||!model.isFileSelectionActive(handle.hash,release.id)) return
         if(!tv&&s.remotePlayback) {
@@ -1740,13 +1752,17 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         model.playbackPosition(s.config,release.id,key)
                     } else 0L
                     val current=model.remote.value.target
-                    if(current?.id!=target.id||current.instance!=target.instance||!model.isFileSelectionActive(handle.hash,release.id))return@launch
+                    if(!model.isFileSelectionActive(handle.hash,release.id))return@launch
+                    if(current?.id!=target.id||current.instance!=target.instance) {
+                        launchFailed(appText(R.string.watch_the_target_changed_start_playback_on_the))
+                        return@launch
+                    }
                     dev.mjwatch.playback.RemotePlaybackService.load(dev.mjwatch.playback.RemoteMedia(handle.hash,file.serverFileId,s.selectedMetadata?.title ?: release.displayTitle(),release.id,"${handle.contentHash}:${file.serverFileId}",s.selectedMetadata?.id.orEmpty(),position))
                     model.playerClosed()
                 } catch(e:kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch(e:Exception) {
-                    launchError=appText(R.string.watch_could_not_open_video_1, safeError(e))
+                    launchFailed(appText(R.string.watch_could_not_open_video_1, safeError(e)))
                 } finally {
                     launching=false
                 }
@@ -1791,14 +1807,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     launched=true
                 }
             } catch(e:CancellationException) {throw e}
-            catch(e:Exception) {launchError=appText(R.string.watch_could_not_open_video_1, safeError(e))}
+            catch(e:Exception) {launchFailed(appText(R.string.watch_could_not_open_video_1, safeError(e)))}
             finally {
                 if(!launched) withContext(NonCancellable+Dispatchers.IO) {queue.delete()}
                 launching=false
             }
         }
     }
-    val awaitingRemote=!tv&&s.remotePlayback&&!remote.canLaunch
     LaunchedEffect(handle?.hash,s.resumePath,s.automaticFileId,indexed,s.downloadSelection,awaitingRemote) {
         if(indexed==null) return@LaunchedEffect
         if(s.downloadSelection) {
@@ -1813,19 +1828,17 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             else -> allFiles.singleOrNull {it.video&&it.path==s.resumePath}
         }
         android.util.Log.d("MJWatch","Automatic file selection: resume=${s.resumePath!=null}, target=${target!=null}")
-        if(target!=null) {autoLaunched=true;selection=target.serverFileId;launch(target)}
-        if(s.resumePath!=null) {
-            if(target==null) {
-                selection=null
-                if(s.resumeNext) autoLaunched=true
-            }
-            model.consumeResume(target==null&&!s.resumeNext)
+        if(target!=null) {
+            autoLaunched=true;selection=target.serverFileId;launch(target)
+        } else if(s.hasAutomaticFileRequest) {
+            selection=null
+            if(s.resumeNext||s.automaticFileId!=null) autoLaunched=true
+            model.clearAutomaticFileRequest(
+                if(s.resumePath!=null&&!s.resumeNext) appText(R.string.watch_could_not_find_the_previously_used_file) else "",
+            )
         }
     }
-    if(s.automaticFileId!=null&&launchError.isBlank()&&!awaitingRemote) {
-        PreparingScreen(s.copy(busy=true),model,tv)
-        return
-    }
+    if(handingOff) return
     val file=visibleFiles.firstOrNull {it.serverFileId==selection&&it.video}
     val downloadFiles=remember(indexed,downloadSelection) {
         val ids=downloadSelection.orEmpty().toSet()
