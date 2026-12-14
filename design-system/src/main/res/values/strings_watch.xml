@@ -546,7 +546,10 @@
     <string name="watch_update_available">"Доступно обновление"</string>
     <string name="watch_1_build_2">"%1$s · сборка %2$s"</string>
     <string name="watch_installed_1_build_2">"Установлена %1$s · сборка %2$s"</string>
-    <string name="watch_check_for_updates">"Проверка обновлений"</string>
+    <string name="watch_installed_version_title">"Установленная версия"</string>
+    <string name="watch_android_confirm_update">"Android попросит подтвердить установку."</string>
+    <string name="watch_all_versions_on_github">"Все версии на GitHub"</string>
+    <string name="watch_check_for_updates">"Проверить обновления"</string>
     <string name="watch_automatic_checks">"Автопроверка"</string>
     <string name="watch_when_opening_the_app">"При открытии приложения"</string>
     <string name="watch_check_and_download_in_background">"Проверка и фоновая загрузка"</string>

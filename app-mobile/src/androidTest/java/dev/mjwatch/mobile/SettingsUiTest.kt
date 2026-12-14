@@ -20,7 +20,7 @@ import java.io.File
 class SettingsUiTest {
  @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
     val c=InstrumentationRegistry.getInstrumentation().targetContext
-    c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
+    c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).remove("manifest").commit()
     Settings(c).save(Config(demo=true,jackett="https://search.example",indexers="2",theme="dark",torrServer="http://127.0.0.1:8090",localHttp=true));Settings(c).destination("settings")
     SecretStore(c).put("torrPassword:http://127.0.0.1:8090","fixture-password")
  }}
@@ -89,8 +89,9 @@ class SettingsUiTest {
     compose.onNodeWithText("Общие").assertDoesNotExist()
     screenshot("playback-settings")
     openSettingsRow("Обновления")
-    compose.onNodeWithText("Обновление MJWatch").assertExists()
-    compose.onNodeWithText("Проверить сейчас").assertExists()
+    compose.onNodeWithText("Установленная версия").assertIsDisplayed()
+    compose.onNodeWithText("Проверить обновления").assertIsDisplayed()
+    compose.onNodeWithText("Обновить").assertDoesNotExist()
     screenshot("updates")
  }
  @Test fun managedSearchConfigurationBelongsToServerOwner(){

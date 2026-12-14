@@ -298,7 +298,12 @@ private fun Modifier.swipeBetweenDestinations(
         val updateDialogVisible = updateState.downloading || updateState.promptInstall && updateState.ready != null && !updateDialogDismissed
         if(updateDialogVisible) UpdateDownloadDialog(
             updateState,tv,onCancel={model.updates.cancel()},onDismiss={updateDialogDismissed=true},
-            installButton={modifier->UpdateInstallAction(model.updates,tv,modifier)}
+            installButton = { modifier ->
+                UpdateInstallAction(
+                    model.updates, tv, modifier, autoInstall = updateState.promptInstall,
+                    onInstallerOpened = { updateDialogDismissed = true },
+                )
+            }
         )
         if(exitRequested) ExitAppDialog(tv,onDismiss={exitRequested=false},onExit={
             model.cancel();model.updates.cancel();PlaybackActivity.stopActivePlayback();activity?.finishAndRemoveTask()
@@ -596,7 +601,7 @@ private fun Modifier.swipeBetweenDestinations(
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back))}
-                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"connections"->appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-server"->"TorrServer";"settings-catalog"->appText(R.string.watch_catalog);"settings-updates"->appText(R.string.watch_mjwatch_update);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
+                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"connections"->appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-server"->"TorrServer";"settings-catalog"->appText(R.string.watch_catalog);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
                                 val libraryOverview=page=="library"
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,

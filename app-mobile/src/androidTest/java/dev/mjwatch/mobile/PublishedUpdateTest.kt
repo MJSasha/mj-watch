@@ -26,22 +26,21 @@ class PublishedUpdateTest {
     compose.waitUntil(65000) {!model.updates.state.value.checking}
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Обновления"))
     compose.onNodeWithText("Обновления").performClick()
-    compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Проверить сейчас"))
-    compose.onNodeWithText("Проверить сейчас").performClick()
-    compose.waitUntil(65000) {!model.updates.state.value.checking}
+    if (model.updates.state.value.available == null) {
+        compose.onNodeWithText("Проверить обновления").performClick()
+        compose.waitUntil(65000) {!model.updates.state.value.checking}
+    }
     val update=model.updates.state.value.available
     Assert.assertNotNull("Published version must be newer than installed",update)
-    compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Скачать обновление"))
-    compose.onNodeWithText("Скачать обновление").performClick()
+    val allow=model.getApplication<android.app.Application>().packageManager.canRequestPackageInstalls()
+    val cached=model.updates.state.value.ready != null
+    compose.onNodeWithText("Обновить").performClick()
     compose.waitUntil(180000) {!model.updates.state.value.downloading}
     Assert.assertNotNull(model.updates.state.value.message,model.updates.state.value.ready)
     println("MJWatch published update proof: from=${model.updates.versionCode}, to=${update!!.versionCode}, bytes=${model.updates.state.value.ready!!.length()}, verified=true")
-    val allow=model.getApplication<android.app.Application>().packageManager.canRequestPackageInstalls()
-    val label=if(allow) "Установить обновление" else "Разрешить установку"
-    compose.onNodeWithTag("settings-list").performScrollToNode(hasText(label))
-    compose.onNodeWithText(label).performClick()
     val device=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     if(!allow) {
+        if (!cached) compose.onNodeWithText("Разрешить установку").performClick()
         Assert.assertTrue(device.wait(Until.hasObject(By.pkg("com.android.settings")),10000))
         println("MJWatch published update proof: unknown-sources settings opened")
     } else {

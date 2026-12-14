@@ -113,17 +113,16 @@ class DailyUpdateOfferUiTest {
         ui.runOnIdle { model.page("settings-updates") }
         exposeUpdate(1_000_999)
         assertNoOfferAfterIdle()
-        ui.onNodeWithText("Проверить сейчас").assertExists()
-        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Скачать обновление"))
-        ui.onNodeWithText("Скачать обновление").assertIsDisplayed()
+        ui.onNodeWithText("Проверить обновления").assertDoesNotExist()
+        ui.onNodeWithText("Обновить").assertIsDisplayed()
         ui.runOnIdle { model.page("home") }
         awaitHome()
-        val navigation = ui.onNodeWithTag("bottom-navigation")
-        navigation.performTouchInput { down(center) }
+        val screen = ui.onRoot()
+        screen.performTouchInput { down(center) }
         try {
             assertNoOfferAfterIdle()
         } finally {
-            navigation.performTouchInput { cancel() }
+            screen.performTouchInput { cancel() }
         }
         awaitOffer()
     }

@@ -11,17 +11,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -44,48 +43,128 @@ import dev.mjwatch.core.UpdateState
 import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.*
 
-@Composable internal fun UpdateSection(manager:UpdateManager,tv:Boolean,compact:Boolean=false) {
+@Composable internal fun UpdateSection(manager: UpdateManager, tv: Boolean, compact: Boolean = false) {
     val state by manager.state.collectAsState()
-    val context=LocalContext.current
-    var error by remember {mutableStateOf("")}
-    val entryFocus=remember {FocusRequester()}
-    LaunchedEffect(tv,compact) {if(tv&&!compact) {withFrameNanos {};entryFocus.requestFocus()}}
-    @Composable fun UpdateButton(text:String,enabled:Boolean=true,loading:Boolean=false,action:()->Unit) {
-        Action(text,tv,Modifier.fillMaxWidth(),enabled=enabled,secondary=text in setOf("GitHub Releases",appText(R.string.watch_download_again),appText(R.string.watch_cancel_download)),loading=loading,onClick=action)
+    val update = state.available
+    if (compact && update == null) return
+
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    var error by remember { mutableStateOf("") }
+    val entryFocus = remember { FocusRequester() }
+    val actionFocusable = !state.checking && !state.downloading
+    LaunchedEffect(tv, compact, actionFocusable) {
+        if (tv && !compact && !state.downloading) {
+            withFrameNanos {}
+            entryFocus.requestFocus()
+        }
     }
-    if(!compact||state.available!=null) Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        SettingsGroup(tv,featured=compact) {Row(Modifier.fillMaxWidth().padding(20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.size(56.dp).background(MaterialTheme.colorScheme.primaryContainer,RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center) {Icon(Icons.Outlined.SystemUpdate,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(28.dp))}
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                Text(if(compact) appText(R.string.watch_update_available) else "MJWatch",fontSize=21.sp,fontWeight=FontWeight.Bold)
-                Text(if(compact) state.available?.let {appText(R.string.watch_1_build_2, it.versionName, it.versionCode)}.orEmpty() else appText(R.string.watch_installed_1_build_2, manager.versionName, manager.versionCode),fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsGroup(tv, featured = compact) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Box(
+                        Modifier.size(56.dp).background(colors.primaryContainer, MaterialTheme.shapes.medium),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.SystemUpdate, null, tint = colors.onPrimaryContainer, modifier = Modifier.size(28.dp))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            appText(if (update == null) R.string.watch_installed_version_title else R.string.watch_update_available),
+                            style = type.titleLarge,
+                        )
+                        if (update != null) {
+                            Text(
+                                appText(R.string.watch_1_available_build_2_3_mb, update.versionName, update.versionCode, update.size / 1024 / 1024),
+                                style = type.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        if (!compact) {
+                            Text(
+                                appText(
+                                    if (update == null) R.string.watch_1_build_2 else R.string.watch_installed_1_build_2,
+                                    manager.versionName, manager.versionCode,
+                                ),
+                                style = type.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
+                val button = Modifier.fillMaxWidth().then(
+                    if (tv && !compact && actionFocusable) Modifier.focusRequester(entryFocus) else Modifier,
+                )
+                when {
+                    state.checking -> Action(appText(R.string.watch_checking), tv, button, loading = true) {}
+                    update == null -> Action(appText(R.string.watch_check_for_updates), tv, button) { manager.check() }
+                    state.downloading -> {
+                        Text(appText(R.string.watch_downloading_update), style = type.bodyMedium)
+                        DownloadEstimate(update.versionCode, update.size, state.downloaded)
+                    }
+                    state.ready != null -> UpdateInstallAction(
+                        manager, tv, button, actionLabel = if (compact) null else appText(R.string.watch_update),
+                    )
+                    else -> Action(
+                        appText(if (compact) R.string.watch_download_update else R.string.watch_update),
+                        tv, button,
+                    ) { manager.download() }
+                }
+
+                if (!compact && update != null && !state.downloading && !state.checking) {
+                    Text(appText(R.string.watch_android_confirm_update), style = type.bodyMedium, color = colors.onSurfaceVariant)
+                }
+                if (state.message.isNotBlank()) {
+                    Text(
+                        state.message,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = type.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
             }
-        }}
-        if(!compact) {
-            SettingsCard(appText(R.string.watch_check_for_updates),Icons.Outlined.Update,tv) {
-            SettingsToggle(appText(R.string.watch_automatic_checks),state.automatic,{manager.automatic(it)},modifier=Modifier.focusRequester(entryFocus),
-                description=if(tv) appText(R.string.watch_when_opening_the_app) else appText(R.string.watch_check_and_download_in_background))
-            if(tv) SettingsHint(appText(R.string.watch_mjwatch_checks_github_at_most_once_every))
-            else {
-                SettingsHint(appText(R.string.watch_mjwatch_downloads_the_apk_in_the_background))
-                if(state.automatic) NotificationPermission(BackgroundUpdateJob.CHANNEL)
-            }
-            UpdateButton(if(state.checking) appText(R.string.watch_checking) else appText(R.string.watch_check_now),!state.checking&&!state.downloading,loading=state.checking) {manager.check()}
-            }
-            SettingsGroup(tv) {SettingsActionRow(Icons.Outlined.OpenInNew,"GitHub Releases",appText(R.string.watch_all_versions_and_apks),tv) {try {context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/MJSasha/mj-watch/releases")))} catch(_:Exception) {error=appText(R.string.watch_no_browser_available_on_this_device)}}}
         }
-        state.available?.let {update->
-            if(!compact) Text(appText(R.string.watch_1_available_build_2_3_mb, update.versionName, update.versionCode, update.size/1024/1024),fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
-            if(state.downloading) {
-                Text(appText(R.string.watch_downloading_update))
-                DownloadEstimate(update.versionCode, update.size, state.downloaded)
-            } else if(state.ready!=null) {
-                UpdateInstallAction(manager,tv,Modifier.fillMaxWidth())
-                UpdateButton(appText(R.string.watch_download_again)) {manager.download()}
-            } else UpdateButton(appText(R.string.watch_download_update),!state.checking) {manager.download()}
+
+        if (!compact) {
+            SettingsGroup(tv) {
+                SettingsToggle(
+                    appText(R.string.watch_automatic_checks), state.automatic, manager::automatic,
+                    modifier = if (tv && !actionFocusable) Modifier.focusRequester(entryFocus) else Modifier,
+                    description = appText(if (tv) R.string.watch_when_opening_the_app else R.string.watch_check_and_download_in_background),
+                )
+                if (!tv && state.automatic) {
+                    Column(Modifier.padding(horizontal = 16.dp)) { NotificationPermission(BackgroundUpdateJob.CHANNEL) }
+                }
+            }
+            SettingsDivider()
+            Surface(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/MJSasha/mj-watch/releases")))
+                        error = ""
+                    } catch (_: Exception) {
+                        error = appText(R.string.watch_no_browser_available_on_this_device)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().tvFocusRing(tv, MaterialTheme.shapes.medium),
+                color = Color.Transparent,
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(appText(R.string.watch_all_versions_on_github), Modifier.weight(1f), color = colors.onSurfaceVariant)
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = colors.onSurfaceVariant)
+                }
+            }
         }
-        if(state.message.isNotBlank()) Text(state.message,Modifier.semantics {liveRegion=LiveRegionMode.Polite},color=MaterialTheme.colorScheme.onSurfaceVariant)
-        if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error)
+        if (error.isNotBlank()) Text(error, color = colors.error)
     }
 }
 
@@ -165,21 +244,24 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
     tv: Boolean,
     modifier: Modifier = Modifier,
     onOfferFinished: (() -> Unit)? = null,
+    actionLabel: String? = null,
+    autoInstall: Boolean = false,
+    onInstallerOpened: (() -> Unit)? = null,
 ) {
     val context=LocalContext.current
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val scope=rememberCoroutineScope()
     var installing by remember {mutableStateOf(false)}
     var error by remember {mutableStateOf("")}
-    val install = {
+    fun install(retryInvalid: Boolean = true) {
         installing = true
         error = ""
         scope.launch {
             try {
                 val apk = withContext(Dispatchers.IO) { manager.readyFile() }
-                if (apk == null && onOfferFinished != null) {
+                if (apk == null && retryInvalid) {
                     manager.download()
-                    onOfferFinished()
+                    onOfferFinished?.invoke()
                 } else {
                     checkNotNull(apk) { appText(R.string.watch_apk_verification_failed) }
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
@@ -188,6 +270,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
                         .setDataAndType(uri, "application/vnd.android.package-archive")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                     onOfferFinished?.invoke()
+                    onInstallerOpened?.invoke()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -198,25 +281,29 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
             }
         }
     }
-    val permissionLauncher = if (onOfferFinished != null) {
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (context.packageManager.canRequestPackageInstalls()) install() else installing = false
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (context.packageManager.canRequestPackageInstalls()) install() else installing = false
+    }
+    LaunchedEffect(autoInstall) {
+        if (autoInstall && lifecycleState == Lifecycle.State.RESUMED &&
+            context.packageManager.canRequestPackageInstalls() && !PlaybackActivity.hasActivePlayback()
+        ) install(retryInvalid = false)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val allowed = remember(lifecycleState) { context.packageManager.canRequestPackageInstalls() }
+        val label = actionLabel ?: when {
+            onOfferFinished != null -> appText(R.string.watch_update)
+            allowed -> appText(R.string.watch_install_update)
+            else -> appText(R.string.watch_allow_installation)
         }
-    } else null
-    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        val allowed=remember(lifecycleState) {context.packageManager.canRequestPackageInstalls()}
-        val label = if (onOfferFinished != null) appText(R.string.watch_update) else if (allowed) appText(R.string.watch_install_update) else appText(R.string.watch_allow_installation)
-        Action(label,tv,modifier,enabled=!installing) {
-            if (installing) return@Action
+        Action(label, tv, modifier, loading = installing) {
             if (allowed) {
                 install()
             } else {
                 try {
                     val request = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-                    if (permissionLauncher == null) context.startActivity(request) else {
-                        installing = true
-                        permissionLauncher.launch(request)
-                    }
+                    installing = true
+                    permissionLauncher.launch(request)
                 } catch (_: Exception) {
                     installing = false
                     error = appText(R.string.watch_open_android_settings_and_allow_installation_from)

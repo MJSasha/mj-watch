@@ -546,6 +546,9 @@
     <string name="watch_update_available">"Update available"</string>
     <string name="watch_1_build_2">"%1$s · build %2$s"</string>
     <string name="watch_installed_1_build_2">"Installed %1$s · build %2$s"</string>
+    <string name="watch_installed_version_title">"Installed version"</string>
+    <string name="watch_android_confirm_update">"Android will ask you to confirm installation."</string>
+    <string name="watch_all_versions_on_github">"All versions on GitHub"</string>
     <string name="watch_check_for_updates">"Check for updates"</string>
     <string name="watch_automatic_checks">"Automatic checks"</string>
     <string name="watch_when_opening_the_app">"When opening the app"</string>
