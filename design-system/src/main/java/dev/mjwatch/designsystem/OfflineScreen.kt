@@ -44,7 +44,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun OfflineScreen(config: Config, offline: Boolean = false) {
+internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie: (OfflineDownload) -> Unit) {
     val context = LocalContext.current
     val store = remember(context) { OfflineDownloads.get(context) }
     val downloads = key(config.profileKey, offline) {
@@ -164,7 +164,8 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false) {
                         onSelect = { if (!deleting) toggle(it) }, play = play, cancel = cancel, retry = retry, remove = remove)
                     else DownloadCard(store, config, first, offline, selection?.contains(first.id), onSelect = {
                         if (!deleting) toggle(group)
-                    }, play = { play(first) }, cancel = { cancel(first) }, retry = { retry(first) }, remove = { remove(first) })
+                    }, onOpen = { onOpenMovie(first) }, play = { play(first) }, cancel = { cancel(first) },
+                        retry = { retry(first) }, remove = { remove(first) })
                 }
             }
         }
@@ -256,9 +257,12 @@ private fun SeasonDownloadCard(
 
 @Composable
 private fun DownloadCard(store: OfflineDownloads, config: Config, item: OfflineDownload, offline: Boolean,
-    selected: Boolean?, onSelect: () -> Unit, play: () -> Unit, cancel: () -> Unit, retry: () -> Unit, remove: () -> Unit
+    selected: Boolean?, onSelect: () -> Unit, onOpen: () -> Unit, play: () -> Unit, cancel: () -> Unit, retry: () -> Unit, remove: () -> Unit
 ) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().testTag("offline-movie-${item.id}").clickable {
+            if (selected == null) onOpen() else onSelect()
+        }) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DownloadPoster(store, config, listOf(item), offline)
@@ -334,7 +338,7 @@ internal fun rememberNetworkAvailable(): Boolean {
 }
 
 @Composable
-internal fun OfflineHome(config: Config) {
+internal fun OfflineHome(config: Config, onOpenMovie: (OfflineDownload) -> Unit) {
     WatchTheme(config.theme) {
         val colors = MaterialTheme.colorScheme
         Surface(color = colors.background, modifier = Modifier.fillMaxSize().testTag("offline-home")) {
@@ -352,7 +356,7 @@ internal fun OfflineHome(config: Config) {
                         }
                     }
                 }
-                OfflineScreen(config, offline = true)
+                OfflineScreen(config, offline = true, onOpenMovie = onOpenMovie)
             }
         }
     }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
@@ -74,7 +75,7 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                                 if (!running) Icons.Outlined.CloudOff else when (phase) {
                                     PlaybackPreparation.Finding -> Icons.Outlined.Search
                                     PlaybackPreparation.Choosing -> Icons.Outlined.Tune
-                                    PlaybackPreparation.Connecting -> Icons.Outlined.PlayArrow
+                                    PlaybackPreparation.Connecting -> if (s.downloadSelection) Icons.Outlined.FileDownload else Icons.Outlined.PlayArrow
                                 }, contentDescription = null, modifier = Modifier.size(36.dp),
                                 tint = colors.onPrimaryContainer,
                             )
@@ -90,9 +91,9 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                     val headline = if (!running) R.string.watch_auto_try_again else when (phase) {
                         PlaybackPreparation.Finding -> R.string.watch_auto_finding
                         PlaybackPreparation.Choosing -> R.string.watch_auto_choosing
-                        PlaybackPreparation.Connecting -> R.string.watch_auto_connecting
+                        PlaybackPreparation.Connecting -> if (s.downloadSelection) R.string.watch_preparing_file_list else R.string.watch_auto_connecting
                     }
-                    val body = if (!running) s.message else appText(when (phase) {
+                    val body = if (!running) s.message else if (s.downloadSelection && phase == PlaybackPreparation.Connecting) "" else appText(when (phase) {
                         PlaybackPreparation.Finding -> R.string.watch_auto_finding_hint
                         PlaybackPreparation.Choosing -> R.string.watch_auto_choosing_hint
                         PlaybackPreparation.Connecting -> R.string.watch_auto_connecting_hint
@@ -114,6 +115,9 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                 }
             }
             if (canRetry) Action(appText(R.string.watch_retry), tv, Modifier.focusRequester(primaryFocus)) { model.retryPreparation() }
+            if (canRetry && s.downloadSelection && s.releaseSeason == null && s.selectedMetadata != null) {
+                Action(appText(R.string.watch_choose_release), false, secondary = true) { model.findMovieDownloadReleases() }
+            }
             Action(appText(if (s.busy) R.string.watch_cancel else R.string.watch_back), tv,
                 if (canRetry) Modifier else Modifier.focusRequester(primaryFocus), secondary = true) { model.back() }
         }

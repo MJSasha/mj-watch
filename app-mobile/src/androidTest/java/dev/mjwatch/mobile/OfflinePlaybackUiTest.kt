@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.net.ConnectivityManager
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -124,43 +125,67 @@ class OfflinePlaybackUiTest {
             ActivityScenario.launch(MainActivity::class.java).use {scenario ->
                 awaitTag("app-content")
                 for(media in listOf(film,series)) {
-                    val inlineReleaseTab=media===film&&selectSubset
+                    val useMovieMenu=media===film&&selectSubset
+                    val fixtureRelease = Release("offline-fixture:${media.hash}", "${media.title} 720p", "Тестовый TorrServer",
+                        hash = media.hash, magnet = "magnet:?xt=urn:btih:${media.hash}")
+                    val fixtureTitle = if (useMovieMenu) null else Metadata(
+                        "tmdb:${if (media === film) "movie" else "tv"}:${media.files.first().first}", media.title, null, null,
+                        kind = if (media === film) "movie" else "tv",
+                    )
                     scenario.onActivity { activity ->
                         val model=ViewModelProvider(activity)[WatchModel::class.java]
-                        model.open(Release("offline-fixture:${media.hash}","${media.title} 720p","Тестовый TorrServer",
-                            hash=media.hash,magnet="magnet:?xt=urn:btih:${media.hash}"),
-                            metadata=if(inlineReleaseTab) null else Metadata("tmdb:${if(media===film)"movie" else "tv"}:${media.files.first().first}",media.title,null,null,
-                                kind=if(media===film)"movie" else "tv"))
+                        model.open(fixtureRelease, metadata = fixtureTitle)
                     }
-                    if (inlineReleaseTab) ui.onNodeWithTag("detail-tab-releases").performClick()
-                    else scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].findReleases() }
-                    awaitTag("source-download")
                     val release=hasText("${media.title} 720p") and hasClickAction()
-                    ui.onNodeWithTag("release-list").performScrollToNode(release)
-                    ui.onNode(release).performClick()
-                    if(inlineReleaseTab) capture("$viewport-inline-release-actions")
-                    ui.onNodeWithTag("source-download").assertIsEnabled().performTouchInput { click() }
-                    awaitTag("file-list")
-                    if (media === film) {
-                        val id = media.files.single().first
-                        ui.waitUntil(5000) {
-                            runCatching { ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-$id")) }.isSuccess
+                    if (useMovieMenu) {
+                        ui.onNodeWithTag("detail-more").performClick()
+                        capture("$viewport-film-download-menu")
+                        ui.onNodeWithTag("detail-download-movie").performClick()
+                        awaitTag("confirm-movie-download")
+                        capture("$viewport-film-download-confirmation")
+                        ui.onNodeWithTag("confirm-movie-download").performClick()
+                        awaitTag("detail-title")
+                        scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].openDownloads() }
+                    } else if (media === series && selectSubset) {
+                        for ((index, file) in media.files.withIndex()) {
+                            scenario.onActivity {
+                                val model = ViewModelProvider(it)[WatchModel::class.java]
+                                val title = checkNotNull(fixtureTitle)
+                                model.open(fixtureRelease, metadata = title)
+                                model.findSeriesReleases(title, 1, index + 1, download = true)
+                            }
+                            awaitTag("release-list")
+                            ui.onNodeWithTag("release-list").performScrollToNode(release)
+                            ui.onNode(release).performSemanticsAction(SemanticsActions.OnClick)
+                            awaitTag("file-list")
+                            val tag = "file-${file.first}"
+                            ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag(tag))
+                            ui.onNodeWithTag(tag).assertIsOn()
+                            ui.onNodeWithTag("file-${unselectedEpisode.first}").assertDoesNotExist()
+                            if (index == 1) capture("$viewport-requested-episode-selected")
+                            ui.onNodeWithTag("file-download").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+                            awaitTag("detail-title")
                         }
-                        ui.onNodeWithTag("file-$id").assertIsOn()
-                        ui.onNodeWithTag("file-download").performClick()
-                    } else if (selectSubset) {
-                        val list=ui.onNodeWithTag("file-list")
-                        for ((id, _) in media.files) {
-                            list.performScrollToNode(hasTestTag("file-$id"))
-                            ui.onNodeWithTag("file-$id").assertIsOff().performClick().assertIsOn()
-                        }
-                        list.performScrollToNode(hasTestTag("file-${unselectedEpisode.first}"))
-                        ui.onNodeWithTag("file-${unselectedEpisode.first}").assertIsOff()
-                        ui.onNodeWithTag("file-download").assertTextEquals("Скачать (2)").performClick()
+                        scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].openDownloads() }
                     } else {
-                        awaitTag("file-download-season")
-                        ui.onNodeWithTag("file-download-season").performClick()
-                        ui.onNodeWithTag("confirm-season-download").performClick()
+                        scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].findReleases() }
+                        awaitTag("source-download")
+                        ui.onNodeWithTag("release-list").performScrollToNode(release)
+                        ui.onNode(release).performClick()
+                        ui.onNodeWithTag("source-download").assertIsEnabled().performTouchInput { click() }
+                        awaitTag("file-list")
+                        if (media === film) {
+                            val id = media.files.single().first
+                            ui.waitUntil(5000) {
+                                runCatching { ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-$id")) }.isSuccess
+                            }
+                            ui.onNodeWithTag("file-$id").assertIsOn()
+                            ui.onNodeWithTag("file-download").performClick()
+                        } else {
+                            awaitTag("file-download-season")
+                            ui.onNodeWithTag("file-download-season").performClick()
+                            ui.onNodeWithTag("confirm-season-download").performClick()
+                        }
                     }
                     awaitTag("offline-list")
                     val store = OfflineDownloads.get(context)
@@ -171,8 +196,8 @@ class OfflinePlaybackUiTest {
                                     it.fileId==id&&it.state==OfflineState.DOWNLOADING&&it.bytesDownloaded>it.totalBytes/4
                                 }}
                             }}
-                            awaitTag("download-estimate")
-                            ui.onNodeWithTag("offline-list").performScrollToNode(hasTestTag("download-estimate"))
+                            awaitTag("download-estimate", useUnmergedTree = true)
+                            ui.onNodeWithTag("offline-list", useUnmergedTree = true).performScrollToNode(hasTestTag("download-estimate"))
                             capture(if(id==17) "$viewport-movie-download-estimate" else "$viewport-downloading")
                         }
                         if(id==31) {
@@ -204,6 +229,17 @@ class OfflinePlaybackUiTest {
                         assertFalse("Downloading must not start the player",PlaybackActivity.hasActivePlayback())
                         val local=runBlocking {store.localFile(config,item.id)} ?: error("Download is not readable")
                         assertArrayEquals("Downloaded bytes for #$id",bytes.getValue(id),local.readBytes())
+                        if (id == 17) {
+                            val card = "offline-movie-${item.id}"
+                            ui.onNodeWithTag("offline-list").performScrollToNode(hasTestTag(card))
+                            ui.onNode(hasText(item.title) and hasAnyAncestor(hasTestTag(card)), useUnmergedTree = true)
+                                .performTouchInput { click() }
+                            awaitTag("detail-offline")
+                            assertFalse(PlaybackActivity.hasActivePlayback())
+                            capture("$viewport-film-from-downloads")
+                            device.pressBack()
+                            awaitTag("offline-list")
+                        }
                         if(id==24) File(context.noBackupFilesDir,"offline-media/${item.id}.poster").writeText("invalid artwork")
                         if(id==31) {
                             // A valid cover on a later episode is available even if the first image failed.
@@ -250,12 +286,22 @@ class OfflinePlaybackUiTest {
                 val download=downloads.single {item->item.fileId==id}
                 val file=runBlocking {store.localFile(config,download.id)} ?: error("Missing local file #$id after cold start")
                 val button="offline-play-${download.id}"
-                ui.onNodeWithTag("offline-list").performScrollToNode(hasTestTag(button))
-                ui.onNodeWithTag(button).performClick()
+                val target = if (id == 17) "offline-movie-${download.id}" else button
+                ui.onNodeWithTag("offline-list").performScrollToNode(hasTestTag(target))
+                if (id == 17) {
+                    ui.onNode(hasText(download.title) and hasAnyAncestor(hasTestTag(target)), useUnmergedTree = true)
+                        .performTouchInput { click() }
+                    awaitTag("detail-offline")
+                    ui.onNodeWithTag("detail-offline").performClick()
+                } else ui.onNodeWithTag(button).performClick()
                 awaitPlaying(id,file)
                 assertNull(connectivity.activeNetwork)
                 if(id==17)capture("$viewport-player")
                 leavePlayer()
+                if (id == 17) {
+                    awaitTag("detail-offline")
+                    ui.onNodeWithContentDescription("Назад").performSemanticsAction(SemanticsActions.OnClick)
+                }
                 awaitTag("offline-list")
             }
             ui.onNodeWithTag("offline-select").performClick()
@@ -326,8 +372,8 @@ class OfflinePlaybackUiTest {
         }
     }
 
-    private fun awaitTag(tag:String) = ui.waitUntil(15000) {
-        ui.onAllNodesWithTag(tag).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    private fun awaitTag(tag:String, useUnmergedTree: Boolean = false) = ui.waitUntil(15000) {
+        ui.onAllNodesWithTag(tag, useUnmergedTree).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
     }
 
     private fun capture(name:String) {

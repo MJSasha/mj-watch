@@ -95,6 +95,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -175,7 +176,18 @@ private fun Modifier.swipeBetweenDestinations(
         if (state.initializing) BackHandler {}
         else Box(Modifier.fillMaxSize().testTag("app-content")) {
             if (online) onlineState.SaveableStateProvider("online") { WatchAppContent(model, tv, scanQr, !darkStartupBackdrop) }
-            else OfflineHome(state.config)
+            else if (state.page == "detail" && state.originPage == LibrarySection.Downloads.route) {
+                val library by model.scopedLibrary.collectAsStateWithLifecycle()
+                BackHandler { model.back() }
+                WatchTheme(state.config.theme) {
+                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                        DetailScreen(state, library.entries, library.positions, model, tv = false, offlineOnly = true)
+                    }
+                }
+            } else OfflineHome(state.config, onOpenMovie = { item ->
+                model.openDownloads()
+                model.openDownloadedMovie(item)
+            })
         }
         if(state.initializing || animateStartup) {
             StartupBanner(state.initializing, animateStartup, startupWindowReady) {
@@ -206,6 +218,19 @@ private fun Modifier.swipeBetweenDestinations(
     AutomaticUpdates(model.updates)
     if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text(appText(R.string.watch_existing_local_history))},text={Text(appText(R.string.watch_found_1_viewing_history_and_progress_records, state.legacyHistoryRecords))},confirmButton={TextButton(onClick={model.managed.direct(false);model.legacyHandled()}){Text(appText(R.string.watch_keep_separately))}},dismissButton={TextButton(onClick={model.managed.direct(true);model.legacyHandled()}){Text(appText(R.string.watch_delete_local_history))}})
     val snackbar=remember {SnackbarHostState()}
+    LaunchedEffect(model, snackbar) {
+        model.downloadQueued.collectLatest {
+            if (model.state.value.page != "detail") return@collectLatest
+            if (snackbar.showSnackbar(appText(R.string.watch_queued), appText(R.string.watch_downloads)) == SnackbarResult.ActionPerformed) {
+                model.openDownloads()
+            }
+        }
+    }
+    LaunchedEffect(state.page) {
+        if (state.page != "detail") snackbar.currentSnackbarData?.takeIf {
+            it.visuals.message == appText(R.string.watch_queued) && it.visuals.actionLabel == appText(R.string.watch_downloads)
+        }?.dismiss()
+    }
     val partyLink by model.partyLink.collectAsStateWithLifecycle()
     val linkContext = LocalContext.current
     LaunchedEffect(partyLink, state.config.profileKey) {
@@ -286,7 +311,10 @@ private fun Modifier.swipeBetweenDestinations(
                     !exitRequested && !updateDialogVisible && state.legacyHistoryRecords == 0 &&
                     remoteState.conflict == null && snackbar.currentSnackbarData == null)
             val releaseSheet=!tv&&width<840&&state.page=="releases"
-            val route=if(releaseSheet) "detail" else state.page
+            val movieConfirmation = !tv && state.page == "files" && state.downloadSelection && state.episodeDownload &&
+                state.releaseSeason == null && state.selectedMetadata?.kind != "tv" &&
+                state.handle?.files?.count { it.canDownload && !it.sample } == 1
+            val route=if(releaseSheet || movieConfirmation) "detail" else state.page
             val awaitingRemote=!tv&&state.remotePlayback&&!remoteState.canLaunch
             val handingOff=route=="files"&&state.hasAutomaticFileRequest&&!awaitingRemote
             val page=if(handingOff) "preparing" else route
@@ -295,7 +323,7 @@ private fun Modifier.swipeBetweenDestinations(
             val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val librarySection=LibrarySection.fromRoute(page)
             val libraryPage=page in setOf("library","history")||librarySection!=null
-            val indexedFiles = if (route == "files") {
+            val indexedFiles = if (state.page == "files") {
                 val files = state.handle?.files.orEmpty()
                 backgroundValue(files) { sortedVideoFiles(files).map { it to episodeNumber(it.path) } }
             } else null
@@ -634,7 +662,7 @@ private fun Modifier.swipeBetweenDestinations(
                                     if(it.hasFocus) bodyWasFocused=true
                                 }.then(if(nestedRail) Modifier.focusRestorer() else Modifier).focusGroup() else Modifier)
                                 .then(if(edge) Modifier else Modifier.padding(horizontal=inset))
-                                .then(if(releaseSheet) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
+                                .then(if(releaseSheet || movieConfirmation) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                         ) {
                             val bounded=if(tv) page=="settings-search"||page=="settings-server"&&!state.config.managed
                                 else page in setOf("settings","connections","settings-search","settings-server","settings-catalog","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")&&!(page=="settings-server"&&state.config.managed)
@@ -684,6 +712,10 @@ private fun Modifier.swipeBetweenDestinations(
                                     LoadingIndicator(appText(R.string.watch_opening_details),Modifier.widthIn(max=280.dp))
                                 }
                             }
+                        }
+                        if (movieConfirmation) {
+                            FilesScreen(state, model, tv = false, indexed = indexedFiles, selectingEpisodes = false,
+                                handingOff = false, awaitingRemote = false, confirmationOnly = true)
                         }
                         if(releaseSheet) saved.SaveableStateProvider(releaseKey) {
                             ModalBottomSheet(
@@ -1485,7 +1517,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             ensureActive()
             val r=row.release
             (criteria.quality=="Все"||row.quality==criteria.quality)&&
-                (criteria.season==null||criteria.season in row.seasons)&&
+                (criteria.season==null||criteria.season in row.seasons||s.episodeDownload && row.seasons.isEmpty())&&
                 (criteria.voice==null||criteria.voice in row.voices)&&
                 (selectedSource==null||r.source==selectedSource)&&
                 (!requireSeeders||(r.seeds ?: 0)>0)
@@ -1576,6 +1608,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)
+                        else if (s.episodeDownload && s.releaseEpisode != null)
+                            model.playRelease(r, s.releaseSeason, download = true)
                     }
                 }
             }}
@@ -1606,6 +1640,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                             val seasonNumber=s.releaseSeason
                             val episodeNumber=s.releaseEpisode
                             if(seasonNumber!=null) model.findSeriesReleases(s.selectedMetadata,seasonNumber,episodeNumber,s.episodeTargetId,s.episodeDownload)
+                            else if (s.episodeDownload) model.findMovieDownloadReleases()
                             else model.findReleases()
                         }
                         if(s.failures.isNotEmpty()) Action(appText(R.string.watch_configure_source),tv,secondary=true) {model.page("settings-search")}
@@ -1619,7 +1654,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if (s.episodeDownload || s.episodeTargetId != null) {
                 val download = s.episodeDownload
                 val available = if (download) !s.config.demo else target?.id == s.episodeTargetId && remote.canLaunch
-                Action(if (download && s.releaseEpisode == null) appText(R.string.watch_download_season) else if (download) appText(R.string.watch_download) else appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth().testTag("source-continue"),
+                Action(if (download && s.releaseEpisode == null && s.releaseSeason != null) appText(R.string.watch_download_season) else if (download) appText(R.string.watch_download) else appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth().testTag("source-continue"),
                     enabled=selected!=null && available, icon=if (download) Icons.Outlined.FileDownload else Icons.Outlined.Cast) {
                     val current = model.remote.value
                     if (selected!=null && (download || current.canLaunch && current.profileKey==s.config.profileKey && current.target?.id==s.episodeTargetId))
@@ -1673,16 +1708,16 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
 
 @Composable private fun FilesScreen(
     s:WatchState,model:WatchModel,tv:Boolean,indexed:List<Pair<TorrentFile,EpisodeNumber>>?,selectingEpisodes:Boolean,
-    handingOff:Boolean,awaitingRemote:Boolean,
+    handingOff:Boolean,awaitingRemote:Boolean,confirmationOnly:Boolean=false,
 ) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var downloadError by remember {mutableStateOf("")}
     var queueing by remember { mutableStateOf(false) }
-    var confirmSeason by remember { mutableStateOf(false) }
     val handle=s.handle
     val release=s.selected
+    var showDownloadSheet by rememberSaveable(handle?.hash) { mutableStateOf(s.episodeDownload && s.releaseEpisode == null) }
     var launching by remember(handle?.hash) {mutableStateOf(false)}
     var launchError by remember(handle?.hash) {mutableStateOf("")}
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -1699,7 +1734,14 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             number.season.takeIf { file.video && !file.sample }
         }).sorted()
     }
-    val implicitSeason = seasons.singleOrNull()
+    val implicitSeason = seasons.singleOrNull() ?: 1.takeIf {
+        s.downloadSelection && s.releaseSeason == 1 && s.releaseEpisode != null && seasons.isEmpty()
+    }
+    val requestedFile = remember(allFiles, release, s.releaseSeason, s.releaseEpisode, s.downloadSelection) {
+        if (s.downloadSelection && s.releaseEpisode != null && release != null)
+            automaticPlaybackFile(allFiles, release, s.releaseSeason, s.releaseEpisode, demo = false)
+        else null
+    }
     val duplicateEpisodes = remember(indexed, implicitSeason) {
         indexed.orEmpty().filter { (file, number) -> file.video && !file.sample && number.episode != null }
             .groupingBy { (_, number) -> number.copy(season = number.season ?: implicitSeason) }
@@ -1707,9 +1749,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
     var season by rememberSaveable(s.handle?.hash) {mutableStateOf(s.releaseSeason)}
     var episode by rememberSaveable(s.handle?.hash) {mutableStateOf(s.releaseEpisode)}
-    val visibleFiles=remember(indexed,showAll,season,episode,implicitSeason) {
+    val visibleFiles=remember(indexed,showAll,season,episode,implicitSeason,requestedFile) {
         indexed.orEmpty().filter {(file,number)->
-            (showAll||file.video&&!file.sample)&&(season==null||(number.season ?: implicitSeason.takeIf { number.episode != null })==season)&&
+            file == requestedFile && season == s.releaseSeason && episode == s.releaseEpisode ||
+                (showAll||file.video&&!file.sample)&&(season==null||(number.season ?: implicitSeason.takeIf { number.episode != null })==season)&&
                 (episode==null||number.episode==episode)
         }.map {it.first}
     }
@@ -1814,10 +1857,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             }
         }
     }
-    LaunchedEffect(handle?.hash,s.resumePath,s.automaticFileId,indexed,s.downloadSelection,awaitingRemote) {
+    LaunchedEffect(handle?.hash,s.resumePath,s.automaticFileId,indexed,s.downloadSelection,awaitingRemote,requestedFile) {
         if(indexed==null) return@LaunchedEffect
         if(s.downloadSelection) {
-            if(downloadSelection==null) downloadSelection=listOfNotNull(videos.singleOrNull {it.canDownload}?.serverFileId)
+            if(downloadSelection==null) {
+                val selected = if (s.releaseEpisode != null) requestedFile else videos.singleOrNull { it.canDownload }
+                downloadSelection = listOfNotNull(selected?.serverFileId)
+            }
             return@LaunchedEffect
         }
         if(autoLaunched||awaitingRemote) return@LaunchedEffect
@@ -1844,7 +1890,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         val ids=downloadSelection.orEmpty().toSet()
         indexed.orEmpty().map {it.first}.filter {it.serverFileId in ids&&it.canDownload}
     }
-    val seasonToDownload = (season ?: implicitSeason).takeIf { episode == null }
+    val seasonToDownload = (season ?: implicitSeason).takeIf { episode == null && !confirmationOnly }
     val seasonFiles = remember(indexed, release, seasonToDownload, s.downloadSelection, tv) {
         if (!tv && s.downloadSelection && seasonToDownload != null && release != null && indexed != null)
             seasonDownloadFiles(allFiles, release.title, seasonToDownload)
@@ -1866,7 +1912,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         notificationPermission.launch(permission)
                     }
                 }
-                model.openDownloads()
+                if (s.episodeDownload) model.finishDownload() else model.openDownloads()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1876,28 +1922,35 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             }
         }
     }
-    if (confirmSeason && seasonToDownload != null && handle != null && release != null) {
+    if (showDownloadSheet && seasonFiles.isNotEmpty() && seasonToDownload != null && handle != null && release != null) {
         val expected = s.selectedMetadata?.let { model.episodeCatalog(it.id, s.config).episodes.get(seasonToDownload) }
         val found = seasonFiles.mapNotNull { episodeNumber(it.path).episode }.toSet()
         val missing = expected.orEmpty().count { it.number !in found }
-        AlertDialog(
-            onDismissRequest = { confirmSeason = false },
-            title = { Text(if (seasonToDownload == 0) appText(R.string.watch_download_specials) else appText(R.string.watch_download_season_1, seasonToDownload)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(appText(R.string.watch_files_from_this_release_1_2, seasonFiles.size, sizeLabel(seasonFiles.sumOf { it.size })))
-                    if (missing > 0) Text(appText(R.string.watch_catalog_episodes_without_a_matching_file_1, missing))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmSeason = false
-                    enqueue { it.enqueueSeason(s.config, release, handle, seasonToDownload, s.selectedMetadata) }
-                }, modifier = Modifier.testTag("confirm-season-download")) { Text(appText(R.string.watch_download)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmSeason = false }) { Text(appText(R.string.watch_cancel_2)) } }
-        )
+        DownloadConfirmation(
+            title = if (seasonToDownload == 0) appText(R.string.watch_download_specials_2) else appText(R.string.watch_download_season_1_2, seasonToDownload),
+            summary = appText(R.string.watch_files_from_this_release_1_2, seasonFiles.size, sizeLabel(seasonFiles.sumOf { it.size })),
+            quality = release.resolution,
+            warning = downloadError.ifBlank {
+                if (missing > 0) appText(R.string.watch_catalog_episodes_without_a_matching_file_1, missing) else ""
+            }.takeIf { it.isNotBlank() },
+            confirmLabel = appText(R.string.watch_download_1, seasonFiles.size),
+            tag = "confirm-season-download", enabled = !queueing,
+            onDismiss = { showDownloadSheet = false },
+            onChange = { model.back() },
+        ) { enqueue { it.enqueueSeason(s.config, release, handle, seasonToDownload, s.selectedMetadata) } }
+    } else if (showDownloadSheet && s.episodeDownload && s.releaseSeason == null && !selectingEpisodes &&
+        handle != null && release != null && videos.count { it.canDownload } == 1 && downloadFiles.size == 1) {
+        val movie = downloadFiles.single()
+        val size = sizeLabel(movie.size)
+        DownloadConfirmation(
+            title = appText(R.string.watch_download_movie), summary = s.selectedMetadata?.title ?: release.displayTitle(),
+            quality = listOf(release.resolution, size).joinToString(" · "), warning = downloadError.takeIf { it.isNotBlank() },
+            confirmLabel = appText(R.string.watch_download_size, size), tag = "confirm-movie-download", enabled = !queueing,
+            onDismiss = { model.back() },
+            onChange = if (s.selectedMetadata == null) null else if (model.isAutomaticPreparation) model::findMovieDownloadReleases else model::back,
+        ) { enqueue { it.enqueue(s.config, release, handle, movie, s.selectedMetadata) } }
     }
+    if (confirmationOnly) return
     detailsPath?.let { path ->
         AlertDialog(
             onDismissRequest = { detailsPath = null },
@@ -1921,9 +1974,14 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
         if(!tv&&s.downloadSelection&&release!=null&&handle!=null) {
             val count=downloadFiles.size
-            Action(if(count>1)appText(R.string.watch_download_1, count) else appText(R.string.watch_download),false,Modifier.fillMaxWidth().testTag("file-download"),
+            val label = when {
+                count > 1 -> appText(R.string.watch_download_1, count)
+                s.episodeDownload && count == 1 -> appText(R.string.watch_download_size, sizeLabel(downloadFiles.single().size))
+                else -> appText(R.string.watch_download)
+            }
+            Action(label,false,Modifier.fillMaxWidth().testTag("file-download"),
                 enabled=!s.config.demo&&!queueing&&count>0,icon=Icons.Outlined.FileDownload) {
-                enqueue { it.enqueueFiles(s.config,release,handle,downloadFiles,s.selectedMetadata,implicitSeason,
+                enqueue { it.enqueueFiles(s.config,release,handle,downloadFiles,s.selectedMetadata,season ?: implicitSeason,
                     episode.takeIf {count==1}) }
             }
         } else if(file!=null) {
@@ -1943,6 +2001,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if(error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
         if(s.downloadSelection&&s.config.demo) Text(appText(R.string.watch_downloads_are_unavailable_in_demo_mode),color=MaterialTheme.colorScheme.onSurfaceVariant)
         Text(s.selectedMetadata?.title ?: s.selected?.displayTitle().orEmpty(),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,maxLines=if(tv)2 else Int.MAX_VALUE,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        if (s.episodeDownload && episode != null && release != null) {
+            Text("${appText(R.string.watch_episode_1, episode)} · ${release.resolution}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if(seasons.isNotEmpty()||season!=null||episode!=null) {
             val seasonChoices:@Composable ()->Unit={
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -1961,10 +2023,15 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if (seasonFiles.isNotEmpty() && seasonToDownload != null && !s.config.demo) {
             Action(if (seasonToDownload == 0) appText(R.string.watch_download_specials_2) else appText(R.string.watch_download_season_1_2, seasonToDownload),
                 false, Modifier.fillMaxWidth().testTag("file-download-season"),
-                enabled = !queueing, icon = Icons.Outlined.FileDownload) { confirmSeason = true }
+                enabled = !queueing, icon = Icons.Outlined.FileDownload) { showDownloadSheet = true }
         } else if (!tv && s.downloadSelection && indexed != null && seasonToDownload != null && !s.config.demo) {
             Text(appText(R.string.watch_could_not_identify_the_season_s_files),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (s.episodeDownload && s.releaseSeason == null && indexed != null && videos.count { it.canDownload } != 1 && s.selectedMetadata != null) {
+            TextButton(onClick = {
+                if (model.isAutomaticPreparation) model.findMovieDownloadReleases() else model.back()
+            }) { Text(appText(R.string.watch_choose_release)) }
         }
         if(!tv && additionalFiles) {
             TextButton(
@@ -2016,6 +2083,32 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if(!tv&&(file!=null||s.downloadSelection)) controls()
         }
         if(tv) Box(Modifier.width(tvUnit(320f)).fillMaxHeight().verticalScroll(rememberScrollState())) {controls()}
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadConfirmation(
+    title: String, summary: String, quality: String, warning: String?, confirmLabel: String, tag: String,
+    enabled: Boolean, onDismiss: () -> Unit, onChange: (() -> Unit)?, onConfirm: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = { if (enabled) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(quality, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (onChange != null) TextButton(onClick = onChange, enabled = enabled) {
+                    Text(appText(R.string.watch_change_download_version))
+                }
+            }
+            if (warning != null) Text(warning, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Action(confirmLabel, false, Modifier.fillMaxWidth().testTag(tag), enabled = enabled,
+                icon = Icons.Outlined.FileDownload, onClick = onConfirm)
+        }
     }
 }
 
@@ -2302,7 +2395,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             key(libraryState.config.titleRatingScope) {
                 PersonalTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
             }
-        } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config, onOpenMovie = model::openDownloadedMovie) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             if(library==null) item {LoadingIndicator(appText(R.string.watch_loading_library))}
             else if(filtered.isEmpty()) item { Empty(appText(R.string.watch_nothing_here_yet),if(bookmarkOnly) appText(R.string.watch_save_a_movie_or_series_for_later) else if(!libraryState.config.managed) appText(R.string.watch_direct_connection_does_not_save_viewing_history) else appText(R.string.watch_what_you_watch_will_appear_here),tv,onClick={model.page("search")}) }
             items(cards,key={it.first().key}) {row ->

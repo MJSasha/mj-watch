@@ -195,14 +195,17 @@ class AdaptiveLayoutTest {
   runBlocking {ratings.setRating(config,series,null)}
   try {
    ui.runOnIdle {model.metadata(series)}
+   ui.onNodeWithTag("detail-more").performClick()
    ui.onNodeWithTag("detail-rate").assertContentDescriptionEquals("Оценить сериал").performClick()
    ui.onNodeWithText("Оценить сериал").assertIsDisplayed()
    ui.onNodeWithTag("rating-score-7").performClick()
    ui.onNodeWithTag("rating-save").performClick()
+   ui.onNodeWithTag("detail-more").performClick()
    ui.waitUntil(5000) {ui.onAllNodesWithText("Моя оценка · 7/10").fetchSemanticsNodes().isNotEmpty()}
    ui.onNodeWithTag("detail-rate").performClick()
    ui.onNodeWithTag("rating-score-9").performClick()
    ui.onNodeWithTag("rating-save").performClick()
+   ui.onNodeWithTag("detail-more").performClick()
    ui.waitUntil(5000) {ui.onAllNodesWithText("Моя оценка · 9/10").fetchSemanticsNodes().isNotEmpty()}
    ui.runOnIdle {model.page("library")}
    ui.onNodeWithTag("library-overview").performScrollToNode(hasTestTag("open-library-top"))
@@ -210,9 +213,11 @@ class AdaptiveLayoutTest {
    ui.onAllNodesWithText(series.title).assertCountEquals(1)
    ui.onNodeWithText("9/10").assertIsDisplayed()
    ui.onNodeWithText(series.title).performClick()
+   ui.onNodeWithTag("detail-more").performClick()
    ui.onNodeWithText("Моя оценка · 9/10").assertIsDisplayed()
    ui.onNodeWithTag("detail-rate").performClick()
    ui.onNodeWithText("Удалить оценку").performClick()
+   ui.onNodeWithTag("detail-more").performClick()
    ui.waitUntil(5000) {ui.onAllNodesWithContentDescription("Оценить сериал").fetchSemanticsNodes().isNotEmpty()}
   } finally {
    runBlocking {ratings.setRating(config,series,null)}

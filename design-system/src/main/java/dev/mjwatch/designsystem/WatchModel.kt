@@ -209,6 +209,37 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         page(LibrarySection.Downloads.route)
         viewModelScope.launch {settings.destination("library")}
     }
+    internal fun openDownloadedMovie(item: OfflineDownload) {
+        cancel()
+        val config = state.value.config
+        val token = generation
+        work = viewModelScope.launch {
+            val title = item.metadataId?.let { id ->
+                val cached = withContext(Dispatchers.IO) {
+                    val namespace = if (config.managed) config.scope else "direct"
+                    val row = dao.metadata("$namespace:$id") ?: if (config.managed) null else dao.metadata(id)
+                    row?.let { runCatching { metadataFromJson(it.json) }.getOrNull() }
+                }
+                cached ?: Metadata(id, item.title, null, null)
+            }
+            val release = if (title == null) withContext(Dispatchers.IO) {
+                val raw = secrets.get("release:${config.scope}:${item.releaseId}").ifBlank {
+                    if (config.managed) "" else secrets.get("release:${item.releaseId}")
+                }
+                runCatching { releaseFromJson(raw) }.getOrNull() ?: Release(item.releaseId, item.title, "")
+            } else null
+            if (token != generation || state.value.config.profileKey != config.profileKey) return@launch
+            if (title != null) metadata(title, cache = false, record = false)
+            else if (release != null) open(release, metadata = null, record = false)
+        }
+    }
+
+    private val _downloadQueued = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    internal val downloadQueued = _downloadQueued.asSharedFlow()
+    internal fun finishDownload() {
+        playerClosed()
+        _downloadQueued.tryEmit(Unit)
+    }
     fun back() {
         if(state.value.page=="invitation-register"){if(invitation.state.value.busy)return;invitation.dismiss()}
         val s=state.value;cancel()
@@ -394,16 +425,17 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             if(current.selectedMetadata?.kind=="movie" && titleReleaseSearch?.result?.more==true && current.failures.isNotEmpty()) loadMore()
             else if(current.releaseSeason!=null && current.selectedMetadata!=null) findSeriesReleases(current.selectedMetadata,current.releaseSeason,
                 current.releaseEpisode,current.episodeTargetId,current.episodeDownload)
+            else if(current.episodeDownload) findMovieDownloadReleases()
             else if(current.selectedMetadata?.kind in setOf("movie","tv")) findReleases()
             else search(current.query,releasesOnly=true)
         } else search(current.query)
     }
-    fun metadata(item:Metadata,focusKey:String=item.id,cache:Boolean=true) {
+    fun metadata(item:Metadata,focusKey:String=item.id,cache:Boolean=true,record:Boolean=true) {
         rememberTvSearch(focusKey)
         detailOrigin=null
         cancel();update {it.copy(selectedMetadata=item,selected=null,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,releaseSeason=null,releaseEpisode=null,page="detail",originPage=if(it.page in setOf("home","search","library","history")||LibrarySection.fromRoute(it.page)!=null) it.page else it.originPage,focusKey=focusKey,handle=null)}
         val c=state.value.config
-        viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled){if(cache)dao.cacheTitle("${c.scope}:${item.id}",item,System.currentTimeMillis());managed.record(c,"opening",item.id,LibraryEntry(item.id,item.title,"TMDB",System.currentTimeMillis(),metadataId=item.id).syncJson())}}
+        if (record) viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled){if(cache)dao.cacheTitle("${c.scope}:${item.id}",item,System.currentTimeMillis());managed.record(c,"opening",item.id,LibraryEntry(item.id,item.title,"TMDB",System.currentTimeMillis(),metadataId=item.id).syncJson())}}
     }
     private data class DetailOrigin(val release:Release?, val focusKey:String)
     private var detailOrigin:DetailOrigin?=null
@@ -462,10 +494,17 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         update {it.copy(selectedMetadata=item,releaseSeason=season,releaseEpisode=episode,episodeTargetId=targetId,episodeDownload=download,resumePath=null)}
     }
 
-    fun open(release:Release,focusKey:String=release.id,metadata:Metadata?=state.value.selectedMetadata?.takeIf {state.value.page in setOf("releases","search","detail")}) {
+    internal fun findMovieDownloadReleases() {
+        val item = state.value.selectedMetadata ?: return
+        if (detailOrigin != null) playerClosed()
+        search(item.title, releasesOnly = true, item = item)
+        update { it.copy(episodeDownload = true) }
+    }
+
+    fun open(release:Release,focusKey:String=release.id,metadata:Metadata?=state.value.selectedMetadata?.takeIf {state.value.page in setOf("releases","search","detail")},record:Boolean=true) {
         rememberTvSearch(focusKey)
         cancel(); update { it.copy(selectedMetadata=metadata,selected=release,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,page="detail",originPage=if(it.page in listOf("search","home","library","history")||LibrarySection.fromRoute(it.page)!=null) it.page else it.originPage,focusKey=if(it.page=="releases"&&metadata!=null) it.focusKey else focusKey,handle=null,message="") }
-        recordOpening(state.value.config,release,metadata)
+        if (record) recordOpening(state.value.config,release,metadata)
     }
     private fun recordOpening(c:Config,release:Release,metadata:Metadata?) {
         viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled) {
@@ -592,18 +631,20 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         if(onTv&&(!remote.value.canLaunch||remote.value.profileKey!=state.value.config.profileKey))return
         val selection=state.value
         val origin=if(fromDetailTab) DetailOrigin(selection.selected,selection.focusKey) else null
-        val episode=selection.releaseEpisode.takeIf { season==selection.releaseSeason }
+        val targetSeason = selection.releaseSeason.takeIf { download && selection.episodeDownload } ?: season
+        val episode=selection.releaseEpisode.takeIf { targetSeason==selection.releaseSeason }
         if(selection.selected?.id!=release.id)open(release)
         else if(selection.page=="releases"&&selection.busy) cancel()
         detailOrigin=origin
-        update {it.copy(remotePlayback=onTv,downloadSelection=download,releaseSeason=season,releaseEpisode=episode)}
+        update {it.copy(remotePlayback=onTv,downloadSelection=download,releaseSeason=targetSeason,releaseEpisode=episode,
+            episodeDownload = download && selection.episodeDownload)}
         prepare()
     }
     fun prepare() = prepare(null)
 
     private data class AutomaticPlayback(
         val config: Config, val title: Metadata?, val release: Release?, val season: Int?, val episode: Int?,
-        val tv: Pair<String, String>?,
+        val tv: Pair<String, String>?, val download: Boolean = false,
     )
     private var automaticPlayback: AutomaticPlayback? = null
     internal val isAutomaticPreparation get() = automaticPlayback != null
@@ -617,6 +658,13 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             ?.target?.let { it.id to it.instance } ?: return else null
         detailOrigin = DetailOrigin(current.selected, current.focusKey)
         startAutomaticPlayback(AutomaticPlayback(current.config, title, release, season, episode, target))
+    }
+
+    internal fun downloadMovie(title: Metadata?, release: Release?) {
+        val current = state.value
+        if (current.busy || current.config.demo || title == null && release == null) return
+        detailOrigin = DetailOrigin(current.selected, current.focusKey)
+        startAutomaticPlayback(AutomaticPlayback(current.config, title, release, null, null, null, download = true))
     }
 
     internal fun retryPreparation() {
@@ -634,7 +682,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         val search = title != null && !config.demo
         update { it.copy(page = "preparing", busy = true, message = "", handle = null, automaticFileId = null,
             selectedMetadata = title, releaseSeason = request.season, releaseEpisode = request.episode,
-            resumePath = null, resumeNext = false, remotePlayback = target != null, downloadSelection = false,
+            resumePath = null, resumeNext = false, remotePlayback = target != null, downloadSelection = request.download,
+            episodeDownload = request.download,
             preparation = if (search) PlaybackPreparation.Finding else PlaybackPreparation.Connecting) }
         work = viewModelScope.launch {
             try {
@@ -684,6 +733,13 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                         } catch (_: Exception) {
                             null
                         } ?: continue
+                        val selected = if (config.managed) release else release.copy(hash = handle.hash)
+                        if (request.download) {
+                            if (handle.files.none { it.canDownload && !it.sample }) continue
+                            if (generation == token && state.value.config == config)
+                                update { it.copy(page = "files", busy = false, selected = selected, handle = handle) }
+                            return@withTimeout
+                        }
                         val file = automaticPlaybackFile(handle.files, release, request.season, request.episode, config.demo)
                         if (file == null) {
                             if (!search && request.episode == null && generation == token && state.value.config == config) {
@@ -698,7 +754,6 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                             appText(R.string.watch_the_target_changed_start_playback_on_the)
                         }
                         recordOpening(config, release, title)
-                        val selected = if (config.managed) release else release.copy(hash = handle.hash)
                         update { it.copy(page = "files", busy = false, selected = selected, handle = handle, automaticFileId = file.serverFileId) }
                         return@withTimeout
                     }
@@ -770,7 +825,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         automaticPlayback = null
         val origin=detailOrigin
         detailOrigin=null
-        update {if(origin==null) it.copy(page="detail",resumePath=null,resumeNext=false,automaticFileId=null) else it.copy(page="detail",selected=origin.release,
+        update {if(origin==null && it.downloadSelection) it.copy(page="detail",selected=if (it.selectedMetadata == null) it.selected else null,
+            message="",handle=null,releaseSeason=null,releaseEpisode=null,downloadSelection=false,episodeDownload=false,automaticFileId=null)
+        else if(origin==null) it.copy(page="detail",resumePath=null,resumeNext=false,automaticFileId=null) else it.copy(page="detail",selected=origin.release,
             focusKey=origin.focusKey,message="",handle=null,releaseSeason=null,releaseEpisode=null,resumePath=null,
             remotePlayback=false,downloadSelection=false,episodeTargetId=null,episodeDownload=false,automaticFileId=null)}
     }

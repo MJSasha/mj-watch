@@ -62,7 +62,7 @@ internal fun formatTmdbRating(rating: Double): String =
 @Composable
 internal fun DetailScreen(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, menuFocus: FocusRequester = FocusRequester.Default
+    model: WatchModel, tv: Boolean, menuFocus: FocusRequester = FocusRequester.Default, offlineOnly: Boolean = false
 ) {
     val parentColors = MaterialTheme.colorScheme
     val palette = if (parentColors.background.luminance() < .5f) parentColors.copy(
@@ -70,7 +70,7 @@ internal fun DetailScreen(
     ) else parentColors
     MaterialTheme(colorScheme=palette) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
-            DetailContent(s,entries,progress,model,tv,maxWidth,menuFocus)
+            DetailContent(s,entries,progress,model,tv,maxWidth,menuFocus,offlineOnly)
         }
     }
 }
@@ -78,7 +78,7 @@ internal fun DetailScreen(
 @Composable
 private fun DetailContent(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, panelWidth: Dp, menuFocus: FocusRequester
+    model: WatchModel, tv: Boolean, panelWidth: Dp, menuFocus: FocusRequester, offlineOnly: Boolean
 ) {
     val release = s.selected
     val metadata = s.selectedMetadata
@@ -92,15 +92,15 @@ private fun DetailContent(
     val showEpisodes = series != null && (s.config.managed || s.config.metadataProvider == "tmdb" || series.id == "demo:series")
     val about = if (series == null) appText(R.string.watch_about_the_movie) else appText(R.string.watch_about_the_series)
     val castTitle = metadata?.takeIf {
-        !s.config.demo && s.config.metadataProvider == "tmdb" &&
+        !offlineOnly && !s.config.demo && s.config.metadataProvider == "tmdb" &&
             (it.id.startsWith("tmdb:movie:") || it.id.startsWith("tmdb:tv:"))
     }
     val castTab = appText(R.string.watch_cast)
-    val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes }, about,
-        appText(R.string.watch_releases), castTab.takeIf { castTitle != null })
+    val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes && !offlineOnly }, about,
+        appText(R.string.watch_releases).takeUnless { offlineOnly }, castTab.takeIf { castTitle != null })
     var selectedTab by rememberSaveable(id) { mutableStateOf(tabs.first()) }
     val tab = selectedTab.takeIf { it in tabs } ?: tabs.first()
-    LaunchedEffect(id,s.config) { metadata?.let { model.loadTitleFacts(it,s.config) } }
+    LaunchedEffect(id,s.config,offlineOnly) { if (!offlineOnly) metadata?.let { model.loadTitleFacts(it,s.config) } }
     val palette=MaterialTheme.colorScheme
     val wide = tv || panelWidth >= 600.dp
     val inset = detailContentInset(wide,panelWidth)
@@ -114,18 +114,22 @@ private fun DetailContent(
     val saved = latest?.takeIf { it.canResume }
     val completedEpisode = latest?.takeIf { it.completed && (showEpisodes ||
         (metadata == null && episodeNumber(it.path).episode != null)) }
-    val offline = if (!tv && series == null) {
+    val movieDownloads = if (!tv && series == null) {
         val context = LocalContext.current
         key(s.config) {
             val store = remember(context) { OfflineDownloads.get(context) }
-            val downloads by remember(store, s.config) { store.observe(s.config) }.collectAsState(initial = emptyList())
-            downloads.firstOrNull { item ->
-                item.state == OfflineState.READY && item.episode == null &&
+            val downloads by remember(store, s.config, offlineOnly) {
+                store.observe(s.config, readyOnly = offlineOnly)
+            }.collectAsState(initial = emptyList())
+            downloads.filter { item ->
+                item.episode == null &&
                     (item.releaseId == release?.id || metadata?.id?.let { it == item.metadataId } == true ||
                         item.releaseId in linkedIds)
             }
         }
-    } else null
+    } else emptyList()
+    val offline = movieDownloads.firstOrNull { it.state == OfflineState.READY }
+    val downloading = movieDownloads.firstOrNull { it.state in setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING) }
     val offlinePosition = offline?.let { item ->
         val key = item.contentKey.ifBlank { "${item.releaseId}|${item.path}" }
         progress.filter {
@@ -142,7 +146,8 @@ private fun DetailContent(
     val header: @Composable () -> Unit = {
         Column {
             DetailHero(
-                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus, completedEpisode
+                s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus,
+                completedEpisode, downloading, offlineOnly
             )
             Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
                 DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
@@ -214,7 +219,7 @@ private fun DetailContent(
                         }
                     }
                     item(key = "detail-related:$id") {
-                        Box(Modifier.padding(horizontal = inset)) {
+                        if (!offlineOnly) Box(Modifier.padding(horizontal = inset)) {
                             SettingsDisclosure(appText(R.string.watch_similar_titles), null, Icons.Outlined.Movie, tv) {
                                 val related = remember(s.catalog, metadata) {
                                     s.catalog.filter { it.id != metadata?.id && it.kind == metadata?.kind && it.animation == metadata?.animation }
@@ -248,7 +253,7 @@ private fun DetailContent(
 private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
     saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
-    completedEpisode: Progress?
+    completedEpisode: Progress?, downloading: OfflineDownload?, offlineOnly: Boolean
 ) {
     val context = LocalContext.current
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
@@ -256,7 +261,7 @@ private fun DetailHero(
     var offlineError by remember(state.config, state.selectedMetadata?.id, state.selected?.id) { mutableStateOf("") }
     val m = state.selectedMetadata
     val r = state.selected
-    val remote = if (tv) null else model.remote.collectAsState().value
+    val remote = if (tv || offlineOnly) null else model.remote.collectAsState().value
     val target = remote?.target
     val playingOnTv = target?.video?.let { video ->
         video.active && (video.releaseId == r?.id.orEmpty() || m != null && video.metadataId == m.id)
@@ -268,6 +273,9 @@ private fun DetailHero(
     val rateLabel = if (series) appText(R.string.watch_rate_series) else appText(R.string.watch_rate_movie)
     val ratings = model.titleRatings
     var editRating by rememberSaveable(ratingTitle?.id, state.config.titleRatingScope) { mutableStateOf(false) }
+    var showActions by remember { mutableStateOf(false) }
+    val canDownload = !tv && !series && !offlineOnly && !state.config.demo && offline == null && downloading == null &&
+        (m != null || r?.let { it.hash != null || !it.magnet.isNullOrBlank() || !it.download.isNullOrBlank() } == true)
     val score = ratingTitle?.let { rated ->
         key(state.config.titleRatingScope, rated.id) {
             val savedRating by remember(ratings) {
@@ -277,7 +285,7 @@ private fun DetailHero(
         }
     }
     val demoArt = r?.id?.startsWith("demo:") == true
-    val art = demoArt || (state.config.metadataProvider == "tmdb" && (m?.backdrop != null || m?.poster != null))
+    val art = !offlineOnly && (demoArt || (state.config.metadataProvider == "tmdb" && (m?.backdrop != null || m?.poster != null)))
     val configuration = LocalConfiguration.current
     val minHeight = when {
         !art -> 0.dp
@@ -307,7 +315,31 @@ private fun DetailHero(
                         .background(if(art) Color(0xcf10171c) else colors.surface,CircleShape)) {
                         Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back),tint=colors.onSurface)
                     }
-                    if (!tv) RemoteCastButton(state,model,art)
+                    if (!tv && !offlineOnly) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RemoteCastButton(state,model,art)
+                        if (canDownload || ratingTitle != null) Box {
+                            IconButton(onClick = { showActions = true }, modifier = Modifier.size(48.dp)
+                                .background(if (art) Color(0xcf10171c) else colors.surface, CircleShape)
+                                .testTag("detail-more")) {
+                                Icon(Icons.Outlined.MoreVert, appText(R.string.watch_title_more_actions))
+                            }
+                            DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                                if (canDownload) DropdownMenuItem(
+                                    text = { Text(appText(R.string.watch_download_movie)) },
+                                    leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
+                                    modifier = Modifier.testTag("detail-download-movie"),
+                                    enabled = !state.busy,
+                                    onClick = { showActions = false; model.downloadMovie(m, r) },
+                                )
+                                if (ratingTitle != null) DropdownMenuItem(
+                                    text = { Text(if (score == null) rateLabel else appText(R.string.watch_my_rating_1_10, score)) },
+                                    leadingIcon = { Icon(if (score == null) Icons.Outlined.StarBorder else Icons.Outlined.Star, null) },
+                                    modifier = Modifier.testTag("detail-rate").semantics { contentDescription = rateLabel },
+                                    onClick = { showActions = false; editRating = true },
+                                )
+                            }
+                        }
+                    }
                 }
                 Column(Modifier.padding(horizontal=inset).widthIn(max=690.dp).padding(top=16.dp),verticalArrangement=Arrangement.spacedBy(if(wide) 12.dp else 9.dp)) {
                     val kind = if (series) appText(R.string.watch_series) else if (m != null || r?.id=="demo:orbit") appText(R.string.watch_movie) else appText(R.string.watch_release)
@@ -362,7 +394,7 @@ private fun DetailHero(
                         }
                         if (tv) {
                             TvActionButton(label, primaryModifier, icon = Icons.Outlined.PlayArrow, loading = loading, onClick = play)
-                        } else {
+                        } else if (!offlineOnly || offline != null) {
                             HeroAction(label, Icons.Outlined.PlayArrow, primaryModifier, primary = true, wide = wide, loading = loading, onClick = play)
                         }
                         if (showRemotePlay) {
@@ -380,10 +412,10 @@ private fun DetailHero(
                         }
                         val bookmarkLabel = if (bookmarked) appText(R.string.watch_remove_from_watchlist) else appText(R.string.watch_add_to_watchlist)
                         val bookmarkIcon = if (bookmarked) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder
-                        HeroAction(null,bookmarkIcon,
+                        if (!offlineOnly) HeroAction(null,bookmarkIcon,
                             Modifier.testTag("detail-bookmark").semantics {contentDescription=bookmarkLabel},
                             primary=false,wide=wide,onClick=model::bookmark)
-                        if (ratingTitle != null) {
+                        if (tv && ratingTitle != null) {
                             val ratingAction = Modifier.testTag("detail-rate").then(
                                 if (score == null) Modifier.semantics { contentDescription = rateLabel }
                                 else Modifier
@@ -392,6 +424,11 @@ private fun DetailHero(
                                 if (score == null) Icons.Outlined.StarBorder else Icons.Outlined.Star,
                                 ratingAction, primary = false, wide = wide) { editRating = true }
                         }
+                    }
+                    if (downloading != null) TextButton(onClick = model::openDownloads) {
+                        val percent = (100.0 * downloading.bytesDownloaded / downloading.totalBytes.coerceAtLeast(1L)).toInt().coerceIn(0, 100)
+                        Text(if (downloading.state == OfflineState.QUEUED) appText(R.string.watch_queued)
+                            else appText(R.string.watch_downloading_1, "$percent%"))
                     }
                     if (remote != null && (target != null || remote.busy) &&
                         (!showRemotePlay || remote.message.isNotBlank())) {

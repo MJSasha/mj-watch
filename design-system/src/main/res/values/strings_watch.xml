@@ -114,6 +114,10 @@
     <string name="watch_clear_filters">"Сбросить фильтры"</string>
     <string name="watch_download_season">"Скачать сезон"</string>
     <string name="watch_download">"Скачать"</string>
+    <string name="watch_download_movie">"Скачать фильм"</string>
+    <string name="watch_download_size">"Скачать · %1$s"</string>
+    <string name="watch_change_download_version">"Изменить"</string>
+    <string name="watch_title_more_actions">"Ещё"</string>
     <string name="watch_watch_on_tv">"Смотреть на ТВ"</string>
     <string name="watch_choose_screen">"Выбор экрана"</string>
     <string name="watch_watch">"Смотреть"</string>

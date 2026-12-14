@@ -114,6 +114,10 @@
     <string name="watch_clear_filters">"Clear filters"</string>
     <string name="watch_download_season">"Download season"</string>
     <string name="watch_download">"Download"</string>
+    <string name="watch_download_movie">"Download movie"</string>
+    <string name="watch_download_size">"Download · %1$s"</string>
+    <string name="watch_change_download_version">"Change"</string>
+    <string name="watch_title_more_actions">"More actions"</string>
     <string name="watch_watch_on_tv">"Watch on TV"</string>
     <string name="watch_choose_screen">"Choose screen"</string>
     <string name="watch_watch">"Watch"</string>
