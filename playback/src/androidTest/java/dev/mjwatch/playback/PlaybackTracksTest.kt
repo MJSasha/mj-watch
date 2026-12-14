@@ -4,7 +4,10 @@ package dev.mjwatch.playback
 import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
 import android.view.KeyEvent
+import android.view.View
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,11 +18,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import dev.mjwatch.core.appText
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 
@@ -29,9 +35,11 @@ class PlaybackTracksTest {
 
     @Test fun subtitlesMenuSelectsExactTrackAndCanTurnItOff() {
         val context = instrumentation.targetContext
+        val preferences = context.getSharedPreferences("playback-preferences", 0)
+        preferences.edit().remove("subtitle-style").commit()
         val subtitle = File.createTempFile("tracks-test", ".vtt", context.cacheDir)
         try {
-            subtitle.writeText("WEBVTT\n\n00:00.000 --> 00:09.000\nTest subtitles\n")
+            subtitle.writeText("WEBVTT\n\n00:00.000 --> 00:09.000\nPlease <b>stop</b>.\n")
             val intent = Intent(context, PlaybackActivity::class.java).putExtra("mobile", false)
                 .putExtra("path", "demo.mp4").putExtra("uri", "asset:///demo.mp4")
             ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
@@ -69,9 +77,7 @@ class PlaybackTracksTest {
                     player.playbackState == Player.STATE_READY &&
                         player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.sumOf { it.length } == 2
                 }
-                fun choose(label: String) {
-                    showTracksControl()
-                    compose.onNodeWithTag("player-tracks").performSemanticsAction(SemanticsActions.OnClick)
+                fun chooseRow(label: String) {
                     scenario.onActivity {
                         val dialog = panelField.get(it) as AlertDialog
                         val list = dialog.listView
@@ -79,10 +85,42 @@ class PlaybackTracksTest {
                         list.performItemClick(null, row, list.getItemIdAtPosition(row))
                     }
                 }
+                fun choose(label: String) {
+                    showTracksControl()
+                    compose.onNodeWithTag("player-tracks").performSemanticsAction(SemanticsActions.OnClick)
+                    chooseRow(label)
+                }
                 choose("Subtitle Alpha")
                 await { player.selectedSubtitleLabel() == "Subtitle Alpha" }
                 choose("Subtitle Beta")
                 await { player.selectedSubtitleLabel() == "Subtitle Beta" }
+                await { player.currentCues.cues.isNotEmpty() }
+                val viewField = PlaybackActivity::class.java.getDeclaredField("view").apply { isAccessible = true }
+                val subtitleView = checkNotNull((viewField.get(activity) as PlayerView).subtitleView)
+                scenario.onActivity {
+                    assertEquals(View.VISIBLE, subtitleView.visibility)
+                    val original = player.currentCues.cues.single()
+                    val styled = expressiveCue(original)
+                    assertEquals(original.text.toString(), styled.text.toString())
+                    val text = styled.text as Spanned
+                    val accent = text.getSpans(0, text.length, RelativeSizeSpan::class.java).single()
+                    assertEquals("stop", text.subSequence(text.getSpanStart(accent), text.getSpanEnd(accent)).toString())
+                    val plain = original.buildUpon().setText("One moment.").build()
+                    assertSame(plain, expressiveCue(plain))
+                }
+                choose(appText(R.string.player_subtitle_appearance))
+                chooseRow(appText(R.string.player_subtitle_style))
+                chooseRow(appText(R.string.player_subtitle_expressive))
+                scenario.onActivity {
+                    assertEquals(View.INVISIBLE, subtitleView.visibility)
+                    assertEquals(SubtitleStyle.EXPRESSIVE.ordinal, preferences.getInt("subtitle-style", 0))
+                }
+                chooseRow(appText(R.string.player_subtitle_style))
+                chooseRow(appText(R.string.player_subtitle_standard))
+                scenario.onActivity {
+                    assertEquals(View.VISIBLE, subtitleView.visibility)
+                    (panelField.get(it) as AlertDialog).dismiss()
+                }
                 choose(appText(R.string.player_subtitles_off))
                 await { !player.currentTracks.isTypeSelected(C.TRACK_TYPE_TEXT) }
                 scenario.onActivity {
@@ -91,6 +129,7 @@ class PlaybackTracksTest {
             }
         } finally {
             subtitle.delete()
+            preferences.edit().remove("subtitle-style").commit()
         }
     }
 

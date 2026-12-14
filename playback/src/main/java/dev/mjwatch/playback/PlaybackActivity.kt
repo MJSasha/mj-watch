@@ -138,6 +138,7 @@ class PlaybackActivity : ComponentActivity() {
     private var bufferTargetBytes=4*1048576
     private lateinit var player: ExoPlayer
     private lateinit var view: PlayerView
+    private var subtitlePresentation: SubtitlePresentation? = null
     private lateinit var frozenFrame: VideoFreezeFrame
     private var session: MediaSession?=null
     private var tvSessionPlayer:TvSessionPlayer?=null
@@ -336,6 +337,10 @@ class PlaybackActivity : ComponentActivity() {
             player.setPlaybackSpeed(savedInstanceState?.getFloat("speed",preferences.getFloat("speed",1f)) ?: preferences.getFloat("speed",1f))
             view.resizeMode=savedInstanceState?.getInt("resize-mode") ?: preferences.getInt("resize-mode",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
             view.player=player
+            if (preferences.contains("subtitle-style") || preferences.contains("subtitle-size") ||
+                preferences.contains("subtitle-position")) {
+                applySubtitleAppearance(preferences)
+            }
             if(!intent.getBooleanExtra("mobile",true)) tvSessionPlayer=TvSessionPlayer(player)
             session=MediaSession.Builder(this@PlaybackActivity,tvSessionPlayer ?: player).setCallback(object:MediaSession.Callback {
                 override fun onMediaButtonEvent(session:MediaSession,controllerInfo:MediaSession.ControllerInfo,intent:android.content.Intent):Boolean {
@@ -1044,7 +1049,7 @@ class PlaybackActivity : ComponentActivity() {
         showSeason(if (currentSeason in seasons) currentSeason else seasons.keys.first())
     }
 
-    private fun tracks() {
+    private fun tracks(selection: Int = 0) {
         if(!::player.isInitialized||released)return
         val audioRecovery = status?.audioRecovery == true
         val tracks = player.currentTracks.takeUnless { audioRecovery && it.isEmpty } ?: lastKnownTracks
@@ -1069,8 +1074,13 @@ class PlaybackActivity : ComponentActivity() {
         }
         val rows = if (audioRecovery) trackRows + PlaybackMenuRow(appText(R.string.player_continue_without_audio), Icons.Outlined.VolumeOff)
             else listOf(PlaybackMenuRow(appText(R.string.player_subtitles_off), Icons.Outlined.SubtitlesOff,
-                selected=choices.none {(group,index)->group.type==C.TRACK_TYPE_TEXT&&group.isTrackSelected(index)})) + trackRows
-        showPlaybackMenu(if (audioRecovery) appText(R.string.player_audio_tracks) else appText(R.string.player_audio_and_subtitles),rows) {which,_ ->
+                selected=choices.none {(group,index)->group.type==C.TRACK_TYPE_TEXT&&group.isTrackSelected(index)})) +
+                trackRows + PlaybackMenuRow(appText(R.string.player_subtitle_appearance), Icons.Outlined.Settings, opensMenu = true)
+        showPlaybackMenu(if (audioRecovery) appText(R.string.player_audio_tracks) else appText(R.string.player_audio_and_subtitles), rows, selection = selection) {which,_ ->
+            if (!audioRecovery && which == rows.lastIndex) {
+                subtitleAppearance(parent = { tracks(rows.lastIndex) })
+                return@showPlaybackMenu
+            }
             val builder=player.trackSelectionParameters.buildUpon()
             val selected=visibleChoices.getOrNull(if (audioRecovery) which else which-1)
             val preferences=getSharedPreferences("playback-preferences",MODE_PRIVATE)
@@ -1114,6 +1124,59 @@ class PlaybackActivity : ComponentActivity() {
             }
         }
     }
+    private fun subtitleAppearance(parent: () -> Unit, selection: Int = 0) {
+        val preferences = getSharedPreferences("playback-preferences", MODE_PRIVATE)
+        val settings = listOf(
+            Triple("subtitle-style", R.string.player_subtitle_style, SubtitleStyle.entries.map { it.label }),
+            Triple("subtitle-size", R.string.player_subtitle_size, listOf(
+                R.string.player_subtitle_small, R.string.player_subtitle_medium, R.string.player_subtitle_large, R.string.player_subtitle_largest,
+            )),
+            Triple("subtitle-position", R.string.player_subtitle_position, listOf(
+                R.string.player_subtitle_above, R.string.player_subtitle_normal_position, R.string.player_subtitle_below,
+            )),
+        )
+        fun selected(key: String, count: Int): Int =
+            preferences.getInt(key, if (key == "subtitle-style") 0 else 1).coerceIn(0, count - 1)
+
+        val rows = settings.map { (key, label, options) ->
+            PlaybackMenuRow(appText(label), value = appText(options[selected(key, options.size)]), opensMenu = true)
+        }
+        showPlaybackMenu(appText(R.string.player_subtitle_appearance), rows, selection = selection, parent = parent) { which, _ ->
+            val (key, label, options) = settings[which]
+            val active = selected(key, options.size)
+            showPlaybackMenu(
+                appText(label),
+                options.mapIndexed { index, option -> PlaybackMenuRow(appText(option), selected = index == active) },
+                selection = active,
+                parent = { subtitleAppearance(parent, which) },
+            ) { option, _ ->
+                preferences.edit().putInt(key, option).apply()
+                applySubtitleAppearance(preferences)
+                subtitleAppearance(parent, which)
+            }
+        }
+    }
+
+    private fun applySubtitleAppearance(preferences: android.content.SharedPreferences) {
+        val subtitleView = view.subtitleView ?: return
+        val style = SubtitleStyle.entries.getOrNull(preferences.getInt("subtitle-style", 0)) ?: SubtitleStyle.STANDARD
+        val size = when (preferences.getInt("subtitle-size", 1)) {
+            0 -> .8f
+            2 -> 1.2f
+            3 -> 1.4f
+            else -> 1f
+        }
+        val bottom = when (preferences.getInt("subtitle-position", 1)) {
+            0 -> .20f
+            2 -> .025f
+            else -> androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+        }
+        val presentation = subtitlePresentation ?: SubtitlePresentation(player, subtitleView).also {
+            subtitlePresentation = it
+        }
+        presentation.apply(style, size, bottom)
+    }
+
     private fun restartWithAudioSelection() {
         decoderFallback.reset()
         terminalError = false
@@ -1478,7 +1541,7 @@ class PlaybackActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onPictureInPictureModeChanged(inPictureInPictureMode:Boolean,newConfig:Configuration) { super.onPictureInPictureModeChanged(inPictureInPictureMode,newConfig); inPip=inPictureInPictureMode; if(inPictureInPictureMode){panel?.dismiss();clearPanelFrame()}; overlay.visibility=if(inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE }
-    private fun releasePlayer(leaveRoom:Boolean=true) {if(!released) {released=true;leaveParty(leaveRoom);creatingParty?.cancel();startupJob?.cancel();episodeLoad?.cancel();segmentLookup?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();session?.release();if(::player.isInitialized) player.release()}}
+    private fun releasePlayer(leaveRoom:Boolean=true) {if(!released) {released=true;leaveParty(leaveRoom);creatingParty?.cancel();startupJob?.cancel();episodeLoad?.cancel();segmentLookup?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();session?.release();subtitlePresentation?.close();if(::player.isInitialized) player.release()}}
     override fun onDestroy() {
         revokeExternalVideo()
         panel?.dismiss()

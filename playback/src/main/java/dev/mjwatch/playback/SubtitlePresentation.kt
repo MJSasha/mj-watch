@@ -1,0 +1,124 @@
+package dev.mjwatch.playback
+
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.view.View
+import android.widget.FrameLayout
+import androidx.media3.common.Player
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.SubtitleView
+
+internal enum class SubtitleStyle(val label: Int) {
+    STANDARD(R.string.player_subtitle_standard),
+    EXPRESSIVE(R.string.player_subtitle_expressive),
+    CINEMA(R.string.player_subtitle_cinema),
+    OUTLINE(R.string.player_subtitle_outline),
+    AMBER(R.string.player_subtitle_amber),
+    SMOKE(R.string.player_subtitle_smoke),
+    PAPER(R.string.player_subtitle_paper),
+    CONTRAST(R.string.player_subtitle_contrast),
+}
+
+@UnstableApi
+internal class SubtitlePresentation(private val player: Player, private val original: SubtitleView) {
+    private var expressive: SubtitleView? = null
+    private var output: Player.Listener? = null
+
+    fun apply(style: SubtitleStyle, size: Float, bottom: Float) {
+        if (style == SubtitleStyle.EXPRESSIVE && expressive == null) {
+            val parent = original.parent as FrameLayout
+            val view = SubtitleView(original.context)
+            parent.addView(view, parent.indexOfChild(original) + 1, FrameLayout.LayoutParams(original.layoutParams))
+            original.visibility = View.INVISIBLE
+            expressive = view
+            output = object : Player.Listener {
+                override fun onCues(cueGroup: CueGroup) {
+                    view.setCues(cueGroup.cues.map(::expressiveCue))
+                }
+            }.also { listener ->
+                player.addListener(listener)
+                listener.onCues(player.currentCues)
+            }
+        } else if (style != SubtitleStyle.EXPRESSIVE) {
+            close()
+        }
+
+        val view = expressive ?: original
+        if (style == SubtitleStyle.STANDARD) view.setUserDefaultStyle() else view.setStyle(style.captionStyle())
+        if (size == 1f) view.setUserDefaultTextSize() else {
+            val captioning = view.context.getSystemService(android.view.accessibility.CaptioningManager::class.java)
+            val systemScale = if (captioning?.isEnabled == true) captioning.fontScale else 1f
+            view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * size * systemScale)
+        }
+        view.setBottomPaddingFraction(bottom)
+    }
+
+    fun close() {
+        val view = expressive ?: return
+        output?.let(player::removeListener)
+        (view.parent as? FrameLayout)?.removeView(view)
+        original.visibility = View.VISIBLE
+        output = null
+        expressive = null
+    }
+}
+
+@UnstableApi
+private fun SubtitleStyle.captionStyle(): CaptionStyleCompat {
+    val transparent = Color.TRANSPARENT
+    val outline = CaptionStyleCompat.EDGE_TYPE_OUTLINE
+    val noEdge = CaptionStyleCompat.EDGE_TYPE_NONE
+    fun style(text: Int, background: Int, edge: Int, typeface: Typeface? = null) =
+        CaptionStyleCompat(text, background, transparent, edge, Color.BLACK, typeface)
+
+    return when (this) {
+        SubtitleStyle.STANDARD -> CaptionStyleCompat.DEFAULT
+        SubtitleStyle.EXPRESSIVE, SubtitleStyle.OUTLINE -> style(Color.WHITE, transparent, outline)
+        SubtitleStyle.CINEMA -> style(0xFFFFF0DC.toInt(), transparent, CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, Typeface.SERIF)
+        SubtitleStyle.AMBER -> style(0xFFFFDB77.toInt(), transparent, outline)
+        SubtitleStyle.SMOKE -> style(Color.WHITE, 0xC912141B.toInt(), noEdge)
+        SubtitleStyle.PAPER -> style(0xFF151826.toInt(), 0xFFFFF5DF.toInt(), noEdge)
+        SubtitleStyle.CONTRAST -> style(0xFFFFF280.toInt(), Color.BLACK, noEdge)
+    }
+}
+
+// Initialized on the first expressive cue. Original wording and timing come from the track.
+private object ExpressiveWords {
+    val words = Regex("""[\p{L}\p{M}]+""")
+    val elongation = Regex("""(?iu)(\p{L})\1{2,}""")
+}
+
+@UnstableApi
+internal fun expressiveCue(cue: Cue): Cue {
+    val text = cue.text ?: return cue
+    val accents = mutableSetOf<IntRange>()
+    if (text is Spanned) {
+        for (span in text.getSpans(0, text.length, StyleSpan::class.java)) {
+            if (span.style and Typeface.BOLD != 0) accents += text.getSpanStart(span) until text.getSpanEnd(span)
+        }
+    }
+    val loudLine = text.trim().endsWith('!') && text.count(Char::isUpperCase) >= 4 && text.none(Char::isLowerCase)
+    for (word in ExpressiveWords.words.findAll(text)) {
+        if (loudLine || ExpressiveWords.elongation.containsMatchIn(word.value)) accents += word.range
+    }
+    if (accents.isEmpty()) return cue
+
+    val styled = SpannableString(text)
+    for (range in accents.filterNot(IntRange::isEmpty).sortedByDescending { it.last - it.first }) {
+        val end = range.last + 1
+        if (styled.getSpans(range.first, end, RelativeSizeSpan::class.java).isNotEmpty()) continue
+        styled.setSpan(RelativeSizeSpan(1.12f), range.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (styled.getSpans(range.first, end, ForegroundColorSpan::class.java).isEmpty()) {
+            styled.setSpan(ForegroundColorSpan(0xFFFFDA85.toInt()), range.first, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+    return cue.buildUpon().setText(styled).build()
+}
