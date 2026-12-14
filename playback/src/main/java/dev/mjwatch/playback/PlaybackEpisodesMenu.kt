@@ -304,13 +304,22 @@ internal fun createPlaybackEpisodesMenu(
     })
     dialog.setContentView(page)
     dialog.setCanceledOnTouchOutside(false)
-    if (ValueAnimator.areAnimatorsEnabled()) {
+    val motionEnabled = ValueAnimator.areAnimatorsEnabled()
+    if (motionEnabled) {
         panel.alpha = .75f
         if (shelf) panel.translationY = dp(16).toFloat()
         else panel.translationX = dp(16).toFloat()
-        dialog.setOnShowListener {
+    }
+    dialog.setOnShowListener {
+        if (motionEnabled) {
             panel.animate().alpha(1f).translationX(0f).translationY(0f)
                 .setDuration(200).setInterpolator(decelerate).start()
+        }
+        if (tv) grid.post {
+            if (dialog.isShowing) {
+                grid.requestFocus()
+                grid.setSelection(gridStart())
+            }
         }
     }
     grid.setOnItemClickListener { _, _, position, _ ->
@@ -479,11 +488,12 @@ private class EpisodeMenuTile(
         }
         current.visibility = if (item.current) View.VISIBLE else View.GONE
         current.text = appText(R.string.player_currently_playing)
-        if (item.number != null && artwork) contentDescription = listOfNotNull(
-            appText(R.string.player_episode, item.number),
+        contentDescription = listOfNotNull(
+            item.number?.let { appText(R.string.player_episode, it) },
             item.title,
+            item.filename?.takeIf { !artwork },
             current.text.takeIf { item.current },
-        ).joinToString(". ")
+        ).distinct().joinToString(". ")
     }
 
     private fun loadArtwork(uri: String?, loader: ImageLoader?, imageWidth: Int) {

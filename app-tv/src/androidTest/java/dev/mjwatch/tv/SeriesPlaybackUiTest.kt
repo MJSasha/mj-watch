@@ -141,13 +141,24 @@ class SeriesPlaybackUiTest {
                 instrumentation.runOnMainSync {
                     (field(player,"player") as Player).pause()
                 }
-                val device=UiDevice.getInstance(instrumentation)
-                fun visibleText(text:String)=device.wait(
-                    androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(text)),5000)
+                val device = UiDevice.getInstance(instrumentation)
+                instrumentation.setInTouchMode(false)
                 compose.onNodeWithText("Сезон 1 · Серия $count").assertIsDisplayed()
                 compose.onNodeWithTag("player-episodes").performClick()
-                Assert.assertNotNull(visibleText("Сейчас"))
-                Assert.assertNotNull(visibleText("Серия $count"))
+                val gridId = android.R.id.list
+                compose.waitUntil(5000) {
+                    var selectedLast = false
+                    instrumentation.runOnMainSync {
+                        val dialog = field(player, "panel") as? android.app.AlertDialog
+                        val grid = dialog?.findViewById<android.widget.GridView>(gridId)
+                        val selected = grid?.selectedView
+                        val labels = ArrayList<android.view.View>()
+                        selected?.findViewsWithText(labels, "Серия $count", android.view.View.FIND_VIEWS_WITH_TEXT)
+                        selectedLast = grid?.hasFocus() == true && grid.selectedItemPosition == count - 1 &&
+                            labels.isNotEmpty() && selected?.contentDescription?.contains("Сейчас") == true
+                    }
+                    selectedLast
+                }
                 device.pressDPadUp()
                 device.pressDPadCenter()
                 Assert.assertSame(player,awaitEpisode(count-1))
