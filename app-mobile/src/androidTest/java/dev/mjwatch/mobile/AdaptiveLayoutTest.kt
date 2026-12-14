@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -366,6 +367,28 @@ class AdaptiveLayoutTest {
   Assert.assertTrue("Last action scrolls clear of the floating navigation",
    lastAction.getUnclippedBoundsInRoot().bottom<=navigation.getUnclippedBoundsInRoot().top)
  }
+ @Test fun settingsSwitchAlignsWithLinksAndCanBeToggled() {
+  val model = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
+  ui.waitUntil(15000) { model.state.value.configured }
+  ui.runOnIdle { model.page("settings") }
+  val switchTag = "settings-tv-suggestions"
+  ui.onNodeWithTag("settings-list").performScrollToNode(hasTestTag(switchTag))
+  val suggestion = ui.onNodeWithText("Предлагать подключить ТВ", useUnmergedTree = true)
+  val link = ui.onNodeWithText("Подсветка видео", useUnmergedTree = true)
+  Assert.assertEquals(
+   "Links and switches share the same label alignment",
+   link.getUnclippedBoundsInRoot().left.value, suggestion.getUnclippedBoundsInRoot().left.value, 1f,
+  )
+  val control = ui.onNodeWithTag(switchTag).assertIsDisplayed()
+  fun switchState() = control.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
+  val initialState = switchState()
+  control.performClick()
+  ui.waitUntil(5000) { switchState() != initialState }
+  control.performClick()
+  ui.waitUntil(5000) { switchState() == initialState }
+  capture("settings-aligned-switch")
+ }
+
  @Test fun floatingNavigationUsesTheLargerOfSystemInsetAndEightDp() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
   val model=ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }

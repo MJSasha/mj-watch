@@ -23,16 +23,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import dev.mjwatch.designsystem.WatchApp
+import dev.mjbase.ui.mjColdStartupWindow
 import dev.mjwatch.designsystem.WatchModel
-import dev.mjwatch.designsystem.coldStartupWindow
 
 class MainActivity:ComponentActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        val startupWindow=coldStartupWindow(restored = savedInstanceState != null)
+        val startupWindow=mjColdStartupWindow(restored = savedInstanceState != null)
         enableEdgeToEdge()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -51,7 +50,7 @@ class MainActivity:ComponentActivity() {
             else if(result.originalIntent?.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION,false)==true)model.managed.qr.cameraDenied()
         }
         setContent {
-            WatchApp(model,false,scanQr={
+            MobileWatchApp(model,scanQr={
                 scanner.launch(ScanOptions()
                     .setCaptureActivity(QrCaptureActivity::class.java)
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)

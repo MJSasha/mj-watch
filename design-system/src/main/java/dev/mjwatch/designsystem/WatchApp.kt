@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,17 +55,14 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -103,12 +99,12 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private data class Destination(val id:String,val titleId:Int,val icon:ImageVector) {
+data class WatchDestination(val id:String,val titleId:Int,val icon:ImageVector) {
     val title get()=appText(titleId)
 }
 internal val LocalImages=staticCompositionLocalOf<ImageLoader> {error("Image loader unavailable")}
 internal val LocalFloatingNavigationClearance = compositionLocalOf { 0.dp }
-private val destinations=listOf(Destination("home",R.string.watch_home,Icons.Filled.Home),Destination("search",R.string.watch_search,Icons.Outlined.Search),Destination("library",R.string.watch_my_library,Icons.Filled.Bookmarks),Destination("settings",R.string.watch_settings,Icons.Filled.Settings))
+private val destinations=listOf(WatchDestination("home",R.string.watch_home,Icons.Filled.Home),WatchDestination("search",R.string.watch_search,Icons.Outlined.Search),WatchDestination("library",R.string.watch_my_library,Icons.Filled.Bookmarks),WatchDestination("settings",R.string.watch_settings,Icons.Filled.Settings))
 
 private data class DestinationSwipe(val destination: String, val direction: Int)
 
@@ -151,8 +147,19 @@ private fun Modifier.swipeBetweenDestinations(
     }
 }
 
+typealias WatchBottomNavigation = @Composable (
+    destinations: List<WatchDestination>, active: String, swipeTarget: String?, visible: Boolean, onSelect: (String) -> Unit,
+) -> Unit
+
+typealias WatchStartup = @Composable (
+    waiting: Boolean, animateMark: Boolean, windowReady: Boolean, onDarkBackdropChanged: (Boolean) -> Unit,
+) -> Unit
+
 @Composable fun WatchApp(
     model:WatchModel,tv:Boolean,scanQr:(()->Unit)?=null,animateStartup:Boolean=false,startupWindowReady:Boolean=true,
+    bottomNavigation: WatchBottomNavigation? = null,
+    startup: WatchStartup = { waiting, animate, ready, backdrop -> StartupBanner(waiting, animate, ready, backdrop) },
+    preferences: WatchPreferences? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val online = tv || rememberNetworkAvailable()
@@ -175,7 +182,9 @@ private fun Modifier.swipeBetweenDestinations(
     Box(Modifier.fillMaxSize()) {
         if (state.initializing) BackHandler {}
         else Box(Modifier.fillMaxSize().testTag("app-content")) {
-            if (online) onlineState.SaveableStateProvider("online") { WatchAppContent(model, tv, scanQr, !darkStartupBackdrop) }
+            if (online) onlineState.SaveableStateProvider("online") {
+                WatchAppContent(model, tv, scanQr, !darkStartupBackdrop, bottomNavigation, preferences)
+            }
             else if (state.page == "detail" && state.originPage == LibrarySection.Downloads.route) {
                 val library by model.scopedLibrary.collectAsStateWithLifecycle()
                 BackHandler { model.back() }
@@ -190,14 +199,17 @@ private fun Modifier.swipeBetweenDestinations(
             })
         }
         if(state.initializing || animateStartup) {
-            StartupBanner(state.initializing, animateStartup, startupWindowReady) {
+            startup(state.initializing, animateStartup, startupWindowReady) {
                 darkStartupBackdrop = it
             }
         }
     }
 }
 
-@Composable private fun WatchAppContent(model:WatchModel,tv:Boolean,scanQr:(()->Unit)?,startupSettled:Boolean) {
+@Composable private fun WatchAppContent(
+    model:WatchModel,tv:Boolean,scanQr:(()->Unit)?,startupSettled:Boolean,bottomNavigation:WatchBottomNavigation?,
+    preferences:WatchPreferences?,
+) {
     val state by model.state.collectAsStateWithLifecycle()
     val remoteState by model.remote.collectAsStateWithLifecycle()
     val tvSuggestions by model.tvSuggestions.collectAsStateWithLifecycle()
@@ -325,7 +337,7 @@ private fun Modifier.swipeBetweenDestinations(
             val page=if(handingOff) "preparing" else route
             val searchDetail=page=="detail"&&state.originPage=="search"
             val rail=tv||(!searchDetail&&width>=600&&LocalConfiguration.current.screenHeightDp>=480&&!imeVisible)
-            val railItems=if(rail) listOf(destinations[0],destinations[1],Destination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
+            val railItems=if(rail) listOf(destinations[0],destinations[1],WatchDestination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val librarySection=LibrarySection.fromRoute(page)
             val libraryPage=page in setOf("library","history")||librarySection!=null
             val indexedFiles = if (state.page == "files") {
@@ -440,7 +452,7 @@ private fun Modifier.swipeBetweenDestinations(
                     }
                 }
             }
-            val showBottomBar=!rail&&top&&state.configured
+            val showBottomBar=bottomNavigation!=null&&!rail&&top&&state.configured
             val floatingNavigation=showBottomBar&&!imeVisible
             val showTvFeatures = !tv && tvSuggestions && state.config.historyEnabled && !reauthRequired
             val connectedTv = remoteState.target?.takeIf {
@@ -491,19 +503,8 @@ private fun Modifier.swipeBetweenDestinations(
                     Box {
                         val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
                         if(!showBottomBar) Spacer(Modifier.windowInsetsBottomHeight(bottomInset))
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible=showBottomBar,
-                            enter=fadeIn(tween(180))+expandVertically(tween(240)),
-                            exit=fadeOut(tween(120))+shrinkVertically(tween(200)),
-                        ) {
-                            val floatingInset=bottomInset.union(WindowInsets(bottom=8.dp))
-                            val shape=RoundedCornerShape(22.dp)
-                            Column(Modifier.fillMaxWidth().windowInsetsPadding(floatingInset)
-                                .padding(horizontal=8.dp).border(1.dp,colors.outline.copy(alpha=.35f),shape).clip(shape)) {
-                                PhoneNavigation(activeDestination, swipeRequest?.destination, showBottomBar) {
-                                    model.page(it)
-                                }
-                            }
+                        bottomNavigation?.invoke(destinations, activeDestination, swipeRequest?.destination, showBottomBar) {
+                            model.page(it)
                         }
                     }
                 }
@@ -678,7 +679,11 @@ private fun Modifier.swipeBetweenDestinations(
                                 when(route) {
                                     "invitation-register"->InvitationScreen(model,tv)
                                     "home"->HomeScreen(state,currentLibrary,model,tv,!railFocused)
-                                    "settings"->if(state.configured) SettingsOverview(state,model,tv,settingsSectionFocus,onExit={exitRequested=true}) else ServerScreen(state.copy(page="connection-choice"),model,tv,onBack={if(tv) exitRequested=true else model.back()},registerBack={editorBack=it})
+                                    "settings" -> if (state.configured) {
+                                        CompositionLocalProvider(LocalWatchPreferences provides preferences) {
+                                            SettingsOverview(state,model,tv,settingsSectionFocus,onExit={exitRequested=true})
+                                        }
+                                    } else ServerScreen(state.copy(page="connection-choice"),model,tv,onBack={if(tv) exitRequested=true else model.back()},registerBack={editorBack=it})
                                     "managed-account","managed-devices","managed-pairing"->AccountScreen(state,model,tv,scanQr)
                                     "settings-device"->DeviceSettings(model,tv)
                                     "settings-storage"->StorageSettings(model)
@@ -739,76 +744,6 @@ private fun Modifier.swipeBetweenDestinations(
             }
         }
     }}
-}
-
-@Composable
-private fun PhoneNavigation(active: String, swipeTarget: String?, enabled: Boolean, onSelect: (String) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val target = destinations.indexOfFirst { it.id == (swipeTarget ?: active) }.coerceAtLeast(0).toFloat()
-    val leading = animateFloatAsState(target, tween(230, easing = LinearOutSlowInEasing), label = "Navigation leading edge")
-    val trailing = animateFloatAsState(target, tween(295, delayMillis = 24, easing = LinearOutSlowInEasing), label = "Navigation trailing edge")
-
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(52.dp).background(colors.surface)
-            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
-            .testTag("bottom-navigation"),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        val slotWidth = maxWidth / destinations.size
-        val pillWidth = minOf(60.dp, slotWidth)
-        Box(
-            Modifier.offset {
-                val center = (leading.value + trailing.value) / 2f
-                IntOffset((slotWidth.toPx() * (center + .5f) - pillWidth.toPx() / 2f).roundToInt(), 0)
-            }.size(pillWidth, 32.dp).drawWithCache {
-                val shape = Path()
-                val radius = minOf(size.width, size.height) / 2f
-                val stretchLimit = minOf(36.dp.toPx(), size.width * .6f)
-                val slot = slotWidth.toPx()
-                onDrawBehind {
-                    val separation = (leading.value - trailing.value) * slot
-                    val stretch = abs(separation).coerceAtMost(stretchLimit)
-                    if (stretch < .5f) {
-                        drawRoundRect(colors.primaryContainer, cornerRadius = CornerRadius(radius))
-                    } else {
-                        val deformation = stretch / stretchLimit
-                        val tailRadius = radius * (1f - .36f * deformation)
-                        val waistRadius = radius * (1f - .58f * deformation)
-                        val tail = -stretch / 2f
-                        val nose = size.width + stretch / 2f
-                        val tailCenter = tail + tailRadius
-                        val noseCenter = nose - radius
-                        val waist = tailCenter + (noseCenter - tailCenter) * .45f
-                        val y = center.y
-                        shape.reset()
-                        shape.arcTo(Rect(tail, y - tailRadius, tailCenter + tailRadius, y + tailRadius), 90f, 180f, true)
-                        shape.cubicTo(waist, y - tailRadius, waist, y - waistRadius, noseCenter, y - radius)
-                        shape.arcTo(Rect(noseCenter - radius, y - radius, nose, y + radius), -90f, 180f, false)
-                        shape.cubicTo(waist, y + waistRadius, waist, y + tailRadius, tailCenter, y + tailRadius)
-                        shape.close()
-                        val towardsRight = (separation > 0f) == (layoutDirection == LayoutDirection.Ltr)
-                        scale(if (towardsRight) 1f else -1f, 1f) {
-                            drawPath(shape, colors.primaryContainer)
-                        }
-                    }
-                }
-            }.testTag("bottom-navigation-indicator"),
-        )
-        Row(Modifier.fillMaxSize().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-            destinations.forEach { destination ->
-                val selected = destination.id == active
-                val tint by animateColorAsState(
-                    if (selected) colors.primary else colors.onSurfaceVariant,
-                    tween(150), label = "Navigation icon",
-                )
-                NavigationBarItem(
-                    selected = selected, enabled = enabled, onClick = { onSelect(destination.id) },
-                    colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent),
-                    icon = { Icon(destination.icon, destination.title, Modifier.size(24.dp), tint = tint) },
-                )
-            }
-        }
-    }
 }
 
 @Composable private fun Heading(text:String) {Text(text,fontSize=26.sp,lineHeight=32.sp,fontWeight=FontWeight.Bold,modifier=Modifier.semantics {heading()})}
@@ -2683,15 +2618,25 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     }
 }
 @Composable internal fun SettingsGroup(tv:Boolean,featured:Boolean=false,content:@Composable ColumnScope.()->Unit) {
+    if (!tv && LocalWatchPreferences.current != null) {
+        Column(Modifier.fillMaxWidth(), content = content)
+        return
+    }
     val shape=MaterialTheme.shapes.large
     val background=if(featured) Modifier.background(featureSurfaceGradient(),shape) else Modifier.background(MaterialTheme.colorScheme.surface,shape)
     Column(Modifier.fillMaxWidth().then(background).then(if(tv) Modifier else Modifier.clip(shape)),content=content)
 }
-@Composable internal fun SettingsDivider() {HorizontalDivider(Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.outline.copy(alpha=.18f))}
+@Composable internal fun SettingsDivider() {
+    val preferences = LocalWatchPreferences.current
+    if (preferences != null) preferences.Divider()
+    else HorizontalDivider(Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.outline.copy(alpha=.18f))
+}
 @Composable internal fun SettingsActionRow(icon:ImageVector,title:String,value:String?,tv:Boolean,onClick:()->Unit) =
     SettingsActionRow(icon,title,value,tv,expanded=null,onClick=onClick)
 @Composable internal fun SettingsActionRow(icon:ImageVector,title:String,value:String?,tv:Boolean,expanded:Boolean?,onClick:()->Unit) {
+    val preferences = LocalWatchPreferences.current
     if(tv) NativeCard(true,Modifier.fillMaxWidth(),onClick=onClick) {SettingsRow(icon,title,value,Modifier.padding(16.dp),expanded=expanded)}
+    else if (preferences != null) preferences.Link(icon, title, value?.ifBlank { appText(R.string.watch_not_configured) }, expanded, onClick)
     else Surface(onClick=onClick,color=androidx.compose.ui.graphics.Color.Transparent,modifier=Modifier.fillMaxWidth()) {SettingsRow(icon,title,value,Modifier.padding(horizontal=16.dp,vertical=8.dp),expanded=expanded)}
 }
 @Composable private fun ConnectionLinks(s:WatchState,model:WatchModel,tv:Boolean) {

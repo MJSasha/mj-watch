@@ -42,7 +42,7 @@ class AppLifecycleUiTest {
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
         compose.waitUntil(10000) {!model.state.value.initializing}
         compose.mainClock.autoAdvance=false
-        compose.runOnUiThread {compose.activity.setContent {WatchApp(model,false)}}
+        compose.runOnUiThread {compose.activity.setContent {MobileWatchApp(model)}}
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("app-content").assertExists()
         compose.onNodeWithTag("startup-banner").assertDoesNotExist()
@@ -56,7 +56,7 @@ class AppLifecycleUiTest {
         val model=compose.runOnIdle {ViewModelProvider(compose.activity)[WatchModel::class.java]}
         compose.waitUntil(10000) {!model.state.value.initializing}
         compose.mainClock.autoAdvance=false
-        compose.runOnUiThread {compose.activity.setContent {WatchApp(model,false,animateStartup=true)}}
+        compose.runOnUiThread {compose.activity.setContent {MobileWatchApp(model,animateStartup=true)}}
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("app-content").assertExists()
         compose.onNodeWithTag("startup-banner").assertIsDisplayed()
@@ -72,7 +72,7 @@ class AppLifecycleUiTest {
     }
     @Test fun startupArtworkCanFinishWhileContentIsLoading() {
         compose.mainClock.autoAdvance=false
-        compose.runOnUiThread {compose.activity.setContent {StartupBanner()}}
+        compose.runOnUiThread {compose.activity.setContent {MobileStartupBanner(waiting = true, animateMark = true, windowReady = true) {}}}
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("startup-banner").assertIsDisplayed()
         capture("startup-brand")

@@ -278,7 +278,7 @@
     <string name="watch_subtitles">"Субтитры"</string>
     <string name="watch_preferred_quality">"Предпочтительное качество"</string>
     <string name="watch_any">"Любое"</string>
-    <string name="watch_suggest_connecting_to_a_tv">"Предлагать подключение к ТВ"</string>
+    <string name="watch_suggest_connecting_to_a_tv">"Предлагать подключить ТВ"</string>
     <string name="watch_not_configured">"Не настроен"</string>
     <string name="watch_preparing_playback">"Готовим к просмотру"</string>
     <string name="watch_could_not_prepare_stream">"Не удалось подготовить поток"</string>

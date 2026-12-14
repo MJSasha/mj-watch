@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import com.google.zxing.*
 import com.google.zxing.common.HybridBinarizer
-import dev.mjwatch.designsystem.WatchApp
 import java.io.File
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -69,7 +68,7 @@ class MobileQrLoginTest {
     @Test fun oneScannerIconHandlesEveryDevice() {
         val model=open()
         var scans=0
-        compose.runOnUiThread {compose.activity.setContent {WatchApp(model,false,scanQr={scans++})}}
+        compose.runOnUiThread {compose.activity.setContent {MobileWatchApp(model,scanQr={scans++})}}
         compose.runOnIdle {model.page("managed-account")}
         compose.onAllNodesWithContentDescription("Сканировать QR").assertCountEquals(1)
         compose.onNodeWithText("Добавить телевизор").assertDoesNotExist()

@@ -18,7 +18,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.Settings
-import dev.mjwatch.designsystem.WatchApp
 import dev.mjwatch.designsystem.WatchModel
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -125,7 +124,7 @@ class ControlsUiTest {
                 val density=LocalDensity.current
                 val configuration=Configuration(LocalConfiguration.current).apply {fontScale=2f}
                 CompositionLocalProvider(LocalDensity provides Density(density.density,2f),LocalConfiguration provides configuration) {
-                    WatchApp(model,false)
+                    MobileWatchApp(model)
                 }
             }
         }

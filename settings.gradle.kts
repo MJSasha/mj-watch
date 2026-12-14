@@ -22,3 +22,13 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MJWatch"
 include(":app-mobile", ":app-tv", ":core", ":playback", ":design-system")
+
+val mjBase = file("vendor/mj-base")
+check(mjBase.resolve("settings.gradle.kts").isFile) {
+    "Initialize MJ Base with: git submodule update --init"
+}
+includeBuild(mjBase) {
+    dependencySubstitution {
+        substitute(module("dev.mjbase:mj-ui")).using(project(":mj-ui"))
+    }
+}

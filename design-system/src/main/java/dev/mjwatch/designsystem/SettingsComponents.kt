@@ -17,7 +17,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
+interface WatchPreferences {
+ @Composable fun Card(title:String, icon:ImageVector, content:@Composable ColumnScope.()->Unit)
+ @Composable fun Link(icon:ImageVector, title:String, value:String?, expanded:Boolean?, onClick:()->Unit)
+ @Composable fun Toggle(title:String, checked:Boolean, onCheckedChange:(Boolean)->Unit, modifier:Modifier, description:String?, icon:ImageVector?)
+ @Composable fun Divider()
+}
+
+internal val LocalWatchPreferences = staticCompositionLocalOf<WatchPreferences?> { null }
+
 @Composable internal fun SettingsCard(title:String,icon:ImageVector,tv:Boolean,content:@Composable ColumnScope.()->Unit){
+ val preferences=LocalWatchPreferences.current
+ if(!tv && preferences!=null) {
+  preferences.Card(title,icon,content)
+  return
+ }
  SettingsGroup(tv){Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
    Icon(icon,null,tint=MaterialTheme.colorScheme.primary)

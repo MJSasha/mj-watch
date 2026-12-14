@@ -150,6 +150,11 @@ import kotlin.math.roundToInt
     }
 }
 @Composable internal fun SettingsToggle(label:String,checked:Boolean,onCheckedChange:(Boolean)->Unit,modifier:Modifier=Modifier,description:String?=null,icon:ImageVector?=null,contentPadding:PaddingValues=PaddingValues(16.dp)) {
+    val preferences = LocalWatchPreferences.current
+    if (preferences != null) {
+        preferences.Toggle(label, checked, onCheckedChange, modifier, description, icon)
+        return
+    }
     Row(modifier.fillMaxWidth().heightIn(min=48.dp).tvFocusRing(true,MaterialTheme.shapes.small).toggleable(value=checked,role=Role.Switch,onValueChange=onCheckedChange).padding(contentPadding),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
         if(icon!=null) Icon(icon,null,Modifier.size(24.dp))
         Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
