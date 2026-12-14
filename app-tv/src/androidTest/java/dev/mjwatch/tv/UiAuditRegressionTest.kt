@@ -23,7 +23,7 @@ class UiAuditRegressionTest {
             previousImeSetting=device.executeShellCommand("settings get secure show_ime_with_hard_keyboard").trim()
             device.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
             val context=InstrumentationRegistry.getInstrumentation().targetContext
-            context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
+            context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).remove("manifest").commit()
             Settings(context).handleLegacyHistory()
             Settings(context).save(Config(demo=true))
             Settings(context).destination("home")
@@ -130,7 +130,7 @@ class UiAuditRegressionTest {
         compose.onNodeWithText("Обновления").performSemanticsAction(SemanticsActions.RequestFocus)
         compose.onNodeWithText("Обновления").performKeyInput {pressKey(Key.DirectionCenter)}
         compose.waitUntil(5000) {model.state.value.page=="settings-updates"}
-        compose.onNode(hasText("Автопроверка") and isToggleable()).assertIsFocused()
+        compose.onNodeWithText("Проверить обновления").assertIsFocused()
         compose.runOnIdle {model.back()}
         compose.onNodeWithText("Обновления").assertIsFocused()
     }
