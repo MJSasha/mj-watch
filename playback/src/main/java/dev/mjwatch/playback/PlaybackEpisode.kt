@@ -8,12 +8,42 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Local playback queue; server file IDs and progress identities stay attached to each file. */
-data class PlaybackEpisode(val uri:String,val path:String,val fileId:Int,val contentKey:String="",val openingStartMs:Long?=null,val openingEndMs:Long?=null,val endingStartMs:Long?=null,val endingEndMs:Long?=null) {
+data class PlaybackEpisode(
+    val uri: String,
+    val path: String,
+    val fileId: Int,
+    val contentKey: String = "",
+    val openingStartMs: Long? = null,
+    val openingEndMs: Long? = null,
+    val endingStartMs: Long? = null,
+    val endingEndMs: Long? = null,
+    val title: String? = null,
+    val still: String? = null,
+) {
     companion object {
-        fun encode(episodes:List<PlaybackEpisode>):String=JSONArray().apply {episodes.forEach {e->put(JSONObject().put("uri",e.uri).put("path",e.path).put("fileId",e.fileId).put("contentKey",e.contentKey).put("openingStartMs",e.openingStartMs).put("openingEndMs",e.openingEndMs).put("endingStartMs",e.endingStartMs).put("endingEndMs",e.endingEndMs))}}.toString()
-        fun decode(value:String?):List<PlaybackEpisode> = runCatching {
-            val array=JSONArray(value ?: "[]")
-            (0 until array.length()).map {i->val e=array.getJSONObject(i);PlaybackEpisode(e.getString("uri"),e.getString("path"),e.getInt("fileId"),e.optString("contentKey"),e.marker("openingStartMs"),e.marker("openingEndMs"),e.marker("endingStartMs"),e.marker("endingEndMs"))}
+        fun encode(episodes: List<PlaybackEpisode>): String = JSONArray().apply {
+            episodes.forEach { episode ->
+                put(JSONObject()
+                    .put("uri", episode.uri).put("path", episode.path).put("fileId", episode.fileId)
+                    .put("contentKey", episode.contentKey)
+                    .put("openingStartMs", episode.openingStartMs).put("openingEndMs", episode.openingEndMs)
+                    .put("endingStartMs", episode.endingStartMs).put("endingEndMs", episode.endingEndMs)
+                    .put("title", episode.title).put("still", episode.still))
+            }
+        }.toString()
+
+        fun decode(value: String?): List<PlaybackEpisode> = runCatching {
+            val array = JSONArray(value ?: "[]")
+            (0 until array.length()).map { index ->
+                val entry = array.getJSONObject(index)
+                PlaybackEpisode(
+                    entry.getString("uri"), entry.getString("path"), entry.getInt("fileId"),
+                    entry.optString("contentKey"), entry.marker("openingStartMs"), entry.marker("openingEndMs"),
+                    entry.marker("endingStartMs"), entry.marker("endingEndMs"),
+                    entry.optString("title").takeIf { !entry.isNull("title") && it.isNotBlank() },
+                    entry.optString("still").takeIf { !entry.isNull("still") && it.isNotBlank() },
+                )
+            }
         }.getOrDefault(emptyList())
     }
 }

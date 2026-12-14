@@ -182,4 +182,17 @@
     <string name="player_party_copy_link">Copy link</string>
     <string name="player_party_link_copied">Link copied</string>
     <string name="player_party_waiting_for_buffer">Waiting for someone to buffer</string>
+    <string name="player_episodes_short">Episodes</string>
+    <string name="player_audio_short">Audio</string>
+    <string name="player_video_short">Video</string>
+    <string name="player_specials">Specials</string>
+    <string name="player_appearance_short">Appearance</string>
+    <string name="player_no_subtitles">This file has no subtitles.</string>
+    <string name="player_track_captions">Closed captions · SDH</string>
+    <string name="player_track_forced">Selected dialogue and signs</string>
+    <string name="player_track_audio_description">Audio description</string>
+    <string name="player_track_dub">Dubbed</string>
+    <string name="player_track_number">Track %1$d</string>
+    <string name="player_subtitle_preview">Subtitle preview</string>
+    <string name="player_subtitle_preview_line">We’ll see the coast at dawn.</string>
 </resources>

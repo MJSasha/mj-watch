@@ -176,14 +176,16 @@ class TvPlayerBehaviorTest {
         focused("player-play");capture("01-play")
         hideControlsFromPlay()
         focusHeaderTracks();capture("02-tracks-button")
-        repeat(5) {index->
-            key(KeyEvent.KEYCODE_DPAD_CENTER)
-            if(index==0)capture("03-tracks-open")
-            key(KeyEvent.KEYCODE_DPAD_DOWN)
-            if(index==0)capture("04-audio-row")
-            key(if(index%2==0)KeyEvent.KEYCODE_DPAD_CENTER else KeyEvent.KEYCODE_BACK)
-            focused("player-tracks")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        capture("03-tracks-open")
+        instrumentation.runOnMainSync {
+            val panel = field(activity()!!, "panel") as android.app.AlertDialog
+            Assert.assertNotNull(panel.findViewById<View>(dev.mjwatch.playback.R.id.playback_menu_appearance))
         }
+        key(KeyEvent.KEYCODE_BACK);focused("player-tracks")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT);focused("player-audio")
+        key(KeyEvent.KEYCODE_DPAD_CENTER);capture("04-audio-row")
+        key(KeyEvent.KEYCODE_BACK);focused("player-audio")
         capture("05-tracks-return")
         key(KeyEvent.KEYCODE_DPAD_RIGHT);focused("player-video")
         key(KeyEvent.KEYCODE_DPAD_CENTER);capture("06-video-panel")
@@ -338,7 +340,7 @@ class TvPlayerBehaviorTest {
         }
         selectDialog(0);selectDialog(4)
         videoMenu();selectDialog(1);selectDialog(1)
-        focus(compose.onNodeWithTag("player-tracks"))
+        focus(compose.onNodeWithTag("player-audio"))
         key(KeyEvent.KEYCODE_DPAD_CENTER);selectDialog(0)
         instrumentation.runOnMainSync {
             Assert.assertEquals(2000L,player.currentPosition);Assert.assertFalse(player.playWhenReady)
@@ -395,6 +397,56 @@ class TvPlayerBehaviorTest {
         }
     }
 
+    @Test fun episodeShelfChangesSeasonInPlaceAndKeepsRemoteFocus() {
+        instrumentation.setInTouchMode(false)
+        val context = instrumentation.targetContext
+        val artwork = "android.resource://${context.packageName}/${dev.mjwatch.designsystem.R.drawable.demo_orbit}"
+        val queue = listOf(
+            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E01.mp4", 1, title = "Первый свет", still = artwork),
+            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E02.mp4", 2, title = "За проливом", still = artwork),
+            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E03.mp4", 3, title = "Берег", still = artwork),
+            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E04.mp4", 4, title = "Тихая вода", still = artwork),
+            PlaybackEpisode("asset:///demo.mp4", "Demo.S02E01.mp4", 5),
+        )
+        val a = launch(series = true, title = "Северный рейс", label = queue.first().path) {
+            putExtra("episodes", PlaybackEpisode.encode(queue))
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("player-prompt").fetchSemanticsNodes().isNotEmpty() }
+        key(KeyEvent.KEYCODE_BACK)
+        val button = compose.onNodeWithTag("player-episodes")
+        focus(button)
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        lateinit var dialog: android.app.AlertDialog
+        lateinit var grid: android.widget.GridView
+        instrumentation.runOnMainSync {
+            dialog = field(a, "panel") as android.app.AlertDialog
+            grid = checkNotNull(dialog.findViewById(android.R.id.list))
+        }
+        compose.waitUntil(5000) {
+            var ready = false
+            instrumentation.runOnMainSync { ready = grid.hasFocus() && grid.selectedItemPosition == 0 }
+            ready
+        }
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        instrumentation.runOnMainSync { Assert.assertEquals(1, grid.selectedItemPosition) }
+        val evidence = java.io.File(context.getExternalFilesDir(null), "player-menus-native").apply { mkdirs() }
+        val device = UiDevice.getInstance(instrumentation)
+        device.waitForIdle()
+        android.os.SystemClock.sleep(300)
+        Assert.assertTrue(device.takeScreenshot(java.io.File(evidence, "tv-episodes.png")))
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        instrumentation.runOnMainSync {
+            Assert.assertSame(dialog, field(a, "panel"))
+            Assert.assertEquals(1, grid.count)
+            Assert.assertEquals(1, field(a, "fileId"))
+        }
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        instrumentation.runOnMainSync { Assert.assertTrue(grid.hasFocus()) }
+        key(KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5000) { runCatching { button.assertIsFocused(); true }.getOrDefault(false) }
+    }
+
     @Test fun approvedDesignSemanticsTargetsAndFocusEvidenceWithRealVideo() {
         val largeFont=InstrumentationRegistry.getArguments().getString("evidenceDir")=="font200"
         launch(series=true,title=if(largeFont)"Тихая орбита · Очень длинное русское название фильма для проверки крупного шрифта" else "Тихая орбита",
@@ -409,17 +461,19 @@ class TvPlayerBehaviorTest {
                 Assert.assertTrue(instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
             }
         }
-        val labels=listOf("Предыдущая серия","Следующая серия","Назад","Назад на 10 секунд","Воспроизвести","Вперёд на 10 секунд","Выбор серии","Аудио и субтитры","Параметры видео")
+        val labels=listOf("Предыдущая серия","Следующая серия","Назад","Назад на 10 секунд","Воспроизвести","Вперёд на 10 секунд","Выбор серии","Субтитры","Звук","Параметры видео")
         for(label in labels) {
             val node=compose.onNodeWithContentDescription(label)
             try {node.assertExists().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)}
             catch(e:AssertionError) {throw AssertionError("Target: $label",e)}
-            compose.onAllNodesWithText(label,useUnmergedTree=true).assertCountEquals(0)
+            if (label !in listOf("Субтитры", "Звук")) {
+                compose.onAllNodesWithText(label,useUnmergedTree=true).assertCountEquals(0)
+            }
         }
         compose.onNodeWithTag("player-previous-episode").assertIsNotEnabled()
         focus(compose.onNodeWithTag("player-play"))
         hideControlsFromPlay()
-        for(tag in listOf("player-next-episode","player-play","player-back","player-episodes","player-tracks","player-video","player-timeline")) {
+        for(tag in listOf("player-next-episode","player-play","player-back","player-episodes","player-tracks","player-audio","player-video","player-timeline")) {
             focus(compose.onNodeWithTag(tag))
             compose.onNodeWithTag(tag).assertIsFocused()
             capture(tag)
@@ -428,7 +482,7 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_RIGHT);capture("timeline-preview")
         key(KeyEvent.KEYCODE_BACK)
         key(KeyEvent.KEYCODE_DPAD_DOWN)
-        for(tag in listOf("player-episodes","player-tracks","player-video")) {
+        for(tag in listOf("player-episodes","player-tracks","player-audio","player-video")) {
             focus(compose.onNodeWithTag(tag))
             key(KeyEvent.KEYCODE_DPAD_CENTER);capture("$tag-dialog")
             key(KeyEvent.KEYCODE_BACK)
@@ -509,12 +563,16 @@ class TvPlayerBehaviorTest {
             val first = awaitAudio(1, "Studio")
             instrumentation.runOnMainSync { (field(first, "player") as Player).pause() }
             awaitReady(first)
-            compose.onNodeWithTag("player-tracks").performClick()
+            compose.onNodeWithTag("player-audio").performClick()
             var commentary = -1
             instrumentation.runOnMainSync {
                 val dialog = field(first, "panel") as android.app.AlertDialog
                 val rows = dialog.listView.adapter
-                commentary = (0 until rows.count).first { rows.getItem(it).toString().contains("Commentary") }
+                commentary = (0 until rows.count).first { index ->
+                    val texts = ArrayList<View>()
+                    rows.getView(index, null, dialog.listView).findViewsWithText(texts, "Commentary", View.FIND_VIEWS_WITH_TEXT)
+                    texts.isNotEmpty()
+                }
             }
             selectDialog(commentary)
             awaitAudio(1, "Commentary")

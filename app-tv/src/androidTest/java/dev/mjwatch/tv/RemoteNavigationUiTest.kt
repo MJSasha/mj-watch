@@ -312,9 +312,9 @@ class RemoteNavigationUiTest {
         compose.waitUntil(5000){timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current>before+1000}
         shot("tv-timeline-focus")
         timeline.performKeyInput {pressKey(Key.DirectionDown)}
-        compose.onNodeWithTag("player-tracks").performSemanticsAction(SemanticsActions.RequestFocus)
-        compose.onNodeWithTag("player-tracks").performKeyInput {pressKey(Key.DirectionCenter)}
-        Assert.assertNotNull(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.textContains("язык не указан")),3000))
+        compose.onNodeWithTag("player-audio").performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.onNodeWithTag("player-audio").performKeyInput {pressKey(Key.DirectionCenter)}
+        Assert.assertNotNull(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text("Звук")),3000))
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
     }

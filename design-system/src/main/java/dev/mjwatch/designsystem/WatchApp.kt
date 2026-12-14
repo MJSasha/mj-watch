@@ -1758,14 +1758,22 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         scope.launch {
             val queue=PlaybackQueue.create(context.cacheDir)
             var launched=false
+            val catalog = s.selectedMetadata?.takeIf { it.id.startsWith("tmdb:tv:") || it.id == "demo:series" }
+                ?.let { model.episodeCatalog(it.id, s.config) }
             try {
                 val intent=withContext(Dispatchers.IO) {
                     val gateway=model.streamGateway(s.config)
                     fun identity(f:TorrentFile)=if(s.config.managed) contentKey(requireNotNull(handle.contentHash),f.path,f.size) else ""
                     val request=gateway.stream(handle,file)
-                    val episodes=indexed.orEmpty().asSequence().map {it.first}.filter {it.video&&!it.sample}.map {f->
-                        PlaybackEpisode(gateway.stream(handle,f).uri,f.path,f.serverFileId,identity(f))
-                    }.toList()
+                    val episodes = indexed.orEmpty().asSequence().filter { (file, _) -> file.video && !file.sample }
+                        .map { (queuedFile, number) ->
+                            val knownSeason = number.season ?: implicitSeason ?: season.takeIf { queuedFile == file }
+                            val knownEpisode = number.episode ?: episode.takeIf { queuedFile == file }
+                            val information = knownSeason?.let { catalog?.episodes?.get(it) }
+                                ?.firstOrNull { it.number == knownEpisode }
+                            PlaybackEpisode(gateway.stream(handle, queuedFile).uri, queuedFile.path, queuedFile.serverFileId,
+                                identity(queuedFile), title = information?.name, still = information?.image)
+                        }.toList()
                     queue.write(episodes)
                     val recovery=org.json.JSONObject().put("id",release.id).put("title",release.title).put("source",release.source)
                         .put("magnet",release.magnet).put("download",release.download).put("hash",handle.contentHash ?: handle.hash)

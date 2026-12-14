@@ -182,4 +182,17 @@
     <string name="player_party_copy_link">Скопировать ссылку</string>
     <string name="player_party_link_copied">Ссылка скопирована</string>
     <string name="player_party_waiting_for_buffer">Комната ждёт загрузки видео</string>
+    <string name="player_episodes_short">Серии</string>
+    <string name="player_audio_short">Звук</string>
+    <string name="player_video_short">Видео</string>
+    <string name="player_specials">Спецвыпуски</string>
+    <string name="player_appearance_short">Оформление</string>
+    <string name="player_no_subtitles">В этом файле нет субтитров.</string>
+    <string name="player_track_captions">Для слабослышащих · SDH</string>
+    <string name="player_track_forced">Отдельные фразы и надписи</string>
+    <string name="player_track_audio_description">Аудиоописание</string>
+    <string name="player_track_dub">Дубляж</string>
+    <string name="player_track_number">Дорожка %1$d</string>
+    <string name="player_subtitle_preview">Пример субтитров</string>
+    <string name="player_subtitle_preview_line">На рассвете мы увидим берег.</string>
 </resources>

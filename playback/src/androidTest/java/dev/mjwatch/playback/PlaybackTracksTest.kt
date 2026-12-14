@@ -34,6 +34,7 @@ class PlaybackTracksTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
     @Test fun subtitlesMenuSelectsExactTrackAndCanTurnItOff() {
+        instrumentation.setInTouchMode(false)
         val context = instrumentation.targetContext
         val preferences = context.getSharedPreferences("playback-preferences", 0)
         preferences.edit().remove("subtitle-style").commit()
@@ -77,22 +78,46 @@ class PlaybackTracksTest {
                     player.playbackState == Player.STATE_READY &&
                         player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.sumOf { it.length } == 2
                 }
+                fun rowFor(list: android.widget.ListView, label: String): Int =
+                    (0 until list.count).first { index ->
+                        val texts = ArrayList<View>()
+                        list.adapter.getView(index, null, list).findViewsWithText(texts, label, View.FIND_VIEWS_WITH_TEXT)
+                        texts.isNotEmpty()
+                    }
                 fun chooseRow(label: String) {
                     scenario.onActivity {
-                        val dialog = panelField.get(it) as AlertDialog
-                        val list = dialog.listView
-                        val row = (0 until list.count).first { index -> list.adapter.getItem(index).toString().contains(label) }
+                        val list = (panelField.get(it) as AlertDialog).listView
+                        val row = rowFor(list, label)
                         list.performItemClick(null, row, list.getItemIdAtPosition(row))
                     }
                 }
-                fun choose(label: String) {
+                fun openTracks() {
                     showTracksControl()
                     compose.onNodeWithTag("player-tracks").performSemanticsAction(SemanticsActions.OnClick)
+                }
+                fun choose(label: String) {
+                    openTracks()
                     chooseRow(label)
+                }
+                fun capture(name: String) {
+                    val directory = InstrumentationRegistry.getArguments().getString("evidenceDir") ?: return
+                    val folder = File(context.getExternalFilesDir(null), directory).apply { mkdirs() }
+                    android.os.SystemClock.sleep(300)
+                    val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+                    File(folder, "$name.png").outputStream().use {
+                        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                    bitmap.recycle()
                 }
                 choose("Subtitle Alpha")
                 await { player.selectedSubtitleLabel() == "Subtitle Alpha" }
-                choose("Subtitle Beta")
+                openTracks()
+                await {
+                    val list = (panelField.get(activity) as AlertDialog).listView
+                    list.hasFocus() && list.selectedItemPosition == rowFor(list, "Subtitle Alpha")
+                }
+                capture("subtitle-tracks")
+                chooseRow("Subtitle Beta")
                 await { player.selectedSubtitleLabel() == "Subtitle Beta" }
                 await { player.currentCues.cues.isNotEmpty() }
                 val viewField = PlaybackActivity::class.java.getDeclaredField("view").apply { isAccessible = true }
@@ -108,7 +133,15 @@ class PlaybackTracksTest {
                     val plain = original.buildUpon().setText("One moment.").build()
                     assertSame(plain, expressiveCue(plain))
                 }
-                choose(appText(R.string.player_subtitle_appearance))
+                openTracks()
+                scenario.onActivity {
+                    val dialog = panelField.get(it) as AlertDialog
+                    checkNotNull(dialog.findViewById<View>(R.id.playback_menu_appearance)).performClick()
+                }
+                await {
+                    (panelField.get(activity) as? AlertDialog)?.window?.decorView?.hasWindowFocus() == true
+                }
+                capture("subtitle-appearance")
                 chooseRow(appText(R.string.player_subtitle_style))
                 chooseRow(appText(R.string.player_subtitle_expressive))
                 scenario.onActivity {

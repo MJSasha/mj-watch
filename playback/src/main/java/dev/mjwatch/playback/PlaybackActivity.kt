@@ -10,16 +10,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.view.KeyEvent
-import android.view.PixelCopy
-import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -162,9 +158,6 @@ class PlaybackActivity : ComponentActivity() {
     private var retries=0
     private var panel: android.app.AlertDialog?=null
     private var panelBack: (() -> Unit)? = null
-    private var panelBackground: PlaybackMenuBackground? = null
-    private var panelFrame: PlaybackMenuFrame? = null
-    private var panelSession = 0
     private var startedAt=0L
     private lateinit var diagnostics: Diagnostics
     private var decoderRecoveryPending: DecoderFallback.Recovery? = null
@@ -214,14 +207,6 @@ class PlaybackActivity : ComponentActivity() {
         } else null
         view=PlayerView(this).apply {setBackgroundColor(android.graphics.Color.TRANSPARENT);setShutterBackgroundColor(android.graphics.Color.BLACK);setShowSubtitleButton(true); setShowNextButton(false); setShowPreviousButton(false); setShowFastForwardButton(true); setShowRewindButton(true); controllerShowTimeoutMs=if((getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled) 0 else 4000 }
         val surface = view.videoSurfaceView as SurfaceView
-        surface.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) = Unit
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = clearPanelFrame()
-            override fun surfaceDestroyed(holder: SurfaceHolder) = clearPanelFrame()
-        })
-        surface.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) clearPanelFrame()
-        }
         val content = surface.parent as FrameLayout
         val shutter = content.findViewById<View>(androidx.media3.ui.R.id.exo_shutter)
         frozenFrame = VideoFreezeFrame(this)
@@ -229,7 +214,7 @@ class PlaybackActivity : ComponentActivity() {
         root.addView(view,FrameLayout.LayoutParams(-1,-1))
         view.useController=false
         overlay=androidx.compose.ui.platform.ComposeView(this).apply {setContent {
-            PlayerControls(player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks()},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip,skipSegments=if(partyState==null)skipSegments else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
+            PlayerControls(player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks(C.TRACK_TYPE_TEXT)},onAudio={tracks(C.TRACK_TYPE_AUDIO)},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip,skipSegments=if(partyState==null)skipSegments else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
                 torrentStats,streamBytesPerSecond,intent.getIntExtra("trackerSeeders",-1).takeIf {it>=0},streamBytesReceived),progress=startupProgress)
         }}
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
@@ -632,7 +617,7 @@ class PlaybackActivity : ComponentActivity() {
         val backdrop = intent.getStringExtra("artBackdrop")
         val poster = intent.getStringExtra("artPoster")
         val logo = intent.getStringExtra("artLogo")
-        if (metadataId == null && backdrop == null && poster == null && logo == null) return
+        if (metadataId == null && backdrop == null && poster == null && logo == null && episodes.none { it.still != null }) return
         artworkJob = scope.launch {
             try {
                 val (secrets,client) = withContext(Dispatchers.IO) {
@@ -673,7 +658,6 @@ class PlaybackActivity : ComponentActivity() {
         if(partyState!=null||creatingParty?.isActive==true||!::player.isInitialized||released||index==episodeIndex||episodeLoad?.isActive==true)return false
         if(!offline&&!validStreamUri(episode.uri,config))return false
         panel?.dismiss()
-        clearPanelFrame()
         save(completed)
         val previousWrite=lastProgressWrite
         episodeLoad?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();handler.removeCallbacksAndMessages(null)
@@ -1027,62 +1011,97 @@ class PlaybackActivity : ComponentActivity() {
         val identities = episodes.indices.map(::episodeIdentity)
         val seasons = episodes.indices.groupBy { identities[it].season }
         if (seasons.isEmpty()) return
-
-        fun seasonLabel(season: Int?) = season?.let { appText(R.string.player_season, it) } ?: appText(R.string.player_season_unknown)
-        fun showSeason(season: Int?, focusSeasonPicker: Boolean = false) {
-            val indices = seasons.getValue(season)
-            val rows = indices.map { index ->
-                PlaybackMenuRow(episodes[index].episodeDisplayName(identities[index].episode),
-                    value = appText(R.string.player_currently_playing).takeIf { index == episodeIndex }, selected = index == episodeIndex)
+        val activeSeason = identities.getOrNull(episodeIndex)?.season
+        val progress = if (::player.isInitialized && player.duration > 0) {
+            (player.currentPosition.toFloat() / player.duration).coerceIn(0f, 1f)
+        } else 0f
+        val items = seasons.map { (season, indices) ->
+            val seasonName = when (season) {
+                null -> appText(R.string.player_season_unknown)
+                0 -> appText(R.string.player_specials)
+                else -> appText(R.string.player_season, season)
             }
-            val chooseSeason = if (seasons.size <= 1) null else seasonLabel(season) to {
-                val choices = seasons.keys.toList()
-                showPlaybackMenu(appText(R.string.player_seasons), choices.map { PlaybackMenuRow(seasonLabel(it), opensMenu = true, selected = it == season) },
-                    selection = choices.indexOf(season), parent = { showSeason(season, focusSeasonPicker = true) }) { choice, _ ->
-                    showSeason(choices[choice])
-                }
-            }
-            showPlaybackMenu(appText(R.string.player_choose_episode), rows, selection = indices.indexOf(episodeIndex).coerceAtLeast(0),
-                headerAction = chooseSeason, focusHeaderAction = focusSeasonPicker) { row, _ -> switchEpisode(indices[row]) }
+            PlaybackEpisodeSeason(seasonName, indices.map { index ->
+                val episode = episodes[index]
+                val current = index == episodeIndex
+                PlaybackEpisodeMenuItem(
+                    index = index,
+                    title = episode.title ?: episode.episodeDisplayName(identities[index].episode),
+                    number = identities[index].episode,
+                    artwork = episode.still,
+                    current = current,
+                    progress = if (current) progress else 0f,
+                    filename = episode.episodeDisplayName(null),
+                )
+            })
         }
-        val currentSeason = identities.getOrNull(episodeIndex)?.season
-        showSeason(if (currentSeason in seasons) currentSeason else seasons.keys.first())
+        val tv = !intent.getBooleanExtra("mobile", true)
+        val dialog = createPlaybackEpisodesMenu(this, appText(R.string.player_episodes_short), tv, items,
+            seasons.keys.indexOf(activeSeason).coerceAtLeast(0), ::handlePanelBack,
+            choose = { switchEpisode(it) }, imageLoader = artwork?.loader)
+        displayPlaybackPanel(dialog, null)
     }
 
-    private fun tracks(selection: Int = 0) {
-        if(!::player.isInitialized||released)return
-        val audioRecovery = status?.audioRecovery == true
+    private fun tracks(type: Int, focusAppearance: Boolean = false) {
+        if (!::player.isInitialized || released) return
+        val subtitles = type == C.TRACK_TYPE_TEXT
+        val audioRecovery = !subtitles && status?.audioRecovery == true
         val tracks = player.currentTracks.takeUnless { audioRecovery && it.isEmpty } ?: lastKnownTracks
         val choices = tracks.playbackTracks().toList()
-        val visibleChoices = choices.withIndex().filter { (_, entry) ->
-            val (group, index) = entry
-            !audioRecovery || (group.type == C.TRACK_TYPE_AUDIO && !group.isTrackSelected(index))
+        val visibleChoices = choices.withIndex().filter { (_, track) ->
+            val (group, index) = track
+            group.type == type && (!audioRecovery || !group.isTrackSelected(index))
         }
-        val labels = visibleChoices.map { (_, track) ->
+        val descriptions = visibleChoices.map { (_, track) ->
             val (group, index) = track
             val format = group.getTrackFormat(index)
-            val kind = if (group.type == C.TRACK_TYPE_AUDIO) appText(R.string.player_audio) else appText(R.string.player_subtitles)
-            appText(R.string.player_track_name, kind, trackName(format.label, format.language, AppLanguage.locale))
+            val language = displayTrackLanguage(format.language, AppLanguage.locale)
+            val label = format.label?.trim()?.takeUnless { it.isEmpty() || it.equals(language, ignoreCase = true) }
+            val role = when {
+                subtitles && format.roleFlags and (C.ROLE_FLAG_CAPTION or C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND) != 0 ->
+                    appText(R.string.player_track_captions)
+                subtitles && format.selectionFlags and C.SELECTION_FLAG_FORCED != 0 ->
+                    appText(R.string.player_track_forced)
+                !subtitles && format.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO != 0 ->
+                    appText(R.string.player_track_audio_description)
+                !subtitles && format.roleFlags and C.ROLE_FLAG_DUB != 0 ->
+                    appText(R.string.player_track_dub)
+                else -> null
+            }
+            val title = language ?: label ?: appText(R.string.player_language_unknown)
+            title to listOfNotNull(role, label?.takeUnless { it == title }).distinct().joinToString(" · ")
         }
-        val labelCounts = labels.groupingBy { it }.eachCount()
+        val duplicateCounts = descriptions.groupingBy { it }.eachCount()
         val trackRows = visibleChoices.mapIndexed { position, (_, track) ->
             val (group, index) = track
-            val icon = if (group.type == C.TRACK_TYPE_AUDIO) Icons.Outlined.VolumeUp else Icons.Outlined.Subtitles
-            val label = labels[position]
-            val number = (position + 1).toString().takeIf { labelCounts.getValue(label) > 1 }
-            PlaybackMenuRow(label, icon, value = number, selected = group.isTrackSelected(index))
+            val (title, description) = descriptions[position]
+            val number = appText(R.string.player_track_number, position + 1)
+                .takeIf { duplicateCounts.getValue(descriptions[position]) > 1 }
+            PlaybackMenuRow(title, selected = group.isTrackSelected(index),
+                detail = listOfNotNull(description.ifBlank { null }, number).joinToString(" · ").ifBlank { null })
         }
-        val rows = if (audioRecovery) trackRows + PlaybackMenuRow(appText(R.string.player_continue_without_audio), Icons.Outlined.VolumeOff)
-            else listOf(PlaybackMenuRow(appText(R.string.player_subtitles_off), Icons.Outlined.SubtitlesOff,
-                selected=choices.none {(group,index)->group.type==C.TRACK_TYPE_TEXT&&group.isTrackSelected(index)})) +
-                trackRows + PlaybackMenuRow(appText(R.string.player_subtitle_appearance), Icons.Outlined.Settings, opensMenu = true)
-        showPlaybackMenu(if (audioRecovery) appText(R.string.player_audio_tracks) else appText(R.string.player_audio_and_subtitles), rows, selection = selection) {which,_ ->
-            if (!audioRecovery && which == rows.lastIndex) {
-                subtitleAppearance(parent = { tracks(rows.lastIndex) })
-                return@showPlaybackMenu
+        val hasSubtitleOff = subtitles && trackRows.isNotEmpty()
+        val rows = when {
+            hasSubtitleOff -> listOf(PlaybackMenuRow(appText(R.string.player_subtitles_off),
+                selected = trackRows.none { it.selected })) + trackRows
+            audioRecovery -> trackRows + PlaybackMenuRow(appText(R.string.player_continue_without_audio))
+            else -> trackRows
+        }
+        val appearance: Pair<String, () -> Unit>? = if (subtitles) {
+            appText(R.string.player_appearance_short) to {
+                subtitleAppearance(parent = { tracks(type, focusAppearance = true) })
             }
-            val builder=player.trackSelectionParameters.buildUpon()
-            val selected=visibleChoices.getOrNull(if (audioRecovery) which else which-1)
+        } else null
+        val title = when {
+            subtitles -> appText(R.string.player_subtitles)
+            audioRecovery -> appText(R.string.player_audio_tracks)
+            else -> appText(R.string.player_audio_short)
+        }
+        showPlaybackMenu(title, rows, selection = rows.indexOfFirst { it.selected }.coerceAtLeast(0),
+            subtitle = if (rows.isEmpty() && subtitles) appText(R.string.player_no_subtitles) else null,
+            appearanceAction = appearance, focusAppearance = focusAppearance) { which, _ ->
+            val builder = player.trackSelectionParameters.buildUpon()
+            val selected = visibleChoices.getOrNull(if (hasSubtitleOff) which - 1 else which)
             val preferences=getSharedPreferences("playback-preferences",MODE_PRIVATE)
             if (audioRecovery && selected == null) {
                 player.trackSelectionParameters = builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
@@ -1141,7 +1160,8 @@ class PlaybackActivity : ComponentActivity() {
         val rows = settings.map { (key, label, options) ->
             PlaybackMenuRow(appText(label), value = appText(options[selected(key, options.size)]), opensMenu = true)
         }
-        showPlaybackMenu(appText(R.string.player_subtitle_appearance), rows, selection = selection, parent = parent) { which, _ ->
+        showPlaybackMenu(appText(R.string.player_subtitle_appearance), rows, selection = selection, parent = parent,
+            preview = subtitleAppearanceSettings(preferences)) { which, _ ->
             val (key, label, options) = settings[which]
             val active = selected(key, options.size)
             showPlaybackMenu(
@@ -1149,6 +1169,7 @@ class PlaybackActivity : ComponentActivity() {
                 options.mapIndexed { index, option -> PlaybackMenuRow(appText(option), selected = index == active) },
                 selection = active,
                 parent = { subtitleAppearance(parent, which) },
+                preview = subtitleAppearanceSettings(preferences),
             ) { option, _ ->
                 preferences.edit().putInt(key, option).apply()
                 applySubtitleAppearance(preferences)
@@ -1159,6 +1180,14 @@ class PlaybackActivity : ComponentActivity() {
 
     private fun applySubtitleAppearance(preferences: android.content.SharedPreferences) {
         val subtitleView = view.subtitleView ?: return
+        val settings = subtitleAppearanceSettings(preferences)
+        val presentation = subtitlePresentation ?: SubtitlePresentation(player, subtitleView).also {
+            subtitlePresentation = it
+        }
+        presentation.apply(settings.style, settings.size, settings.bottom)
+    }
+
+    private fun subtitleAppearanceSettings(preferences: android.content.SharedPreferences): SubtitleAppearancePreview {
         val style = SubtitleStyle.entries.getOrNull(preferences.getInt("subtitle-style", 0)) ?: SubtitleStyle.STANDARD
         val size = when (preferences.getInt("subtitle-size", 1)) {
             0 -> .8f
@@ -1171,10 +1200,7 @@ class PlaybackActivity : ComponentActivity() {
             2 -> .025f
             else -> androidx.media3.ui.SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
         }
-        val presentation = subtitlePresentation ?: SubtitlePresentation(player, subtitleView).also {
-            subtitlePresentation = it
-        }
-        presentation.apply(style, size, bottom)
+        return SubtitleAppearancePreview(style, size, bottom)
     }
 
     private fun restartWithAudioSelection() {
@@ -1221,7 +1247,7 @@ class PlaybackActivity : ComponentActivity() {
             if(heights.size>1)add(PlaybackMenuRow(appText(R.string.player_quality),Icons.Outlined.HighQuality,
                 if(heightLimit==Int.MAX_VALUE)appText(R.string.player_auto) else appText(R.string.player_maximum_resolution, heightLimit),opensMenu=true))
         }
-        showPlaybackMenu(appText(R.string.player_video_settings),rows,selection=selection) {which,_ ->
+        showPlaybackMenu(appText(R.string.player_video_short),rows,selection=selection) {which,_ ->
             val returnToVideo = { videoSettings(which) }
             if (hasParty && which == 0) {
                 showPartyMenu()
@@ -1244,7 +1270,10 @@ class PlaybackActivity : ComponentActivity() {
                 view.resizeMode=fitModes[selection]
                 preferences.edit().putInt("resize-mode",view.resizeMode).apply()
             }
-            2 -> preferences.edit().putBoolean("auto-next",!autoNext).apply()
+            2 -> {
+                preferences.edit().putBoolean("auto-next", !autoNext).apply()
+                returnToVideo()
+            }
             3 -> showSkipSettings(preferences)
             4 -> {
                 val maximum=bufferPlan.maximumBytes/1048576
@@ -1447,76 +1476,55 @@ class PlaybackActivity : ComponentActivity() {
         onCredits: (() -> Unit)? = null,
         selection: Int = 0,
         parent: (() -> Unit)? = null,
-        headerAction: Pair<String, () -> Unit>? = null,
-        focusHeaderAction: Boolean = false,
+        appearanceAction: Pair<String, () -> Unit>? = null,
+        focusAppearance: Boolean = false,
+        preview: SubtitleAppearancePreview? = null,
         choose: (Int, Boolean) -> Unit,
     ) {
         val mobile = intent.getBooleanExtra("mobile", true)
         val previous = panel
-        val background = PlaybackMenuBackground(this, tv = !mobile)
         val dialog = createPlaybackMenu(this, title, rows, !mobile, subtitle, toggleRows, onCredits,
-            selection, background, animate = previous == null, headerAction = headerAction, focusHeaderAction = focusHeaderAction,
-            back = { handlePanelBack() }, choose = choose)
+            selection, preview, animate = previous == null, nested = parent != null, appearanceAction = appearanceAction,
+            focusAppearance = focusAppearance, back = ::handlePanelBack, choose = choose)
+        displayPlaybackPanel(dialog, parent, preview != null)
+    }
+
+    private fun setSubtitlePreviewVisible(visible: Boolean) {
+        val subtitleView = view.subtitleView ?: return
+        val presentation = subtitlePresentation ?: SubtitlePresentation(player, subtitleView).also {
+            subtitlePresentation = it
+        }
+        presentation.setPreviewVisible(visible)
+    }
+
+    private fun displayPlaybackPanel(
+        dialog: android.app.AlertDialog,
+        parent: (() -> Unit)?,
+        preview: Boolean = false,
+    ) {
+        val mobile = intent.getBooleanExtra("mobile", true)
+        val previous = panel
         panel = dialog
         panelBack = parent
         panelOpen = true
-        panelBackground = background
+        setSubtitlePreviewVisible(preview)
         dialog.setOnCancelListener { if (panel === dialog) parent?.invoke() }
         dialog.setOnDismissListener {
             if (panel === dialog) {
                 panel = null
                 panelBack = null
                 panelOpen = false
-                clearPanelFrame()
-                panelBackground = null
+                setSubtitlePreviewVisible(false)
                 if (mobile) overlay.requestFocus()
             }
         }
         previous?.dismiss()
         dialog.show()
-        background.bind(panelFrame)
-        if (previous == null) capturePanelFrame()
     }
 
     private fun handlePanelBack() {
         val returnToParent = panelBack
         if (returnToParent != null) returnToParent() else panel?.dismiss()
-    }
-
-    private fun clearPanelFrame() {
-        panelSession++
-        panelFrame = null
-        panelBackground?.bind(null)
-    }
-
-    private fun capturePanelFrame() {
-        if (Build.VERSION.SDK_INT < 31 || !firstFrame || released || inPip) return
-        val surface = view.videoSurfaceView as? SurfaceView ?: return
-        if (!surface.holder.surface.isValid || !surface.isShown || surface.width <= 0 || surface.height <= 0) return
-
-        val location = IntArray(2)
-        surface.getLocationOnScreen(location)
-        val bounds = Rect(location[0], location[1], location[0] + surface.width, location[1] + surface.height)
-        val scale = minOf(1f, 480f / maxOf(surface.width, surface.height))
-        val bitmap = Bitmap.createBitmap((surface.width * scale).toInt().coerceAtLeast(1),
-            (surface.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        val request = ++panelSession
-        try {
-            PixelCopy.request(surface, bitmap, { result ->
-                surface.getLocationOnScreen(location)
-                if (result == PixelCopy.SUCCESS && request == panelSession && panel?.isShowing == true &&
-                    surface.holder.surface.isValid && location[0] == bounds.left &&
-                    location[1] == bounds.top && surface.width == bounds.width() && surface.height == bounds.height()) {
-                    val frame = PlaybackMenuFrame(bitmap, bounds)
-                    panelFrame = frame
-                    panelBackground?.bind(frame)
-                } else {
-                    bitmap.recycle()
-                }
-            }, Handler(Looper.getMainLooper()))
-        } catch (_: IllegalArgumentException) {
-            bitmap.recycle()
-        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1540,12 +1548,11 @@ class PlaybackActivity : ComponentActivity() {
         }
         super.onStop()
     }
-    override fun onPictureInPictureModeChanged(inPictureInPictureMode:Boolean,newConfig:Configuration) { super.onPictureInPictureModeChanged(inPictureInPictureMode,newConfig); inPip=inPictureInPictureMode; if(inPictureInPictureMode){panel?.dismiss();clearPanelFrame()}; overlay.visibility=if(inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE }
+    override fun onPictureInPictureModeChanged(inPictureInPictureMode:Boolean,newConfig:Configuration) { super.onPictureInPictureModeChanged(inPictureInPictureMode,newConfig); inPip=inPictureInPictureMode; if(inPictureInPictureMode){panel?.dismiss()}; overlay.visibility=if(inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE }
     private fun releasePlayer(leaveRoom:Boolean=true) {if(!released) {released=true;leaveParty(leaveRoom);creatingParty?.cancel();startupJob?.cancel();episodeLoad?.cancel();segmentLookup?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();session?.release();subtitlePresentation?.close();if(::player.isInitialized) player.release()}}
     override fun onDestroy() {
         revokeExternalVideo()
         panel?.dismiss()
-        clearPanelFrame()
         artworkJob?.cancel()
         artwork?.loader?.shutdown()
         save()
@@ -1625,7 +1632,7 @@ private data class RememberedAudio(val language:String?,val label:String?,val or
     }
 }
 
-internal fun trackName(label:String?,language:String?,locale:java.util.Locale):String {
-    val name=language?.takeIf {it.isNotBlank()&&it!="und"}?.let {java.util.Locale.forLanguageTag(it).getDisplayLanguage(locale)}?.takeIf {it.isNotBlank()}
-    return listOfNotNull(label?.takeIf {it.isNotBlank()&&it!="und"},name).distinct().joinToString(" · ").ifBlank {appText(R.string.player_language_unknown)}
-}
+private fun displayTrackLanguage(language: String?, locale: java.util.Locale): String? =
+    language?.trim()?.takeUnless { it.isEmpty() || it.equals("und", ignoreCase = true) }
+        ?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(locale) }
+        ?.takeIf(String::isNotBlank)

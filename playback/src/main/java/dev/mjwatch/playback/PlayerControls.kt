@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.Forward10
@@ -34,6 +35,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +48,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
@@ -54,10 +57,10 @@ import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
 internal val PlayerMint=Color(0xFF31F5C8)
-@Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={},partyLabel:String?=null) {
+@Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={},partyLabel:String?=null,onAudio:()->Unit=onTracks) {
     val startup=status.takeIf {beforeFirstFrame}
     if(!mobile) {
-        TvPlayerControls(player,title,visible,keepVisible,status,onRetry,onVisibility,onBack,onTracks,onVideo,episodes,episodeIndex,onEpisode,externalPanel,onTvBackHandler,mediaInteraction,startup=startup,artwork=artwork,metrics=metrics,progress=progress,skipSegments=skipSegments,advanceAfterCredits=advanceAfterCredits,episodeLabel=episodeLabel,onEpisodes=onEpisodes,partyLabel=partyLabel)
+        TvPlayerControls(player,title,visible,keepVisible,status,onRetry,onVisibility,onBack,onTracks,onVideo,episodes,episodeIndex,onEpisode,externalPanel,onTvBackHandler,mediaInteraction,startup=startup,artwork=artwork,metrics=metrics,progress=progress,skipSegments=skipSegments,advanceAfterCredits=advanceAfterCredits,episodeLabel=episodeLabel,onEpisodes=onEpisodes,partyLabel=partyLabel,onAudio=onAudio)
         return
     }
     val splash=updateTransition(startup,label="Playback splash")
@@ -119,7 +122,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     }
                 })
             })
-            if(!splashBlocking) PlayerChrome(visible,Modifier.align(Alignment.TopCenter)) {
+            if(!splashBlocking) PlayerChrome(visible,Modifier.align(Alignment.TopCenter).alpha(if (externalPanel) 0f else 1f)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).statusBarsPadding().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
@@ -131,7 +134,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                     .padding(horizontal=20.dp, vertical=12.dp))
             }
-            if(!splashBlocking) PlayerChrome(visible&&ready,Modifier.align(Alignment.BottomCenter)) {
+            if(!splashBlocking) PlayerChrome(visible && ready,Modifier.align(Alignment.BottomCenter).alpha(if (externalPanel) 0f else 1f)) {
                 Box(contentAlignment=Alignment.BottomCenter) {
                     Box(Modifier.fillMaxWidth().fillMaxHeight(.38f).background(Brush.verticalGradient(0f to Color.Transparent,.55f to Color(0x44000000),1f to Color(0xAA000000))))
                     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navigationBarsPadding()
@@ -159,11 +162,34 @@ internal val PlayerMint=Color(0xFF31F5C8)
                             IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch {player()?.seekForward()}}) {Icon(Icons.Rounded.Forward10,appText(R.string.player_seek_forward_ten))}
                             if(episodeCount>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodeCount-1,modifier=Modifier.size(48.dp).testTag("player-next-episode").playerFocus(),onClick={touch {onEpisode(episodeIndex+1)}}) {Icon(Icons.Rounded.SkipNext,appText(R.string.player_next_episode))}
                             }
-                            FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
-                            if(episodeCount>1) IconButton(modifier=Modifier.size(48.dp).testTag("player-episodes").playerFocus(),onClick={touch(onEpisodes)}) {Icon(Icons.Outlined.List,appText(R.string.player_choose_episode))}
-                            IconButton(modifier=Modifier.size(48.dp).testTag("player-tracks").playerFocus(),onClick={touch(onTracks)}) {Icon(Icons.Outlined.Subtitles,appText(R.string.player_audio_and_subtitles))}
-                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch(onVideo)}) {Icon(Icons.Outlined.Settings,appText(R.string.player_video_settings))}
-                            IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch(onPip)}) {Icon(Icons.Outlined.PictureInPictureAlt,appText(R.string.player_picture_in_picture))}
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (episodeCount > 1) PlayerMenuButton(
+                                    Icons.Outlined.List, appText(R.string.player_episodes_short),
+                                    Modifier.testTag("player-episodes").playerFocus(),
+                                    stacked = true, description = appText(R.string.player_choose_episode),
+                                ) { touch(onEpisodes) }
+                                PlayerMenuButton(
+                                    Icons.Outlined.Subtitles, appText(R.string.player_subtitles),
+                                    Modifier.testTag("player-tracks").playerFocus(), stacked = true,
+                                ) { touch(onTracks) }
+                                PlayerMenuButton(
+                                    Icons.Outlined.VolumeUp, appText(R.string.player_audio_short),
+                                    Modifier.testTag("player-audio").playerFocus(), stacked = true,
+                                ) { touch(onAudio) }
+                                PlayerMenuButton(
+                                    Icons.Outlined.Settings, appText(R.string.player_video_short),
+                                    Modifier.testTag("player-video").playerFocus(),
+                                    stacked = true, description = appText(R.string.player_video_settings),
+                                ) { touch(onVideo) }
+                                PlayerMenuButton(
+                                    Icons.Outlined.PictureInPictureAlt, "",
+                                    Modifier.size(48.dp).playerFocus(),
+                                    description = appText(R.string.player_picture_in_picture),
+                                ) { touch(onPip) }
                             }
                         }
                     }
@@ -187,8 +213,8 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     onCancel={touch(skip::dismiss)},
                 )
             }
-            PlaybackSplash(splash,title,artwork,tv=false,metrics=metrics,progress=progress,onRetry=onRetry,onCancel=onBack,onAudioRecovery=onTracks)
-            if(status!=null&&!splashBlocking)Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=if(visible&&ready) 120.dp else 20.dp)){PlaybackStatusOverlay(status,onRetry,onBack,metrics=metrics,onAudioRecovery=onTracks)}
+            PlaybackSplash(splash,title,artwork,tv=false,metrics=metrics,progress=progress,onRetry=onRetry,onCancel=onBack,onAudioRecovery=onAudio)
+            if(status!=null&&!splashBlocking)Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=if(visible&&ready) 120.dp else 20.dp)){PlaybackStatusOverlay(status,onRetry,onBack,metrics=metrics,onAudioRecovery=onAudio)}
 
         }
     }
@@ -196,16 +222,59 @@ internal val PlayerMint=Color(0xFF31F5C8)
 }
 
 @Composable
-internal fun PlayerHeader(title: String, episodeLabel: String, modifier: Modifier = Modifier, partyLabel: String? = null) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (episodeLabel.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = .8f)))
-                    Text(episodeLabel, fontSize = 16.sp)
+internal fun PlayerMenuButton(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+    description: String = label,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(11.dp)
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.background(Color(0xB3161622), shape)
+            .then(modifier)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = description },
+        shape = shape,
+        color = Color.Transparent,
+        contentColor = Color(0xFFF4F4FA),
+    ) {
+        Box(
+            Modifier.padding(horizontal = if (label.isEmpty()) 0.dp else if (stacked) 8.dp else 12.dp, vertical = 5.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val text: @Composable () -> Unit = {
+                Text(
+                    label, Modifier.clearAndSetSemantics {},
+                    fontSize = if (stacked) 12.sp else 15.sp, lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1,
+                )
+            }
+            if (stacked) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(icon, contentDescription = null, Modifier.size(20.dp))
+                    text()
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(icon, contentDescription = null, Modifier.size(20.dp))
+                    if (label.isNotEmpty()) text()
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun PlayerHeader(title: String, episodeLabel: String, modifier: Modifier = Modifier, partyLabel: String? = null) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (episodeLabel.isNotBlank()) {
+            Text(episodeLabel, color = Color(0xFFC7C6D3), fontSize = 14.sp, lineHeight = 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (partyLabel != null) PartyPresence(partyLabel)
     }

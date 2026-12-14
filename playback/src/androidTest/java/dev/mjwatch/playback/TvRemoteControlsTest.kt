@@ -155,9 +155,9 @@ class TvRemoteControlsTest {
         // Android has already returned input, but Compose may observe its window callback later.
         compose.runOnIdle {compose.activity.window.decorView.dispatchWindowFocusChanged(false);panel=false}
         key(Key.DirectionRight)
-        compose.onNodeWithTag("player-video").assertIsFocused()
+        compose.onNodeWithTag("player-audio").assertIsFocused()
         compose.runOnIdle {compose.activity.window.decorView.dispatchWindowFocusChanged(true)}
-        compose.onNodeWithTag("player-video").assertIsFocused()
+        compose.onNodeWithTag("player-audio").assertIsFocused()
     }
     @Test fun anAlreadyVisibleOfferDoesNotStealFocusWhenTracksClose() {
         position=970_000;start(true)

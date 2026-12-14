@@ -7,4 +7,8 @@
         <item name="android:windowFullscreen">true</item>
     </style>
 
+    <item type="id" name="playback_menu_appearance" />
+    <style name="PlaybackMenuWindowMotion">
+        <item name="android:windowExitAnimation">@anim/playback_panel_exit</item>
+    </style>
 </resources>
