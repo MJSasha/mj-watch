@@ -359,7 +359,7 @@ private fun DetailHero(
                     FlowRow(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(if(wide) 8.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         val episode = saved?.let { episodeNumber(it.path).episode }
                         val label = when {
-                            offlinePosition != null -> appText(R.string.watch_resume_downloaded_video_at_1, time(offlinePosition.positionMs))
+                            offlinePosition != null -> appText(R.string.watch_continue)
                             offline != null -> appText(R.string.watch_watch_downloaded_video)
                             completedEpisode != null -> appText(R.string.watch_next_episode)
                             saved == null && series -> appText(R.string.watch_play_first_episode)

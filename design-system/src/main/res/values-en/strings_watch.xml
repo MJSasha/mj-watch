@@ -483,7 +483,6 @@
     <string name="watch_series">"Series"</string>
     <string name="watch_movie">"Movie"</string>
     <string name="watch_release">"Release"</string>
-    <string name="watch_resume_downloaded_video_at_1">"Resume downloaded video at %1$s"</string>
     <string name="watch_watch_downloaded_video">"Watch downloaded video"</string>
     <string name="watch_choose_episode">"Choose episode"</string>
     <string name="watch_choose_release">"Choose release"</string>
