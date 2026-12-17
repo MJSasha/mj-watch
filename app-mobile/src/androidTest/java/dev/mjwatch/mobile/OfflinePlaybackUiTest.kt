@@ -138,6 +138,21 @@ class OfflinePlaybackUiTest {
                     }
                     val release=hasText("${media.title} 720p") and hasClickAction()
                     if (useMovieMenu) {
+                        val rateableFilm = Metadata("tmdb:movie:17", media.title, null, null)
+                        scenario.onActivity { activity ->
+                            ViewModelProvider(activity)[WatchModel::class.java].open(fixtureRelease, metadata = rateableFilm)
+                        }
+                        ui.onNodeWithTag("detail-more").performClick()
+                        ui.onNodeWithTag("detail-download-movie").assertIsDisplayed()
+                        ui.onNodeWithTag("detail-rate").assertIsDisplayed()
+                        capture("$viewport-film-title-actions")
+                        ui.onNodeWithTag("detail-rate").performClick()
+                        awaitTag("rating-save")
+                        device.pressBack()
+                        ui.onNodeWithTag("rating-save").assertDoesNotExist()
+                        scenario.onActivity { activity ->
+                            ViewModelProvider(activity)[WatchModel::class.java].open(fixtureRelease, metadata = null)
+                        }
                         ui.onNodeWithTag("detail-more").performClick()
                         capture("$viewport-film-download-menu")
                         ui.onNodeWithTag("detail-download-movie").performClick()

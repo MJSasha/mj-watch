@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -297,17 +301,31 @@ private fun DetailHero(
                                 .testTag("detail-more")) {
                                 Icon(Icons.Outlined.MoreVert, appText(R.string.watch_title_more_actions))
                             }
-                            DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
-                                if (canDownload) DropdownMenuItem(
-                                    text = { Text(appText(R.string.watch_download_movie)) },
-                                    leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
+                            DropdownMenu(
+                                expanded = showActions,
+                                onDismissRequest = { showActions = false },
+                                modifier = Modifier.width(238.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                containerColor = Color(0xff232a34),
+                                shadowElevation = 8.dp,
+                                border = BorderStroke(1.dp, Color(0xff46515e)),
+                            ) {
+                                if (canDownload) TitleMenuAction(
+                                    title = appText(R.string.watch_download_movie),
+                                    subtitle = appText(R.string.watch_title_download_hint),
+                                    icon = Icons.Filled.FileDownload,
                                     modifier = Modifier.testTag("detail-download-movie"),
                                     enabled = !state.busy,
                                     onClick = { showActions = false; model.downloadMovie(m, r) },
                                 )
-                                if (ratingTitle != null) DropdownMenuItem(
-                                    text = { Text(if (score == null) rateLabel else appText(R.string.watch_my_rating_1_10, score)) },
-                                    leadingIcon = { Icon(if (score == null) Icons.Outlined.StarBorder else Icons.Outlined.Star, null) },
+                                if (canDownload && ratingTitle != null) {
+                                    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = Color(0xff3a4650))
+                                }
+                                if (ratingTitle != null) TitleMenuAction(
+                                    title = rateLabel,
+                                    subtitle = score?.let { appText(R.string.watch_my_rating_1_10, it) }
+                                        ?: appText(R.string.watch_title_rate_hint),
+                                    icon = Icons.Filled.Star,
                                     modifier = Modifier.testTag("detail-rate").semantics { contentDescription = rateLabel },
                                     onClick = { showActions = false; editRating = true },
                                 )
@@ -418,6 +436,41 @@ private fun DetailHero(
             ratings.setRating(state.config, ratingTitle, it)
         }
     }
+}
+
+@Composable
+private fun TitleMenuAction(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val opacity = if (enabled) 1f else .38f
+    val titleColor = Color(0xfff1f4f6).copy(alpha = opacity)
+    val subtitleColor = Color(0xffbac6cf).copy(alpha = opacity)
+    DropdownMenuItem(
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, color = titleColor, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, color = subtitleColor, fontSize = 14.sp, lineHeight = 18.sp)
+            }
+        },
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 64.dp),
+        leadingIcon = {
+            Box(
+                Modifier.size(42.dp).background(Color(0xff173f37), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = Color(0xff65efd5).copy(alpha = opacity))
+            }
+        },
+        trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = subtitleColor) },
+        enabled = enabled,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+    )
 }
 
 @Composable

@@ -125,6 +125,8 @@
     <string name="watch_download_size">"Скачать · %1$s"</string>
     <string name="watch_change_download_version">"Изменить"</string>
     <string name="watch_title_more_actions">"Ещё"</string>
+    <string name="watch_title_download_hint">"Смотреть без интернета"</string>
+    <string name="watch_title_rate_hint">"Выбрать оценку"</string>
     <string name="watch_watch_on_tv">"Смотреть на ТВ"</string>
     <string name="watch_choose_screen">"Выбор экрана"</string>
     <string name="watch_watch">"Смотреть"</string>
