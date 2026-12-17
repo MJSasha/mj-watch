@@ -13,8 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -214,30 +212,6 @@ private fun DetailContent(
                                 Text(appText(R.string.watch_you_stopped_at_1, time(saved.positionMs)),modifier=Modifier.testTag("saved-position"))
                                 saved.durationMs?.takeIf { it > 0 }?.let { duration ->
                                     LinearProgressIndicator(progress={ (saved.positionMs.toFloat()/duration).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
-                                }
-                            }
-                        }
-                    }
-                    item(key = "detail-related:$id") {
-                        if (!offlineOnly) Box(Modifier.padding(horizontal = inset)) {
-                            SettingsDisclosure(appText(R.string.watch_similar_titles), null, Icons.Outlined.Movie, tv) {
-                                val related = remember(s.catalog, metadata) {
-                                    s.catalog.filter { it.id != metadata?.id && it.kind == metadata?.kind && it.animation == metadata?.animation }
-                                }
-                                if (related.isEmpty()) {
-                                    Empty(appText(R.string.watch_no_similar_titles_yet), appText(R.string.watch_try_searching_by_title),
-                                        tv, onClick = { model.page("search") })
-                                } else {
-                                    val cardWidth = if (tv) tvUnit(240f) else 156.dp
-                                    val cards: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-                                        items(related, key = { it.id }) { item ->
-                                            Box(Modifier.width(cardWidth)) {
-                                                MetadataCard(item, s.config, tv) { model.metadata(item) }
-                                            }
-                                        }
-                                    }
-                                    if (tv) TvCarousel(content = cards)
-                                    else LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), content = cards)
                                 }
                             }
                         }

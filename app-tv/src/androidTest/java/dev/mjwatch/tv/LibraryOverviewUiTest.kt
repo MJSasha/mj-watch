@@ -104,7 +104,7 @@ class LibraryOverviewUiTest {
         saved.performKeyInput { pressKey(Key.DirectionLeft) }
         preview.assertIsFocused().assertIsNotSelected()
         saved.assertIsSelected()
-        compose.onNodeWithText("8 из 10").assertIsDisplayed()
+        compose.onNodeWithTag("rating-preview").assertContentDescriptionEquals("8 из 10")
         capture("rating-preview")
         preview.performKeyInput { pressKey(Key.DirectionCenter) }
         preview.assertIsSelected()

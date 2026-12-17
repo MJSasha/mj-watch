@@ -86,6 +86,13 @@
     <string name="watch_try_a_shorter_title_or_a_different">"Попробуйте более короткое название или другой вариант написания."</string>
     <string name="watch_try_another_title_or_check_the_search">"Попробуйте другое название или проверьте подключение поиска."</string>
     <string name="watch_change_query">"Изменить запрос"</string>
+    <string name="watch_find_movie_or_series">"Найдите фильм или сериал"</string>
+    <string name="watch_try_demo_search">"Попробовать поиск в деморежиме"</string>
+    <string name="watch_continue_with_server_hint">"Войдите на сервер MJWatch и начните смотреть. Здесь сохранится позиция просмотра."</string>
+    <string name="watch_add_to_watchlist_hint">"Откройте фильм или сериал и нажмите значок закладки. Сохранённое появится здесь."</string>
+    <string name="watch_rate_a_title">"Оцените фильм или сериал"</string>
+    <string name="watch_rate_a_title_tv_hint">"Откройте карточку и выберите звезду рядом с кнопкой просмотра."</string>
+    <string name="watch_rate_a_title_phone_hint">"Откройте карточку, нажмите ⋮ и выберите пункт оценки."</string>
     <string name="watch_enter_at_least_two_characters_release_search">"Введите не менее двух символов. Поиск раздач работает без каталога."</string>
     <string name="watch_search_results">"Результаты поиска"</string>
     <string name="watch_cached_results">"Данные из кеша"</string>
@@ -470,9 +477,6 @@
     <string name="watch_filmography_is_unavailable">"Фильмография пока недоступна."</string>
     <string name="watch_could_not_load_filmography">"Не удалось загрузить фильмографию."</string>
     <string name="watch_cast">"Актёры"</string>
-    <string name="watch_similar_titles">"Похожие"</string>
-    <string name="watch_no_similar_titles_yet">"Похожих пока нет"</string>
-    <string name="watch_try_searching_by_title">"Попробуйте поиск по названию"</string>
     <string name="watch_description">"Описание"</string>
     <string name="watch_mjwatch_demo_clip_a_local_test_video">"Демонстрационный фрагмент MJWatch. Доступно локальное тестовое видео."</string>
     <string name="watch_description_is_unavailable">"Описание пока недоступно."</string>

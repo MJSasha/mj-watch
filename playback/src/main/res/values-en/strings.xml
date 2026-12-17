@@ -77,6 +77,8 @@
     <string name="player_quality">Quality</string>
     <string name="player_rate_movie">Rate movie</string>
     <string name="player_rating_choose_score">Choose a rating from 1 to 10</string>
+    <string name="player_rating_touch_hint">Tap a star to choose a rating</string>
+    <string name="player_rating_tv_hint">Use the arrows to choose a rating and press OK</string>
     <string name="player_rating_out_of_ten">%1$d out of 10</string>
     <string name="player_rating_save_failed">Could not save the rating. Try again.</string>
     <string name="player_reconnecting">Reconnecting</string>

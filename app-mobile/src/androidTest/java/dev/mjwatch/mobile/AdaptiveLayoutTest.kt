@@ -187,6 +187,27 @@ class AdaptiveLayoutTest {
    runBlocking {ratings.setRating(config,movie,null)}
   }
  }
+ @Test fun ratingSlotsUseAvailableWidthAndRemainSelectable() {
+  val model = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
+  ui.waitUntil(15000) { model.state.value.configured }
+  ui.runOnIdle { model.open(DemoReleases.items.first()) }
+  ui.onNodeWithTag("detail-more").performClick()
+  ui.onNodeWithTag("detail-rate").performClick()
+  val stars = (1..10).map { ui.onNodeWithTag("rating-score-$it") }
+  val bounds = stars.map { it.assertIsDisplayed().getUnclippedBoundsInRoot() }
+  val configuration = ui.activity.resources.configuration
+  if (configuration.screenWidthDp <= 340 ||
+      configuration.screenWidthDp <= 480 && configuration.fontScale > 1.3f) {
+   Assert.assertTrue(bounds.last().top > bounds.first().bottom)
+  } else if (configuration.screenWidthDp in 360..480 && configuration.fontScale <= 1.3f) {
+   Assert.assertEquals(bounds[0].top, bounds[2].top)
+   Assert.assertTrue(bounds[1].top > bounds[0].top)
+   Assert.assertTrue(bounds[9].left > bounds[8].left)
+  }
+  stars[7].performClick().assertIsSelected()
+  capture("rating-${configuration.screenWidthDp}dp-${configuration.fontScale}")
+ }
+
  @Test fun seriesRatingCanBeEditedInItsCardAndAppearsOnceInTheTop() {
   val model=ui.runOnIdle {ViewModelProvider(ui.activity)[WatchModel::class.java]}
   ui.waitUntil(15000) {model.state.value.configured}

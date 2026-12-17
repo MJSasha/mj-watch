@@ -86,6 +86,13 @@
     <string name="watch_try_a_shorter_title_or_a_different">"Try a shorter title or a different spelling."</string>
     <string name="watch_try_another_title_or_check_the_search">"Try another title or check the search connection."</string>
     <string name="watch_change_query">"Change query"</string>
+    <string name="watch_find_movie_or_series">"Find a movie or series"</string>
+    <string name="watch_try_demo_search">"Try a demo search"</string>
+    <string name="watch_continue_with_server_hint">"Sign in to an MJWatch server and start watching. Your playback position will appear here."</string>
+    <string name="watch_add_to_watchlist_hint">"Open a movie or series and tap the bookmark. Saved titles will appear here."</string>
+    <string name="watch_rate_a_title">"Rate a movie or series"</string>
+    <string name="watch_rate_a_title_tv_hint">"Open a title and select the star next to Watch."</string>
+    <string name="watch_rate_a_title_phone_hint">"Open a title, tap ⋮, and choose Rate."</string>
     <string name="watch_enter_at_least_two_characters_release_search">"Enter at least two characters. Release search works without the catalog."</string>
     <string name="watch_search_results">"Search results"</string>
     <string name="watch_cached_results">"Cached results"</string>
@@ -470,9 +477,6 @@
     <string name="watch_filmography_is_unavailable">"Filmography is unavailable."</string>
     <string name="watch_could_not_load_filmography">"Could not load filmography."</string>
     <string name="watch_cast">"Cast"</string>
-    <string name="watch_similar_titles">"Similar titles"</string>
-    <string name="watch_no_similar_titles_yet">"No similar titles yet"</string>
-    <string name="watch_try_searching_by_title">"Try searching by title"</string>
     <string name="watch_description">"Description"</string>
     <string name="watch_mjwatch_demo_clip_a_local_test_video">"MJWatch demo clip. A local test video is available."</string>
     <string name="watch_description_is_unavailable">"Description is unavailable."</string>

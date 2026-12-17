@@ -106,17 +106,14 @@ class MetadataFlowTest {
         compose.onNode(withinNavigation and hasText("Поиск"),useUnmergedTree=true).assertDoesNotExist()
     }
  }
- @Test fun dismissingSourcesKeepsSimilarTitlesExpanded() {
+ @Test fun dismissingSourcesReturnsToDetailsWithoutSimilarTitles() {
     lateinit var model: WatchModel
     compose.runOnIdle { model=ViewModelProvider(compose.activity)[WatchModel::class.java] }
     compose.waitUntil(10000) { model.state.value.configured }
     compose.runOnIdle { model.metadata(item) }
     val about=compose.onNodeWithTag("detail-about")
-    val related=hasText("Похожих пока нет")
-    about.performScrollToNode(hasText("Похожие"))
-    compose.onNodeWithText("Похожие").performClick()
-    about.performScrollToNode(related)
-    compose.onNode(related).assertIsDisplayed()
+    about.assertIsDisplayed()
+    compose.onNodeWithText("Похожие").assertDoesNotExist()
 
     compose.runOnIdle { model.findReleases() }
     compose.waitUntil(10000) { !model.state.value.busy&&model.state.value.results.isNotEmpty() }
@@ -125,8 +122,8 @@ class MetadataFlowTest {
     compose.waitUntil(5000) { model.state.value.page=="detail" }
 
     Assert.assertEquals(item.id,model.state.value.selectedMetadata?.id)
-    about.performScrollToNode(related)
-    compose.onNode(related).assertIsDisplayed()
+    about.assertIsDisplayed()
+    compose.onNodeWithText("Похожие").assertDoesNotExist()
  }
 
  @Test fun cachedMetadataDetailBookmarksAndReleaseAssociation() {
@@ -138,7 +135,6 @@ class MetadataFlowTest {
     compose.onNodeWithText(item.overview!!).assertExists()
     compose.onNodeWithContentDescription("В «Буду смотреть»").performClick()
     compose.waitUntil(5000) {model.library.value.any {it.id==item.id&&it.bookmarked}}
-    compose.onNodeWithText("Похожие").performClick()
     compose.onNodeWithText("Раздачи").performClick()
     val releases = compose.onNodeWithTag("release-list")
     val expected = hasText(DemoReleases.items.first().title)

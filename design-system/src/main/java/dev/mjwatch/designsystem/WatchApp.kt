@@ -782,6 +782,27 @@ typealias WatchStartup = @Composable (
         Action(action,tv,if(tv) Modifier else Modifier.fillMaxWidth(),icon=Icons.Outlined.Search,onClick=onClick)
     }
 }
+
+@Composable
+internal fun EmptyStateHint(title: String, message: String, icon: ImageVector) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().background(colors.surfaceContainer, RoundedCornerShape(20.dp)).padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier.size(44.dp).background(colors.primaryContainer, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
 private val releaseCodecBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:AVC|HEVC|H[ .]?26[45]|x26[45]|AV1)(?![\p{L}\p{N}])""")
 private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)(?![\p{L}\p{N}])""")
 
@@ -1219,10 +1240,31 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
             val title = if (noResults) appText(R.string.watch_no_results) else appText(R.string.watch_search_unavailable)
             val hint = if (noResults) appText(R.string.watch_try_a_shorter_title_or_a_different)
             else s.message.ifBlank { appText(R.string.watch_try_another_title_or_check_the_search) }
-            Empty(title,hint,tv,appText(R.string.watch_change_query)) {model.search("");fieldFocus.requestFocus();keyboard?.show()}
+            if (noResults) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    EmptyStateHint(title, hint, Icons.Outlined.SearchOff)
+                    Action(appText(R.string.watch_change_query), tv, icon = Icons.Outlined.Search, secondary = true) {
+                        model.search("")
+                        fieldFocus.requestFocus()
+                        keyboard?.show()
+                    }
+                }
+            } else Empty(title,hint,tv,appText(R.string.watch_change_query)) {model.search("");fieldFocus.requestFocus();keyboard?.show()}
         }
         else if(s.message.isNotEmpty()&&s.metadata.isEmpty()) item {Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})}
-        if(s.query.length<2) item { Text(appText(R.string.watch_enter_at_least_two_characters_release_search),color=MaterialTheme.colorScheme.onSurfaceVariant) }
+        if(s.query.length<2) item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                EmptyStateHint(
+                    appText(R.string.watch_find_movie_or_series),
+                    appText(R.string.watch_enter_at_least_two_characters_release_search),
+                    Icons.Outlined.Search,
+                )
+                if (s.config.demo) Action(appText(R.string.watch_try_demo_search), tv, icon = Icons.Outlined.Search, secondary = true) {
+                    keyboard?.hide()
+                    model.search(DemoReleases.items.first().title)
+                }
+            }
+        }
         if(s.metadata.isNotEmpty()) item {SectionTitle(appText(R.string.watch_search_results));if(s.metadataCached) Text(appText(R.string.watch_cached_results))}
         if(!releasesTab) items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220)),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             row.forEach {m -> Column(Modifier.weight(1f)) {MetadataCard(m,s.config,tv,restoreResult&&s.focusKey==m.id) {keyboard?.hide();model.metadata(m)}}}
@@ -2228,13 +2270,20 @@ private fun DownloadConfirmation(
     }
     val continueHint: @Composable () -> Unit = {
         if (library == null) LoadingIndicator(appText(R.string.watch_loading_library))
-        else LibraryOverviewHint(if (state.config.managed) appText(R.string.watch_movies_and_series_you_start_watching_will)
-            else appText(R.string.watch_direct_connection_does_not_save_viewing_progress))
+        else EmptyStateHint(
+            appText(R.string.watch_keep_watching),
+            appText(if (state.config.managed) R.string.watch_movies_and_series_you_start_watching_will
+                else R.string.watch_continue_with_server_hint),
+            Icons.Outlined.PlayCircleOutline,
+        )
     }
     val watchLaterCards: @Composable (Modifier, Dp) -> Unit = { modifier, spacing ->
         if (watchLater.isNotEmpty()) LibraryPreviewRow(watchLater, columns = 3, gap = spacing, modifier = modifier) {
             key(it.key) { preview(it, LibrarySection.WatchLater, null) }
-        } else if (library != null) LibraryOverviewHint(appText(R.string.watch_save_movies_and_series_to_watch_later))
+        } else if (library != null) EmptyStateHint(
+            appText(R.string.watch_save_a_movie_or_series_for_later), appText(R.string.watch_add_to_watchlist_hint),
+            Icons.Outlined.BookmarkBorder,
+        )
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val expanded = maxWidth >= 760.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -2280,7 +2329,13 @@ private fun DownloadConfirmation(
             when {
                 ratings == null -> item { LoadingIndicator(appText(R.string.watch_loading_ratings)) }
                 ratings?.isFailure == true -> item { OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true) }
-                top.isEmpty() -> item { LibraryOverviewHint(appText(R.string.watch_movies_and_series_you_rate_will_appear)) }
+                top.isEmpty() -> item {
+                    EmptyStateHint(
+                        appText(R.string.watch_rate_a_title),
+                        appText(if (tv) R.string.watch_rate_a_title_tv_hint else R.string.watch_rate_a_title_phone_hint),
+                        Icons.Outlined.StarBorder,
+                    )
+                }
             }
             if ((tv || expanded) && top.isNotEmpty()) item {
                 LibraryPreviewRow(top, columns = 2, gap = if(expanded) 12.dp else gap) { rated(it) }
@@ -2317,10 +2372,6 @@ private fun DownloadConfirmation(
             Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp))
         }
     }
-}
-
-@Composable private fun LibraryOverviewHint(message: String) {
-    Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable private fun LibraryScreen(libraryState:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,tv:Boolean,allowAutoFocus:Boolean,tab:LibrarySection) {
