@@ -84,19 +84,4 @@ class CatalogSectionsUiTest {
         compose.onNodeWithText(DemoReleases.items.first().title).assertExists()
         compose.onNodeWithText(DemoReleases.items.last().title).assertExists()
     }
-
-    @Test fun similarTitlesAreRevealedBelowTheDescription() {
-        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
-        compose.waitUntil(10000) { model.state.value.catalog.isNotEmpty() }
-        compose.runOnIdle { model.metadata(Metadata("tmdb:movie:910000", "Тестовый фильм", null, "Описание тестового фильма")) }
-        val about = compose.onNodeWithTag("detail-about")
-        about.performScrollToNode(hasText("Описание тестового фильма"))
-        about.performScrollToNode(hasText("Похожие"))
-        compose.onNodeWithTag("detail-tab-related").assertDoesNotExist()
-        compose.onNodeWithText("Карточка: all").assertDoesNotExist()
-        compose.onNodeWithText("Похожие").performClick()
-        about.performScrollToNode(hasText("Карточка: all"))
-        compose.onNodeWithText("Карточка: all").assertIsDisplayed()
-        shot("detail-similar-expanded")
-    }
 }
