@@ -192,7 +192,7 @@ private fun CreditsStatus(
     retry: () -> Unit,
 ) {
     when {
-        result == null -> LoadingIndicator(loading)
+        result == null -> MediaSkeleton(loading, columns = if (tv) 4 else 3)
         result.isFailure -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Action(appText(R.string.watch_retry_loading), tv, secondary = true, onClick = retry)

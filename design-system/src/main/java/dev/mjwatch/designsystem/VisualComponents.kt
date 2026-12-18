@@ -225,8 +225,12 @@ import kotlin.math.roundToInt
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         if(demo) Image(painterResource(R.drawable.demo_orbit),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop,alignment=alignment ?: if(backdrop) BiasAlignment(.38f,0f) else Alignment.CenterEnd)
         else {
-            Icon(Icons.Outlined.Movie,null,Modifier.align(Alignment.Center).size(40.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
-            if(config.metadataProvider=="tmdb") {
+            val enabled = config.managed || config.metadataProvider == "tmdb"
+            var showFallback by remember(config, metadata?.poster, metadata?.backdrop, backdrop) {
+                mutableStateOf(!enabled || metadata?.poster.isNullOrBlank() && (!backdrop || metadata?.backdrop.isNullOrBlank()))
+            }
+            if (showFallback) Icon(Icons.Outlined.Movie,null,Modifier.align(Alignment.Center).size(40.dp),tint=MaterialTheme.colorScheme.onSurfaceVariant)
+            if (enabled) {
                 val poster = metadata?.poster?.takeIf(String::isNotBlank)
                 val background = metadata?.backdrop?.takeIf(String::isNotBlank)?.takeIf { backdrop }
                 val primary = if (posterFirst) poster ?: background else background ?: poster
@@ -238,7 +242,10 @@ import kotlin.math.roundToInt
                 val context=LocalContext.current
                 val request=remember(context,uri) {ImageRequest.Builder(context).data(uri).crossfade(220).build()}
                 AsyncImage(model=request,imageLoader=LocalImages.current,contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=if(useBackdrop) ContentScale.Crop else ContentScale.Fit,alignment=alignment ?: if(useBackdrop) BiasAlignment(.38f,0f) else Alignment.Center,
-                    onError={if(uri==primary&&fallback!=null) primaryFailed=true})
+                    onError = {
+                        if (uri == primary && fallback != null) primaryFailed = true
+                        else showFallback = true
+                    })
             }
         }
     }

@@ -91,9 +91,12 @@ private data class UserConfirmation(val title:String,val body:String,val button:
                 Action(appText(R.string.management_add_user),tv,Modifier.weight(1f),enabled=!current.busy,icon=Icons.Outlined.PersonAdd){controller.clearMessage();model.page("server-user-create")}
                 FilledTonalIconButton(onClick={controller.load()},enabled=!current.busy,modifier=Modifier.size(48.dp).tvFocusRing(tv)){Icon(Icons.Outlined.Refresh,appText(R.string.management_refresh_list))}
             }
-            if(current.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(current.loaded && current.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(s.page=="server-users")OperationMessage(message,current.error)
             LazyColumn(Modifier.weight(1f).testTag("users-list"),state=scroll,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                if (!current.loaded && current.busy) item {
+                    ListSkeleton(appText(R.string.management_loading_users), thumbnail = true)
+                }
                 items(current.users,key={it.id}) {row->
                     NativeCard(tv,Modifier.fillMaxWidth(),selected=row.id==current.selectedId,onClick={controller.select(row.id);model.page("server-user")}) {
                         Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {

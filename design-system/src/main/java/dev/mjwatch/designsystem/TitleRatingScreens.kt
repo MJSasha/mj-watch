@@ -59,7 +59,7 @@ internal fun PersonalTop(config: Config, model: WatchModel, tv: Boolean, restore
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when {
-            result == null -> item { LoadingIndicator(appText(R.string.watch_loading_ratings)) }
+            result == null -> item { MediaSkeleton(appText(R.string.watch_loading_ratings), columns = if (tv) 4 else 3) }
             result?.isFailure == true -> item { OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true) }
             titles.isEmpty() -> item {
                 Empty(appText(R.string.watch_no_ratings_yet), appText(R.string.watch_movies_and_series_you_rate_will_appear_2), tv, appText(R.string.watch_open_search)) {

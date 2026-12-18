@@ -171,16 +171,36 @@ class OfflinePlaybackUiTest {
                             }
                             awaitTag("release-list")
                             ui.onNodeWithTag("release-list").performScrollToNode(release)
+                            ui.onNodeWithTag("source-continue").assertDoesNotExist()
                             ui.onNode(release).performSemanticsAction(SemanticsActions.OnClick)
-                            awaitTag("file-list")
-                            val tag = "file-${file.first}"
-                            ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag(tag))
-                            ui.onNodeWithTag(tag).assertIsOn()
-                            ui.onNodeWithTag("file-${unselectedEpisode.first}").assertDoesNotExist()
-                            if (index == 1) capture("$viewport-requested-episode-selected")
-                            ui.onNodeWithTag("file-download").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+                            awaitTag("confirm-episode-download")
+                            if (index == 0) {
+                                ui.onNodeWithTag("confirm-episode-download").performClick()
+                            } else {
+                                capture("$viewport-requested-episode-selected")
+                                device.pressBack()
+                                awaitTag("file-list")
+                                val tag = "file-${file.first}"
+                                ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag(tag))
+                                ui.onNodeWithTag(tag).assertIsOn()
+                                ui.onNodeWithTag("file-${unselectedEpisode.first}").assertDoesNotExist()
+                                ui.onNodeWithTag("file-download").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+                            }
                             awaitTag("detail-title")
                         }
+                        scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].openDownloads() }
+                    } else if (media === series) {
+                        scenario.onActivity {
+                            val model = ViewModelProvider(it)[WatchModel::class.java]
+                            model.findSeriesReleases(checkNotNull(fixtureTitle), 1, episode = null, download = true)
+                        }
+                        awaitTag("release-list")
+                        ui.onNodeWithTag("release-list").performScrollToNode(release)
+                        ui.onNodeWithTag("source-continue").assertDoesNotExist()
+                        ui.onNode(release).performSemanticsAction(SemanticsActions.OnClick)
+                        awaitTag("confirm-season-download")
+                        ui.onNodeWithTag("confirm-season-download").performClick()
+                        awaitTag("detail-title")
                         scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].openDownloads() }
                     } else {
                         scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].findReleases() }
@@ -189,18 +209,12 @@ class OfflinePlaybackUiTest {
                         ui.onNode(release).performClick()
                         ui.onNodeWithTag("source-download").assertIsEnabled().performTouchInput { click() }
                         awaitTag("file-list")
-                        if (media === film) {
-                            val id = media.files.single().first
-                            ui.waitUntil(5000) {
-                                runCatching { ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-$id")) }.isSuccess
-                            }
-                            ui.onNodeWithTag("file-$id").assertIsOn()
-                            ui.onNodeWithTag("file-download").performClick()
-                        } else {
-                            awaitTag("file-download-season")
-                            ui.onNodeWithTag("file-download-season").performClick()
-                            ui.onNodeWithTag("confirm-season-download").performClick()
+                        val id = media.files.single().first
+                        ui.waitUntil(5000) {
+                            runCatching { ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-$id")) }.isSuccess
                         }
+                        ui.onNodeWithTag("file-$id").assertIsOn()
+                        ui.onNodeWithTag("file-download").performClick()
                     }
                     awaitTag("offline-list")
                     val store = OfflineDownloads.get(context)

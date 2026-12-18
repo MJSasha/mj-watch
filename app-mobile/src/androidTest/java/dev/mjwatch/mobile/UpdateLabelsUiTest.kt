@@ -6,7 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.Settings
+import dev.mjwatch.core.UpdateManager
+import dev.mjwatch.core.UpdateState
 import dev.mjwatch.designsystem.WatchModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 
@@ -26,6 +30,22 @@ class UpdateLabelsUiTest {
         override fun after() {InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("updates",0).edit().remove("manifest").commit()}
     }
     @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+    @Test fun settingsDownloadShowsProgressInsideThePage() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(10_000) { model.state.value.configured }
+        compose.runOnIdle {
+            model.page("settings-updates")
+            val field = UpdateManager::class.java.getDeclaredField("mutable").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val updates = field.get(model.updates) as MutableStateFlow<UpdateState>
+            updates.update { it.copy(downloading = true, downloaded = 524_288, startedInSettings = true) }
+        }
+        compose.onNode(hasTestTag("update-download-progress") and hasAnyAncestor(hasTestTag("settings-list")))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Отменить загрузку").performScrollTo().assertIsDisplayed()
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
     @Test fun equalVersionNamesShowBothBuildNumbers() {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}

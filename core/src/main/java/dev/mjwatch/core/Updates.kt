@@ -150,7 +150,7 @@ internal suspend fun downloadUpdate(
     }
 }
 
-data class UpdateState(val automatic:Boolean=true,val checking:Boolean=false,val available:AppUpdate?=null,val downloading:Boolean=false,val downloaded:Long=0,val ready:File?=null,val message:String="",val promptInstall:Boolean=false)
+data class UpdateState(val automatic:Boolean=true,val checking:Boolean=false,val available:AppUpdate?=null,val downloading:Boolean=false,val downloaded:Long=0,val ready:File?=null,val message:String="",val promptInstall:Boolean=false,val startedInSettings:Boolean=false)
 class UpdateManager(private val context:Context,private val scope:CoroutineScope) {
     private val prefs=context.getSharedPreferences(UPDATE_PREFS,Context.MODE_PRIVATE)
     private val source=GitHubUpdates()
@@ -247,10 +247,12 @@ class UpdateManager(private val context:Context,private val scope:CoroutineScope
         }}
     }
     fun cancel() {job?.cancel();mutable.update {it.copy(message=appTextOr(R.string.core_download_canceled, "Загрузка отменена"))}}
-    fun download() {
+    fun dismissInstall() { mutable.update { it.copy(promptInstall = false) } }
+
+    fun download(fromSettings: Boolean = false) {
         val requested=state.value.available ?: return
         if(state.value.downloading||state.value.checking) return
-        mutable.update {it.copy(downloading=true,downloaded=0,ready=null,promptInstall=false,message="")}
+        mutable.update {it.copy(downloading=true,downloaded=0,ready=null,promptInstall=false,message="",startedInSettings=fromSettings)}
         job=scope.launch {
             try {
                 val (update, apk) = updateWork.withLock {

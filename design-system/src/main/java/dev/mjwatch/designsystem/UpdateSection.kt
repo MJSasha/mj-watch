@@ -53,9 +53,8 @@ import kotlinx.coroutines.*
     val type = MaterialTheme.typography
     var error by remember { mutableStateOf("") }
     val entryFocus = remember { FocusRequester() }
-    val actionFocusable = !state.checking && !state.downloading
-    LaunchedEffect(tv, compact, actionFocusable) {
-        if (tv && !compact && !state.downloading) {
+    LaunchedEffect(tv, compact, state.checking, state.downloading, state.ready != null) {
+        if (tv && !compact) {
             withFrameNanos {}
             entryFocus.requestFocus()
         }
@@ -97,25 +96,36 @@ import kotlinx.coroutines.*
                 }
 
                 val button = Modifier.fillMaxWidth().then(
-                    if (tv && !compact && actionFocusable) Modifier.focusRequester(entryFocus) else Modifier,
+                    if (tv && !compact && !state.checking) Modifier.focusRequester(entryFocus) else Modifier,
                 )
                 when {
                     state.checking -> Action(appText(R.string.watch_checking), tv, button, loading = true) {}
                     update == null -> Action(appText(R.string.watch_check_for_updates), tv, button) { manager.check() }
                     state.downloading -> {
                         Text(appText(R.string.watch_downloading_update), style = type.bodyMedium)
-                        DownloadEstimate(update.versionCode, update.size, state.downloaded)
+                        if (compact) {
+                            DownloadEstimate(update.versionCode, update.size, state.downloaded)
+                        } else {
+                            UpdateDownloadProgress(state, update)
+                            if (tv) {
+                                Action(appText(R.string.watch_cancel_download), true, button, secondary = true) { manager.cancel() }
+                            } else {
+                                TextButton({ manager.cancel() }, button) { Text(appText(R.string.watch_cancel_download)) }
+                            }
+                        }
                     }
                     state.ready != null -> UpdateInstallAction(
-                        manager, tv, button, actionLabel = if (compact) null else appText(R.string.watch_update),
+                        manager, tv, button, fromSettings = !compact,
+                        autoInstall = !compact && state.startedInSettings && state.promptInstall,
+                        onInstallerOpened = manager::dismissInstall,
                     )
                     else -> Action(
                         appText(if (compact) R.string.watch_download_update else R.string.watch_update),
                         tv, button,
-                    ) { manager.download() }
+                    ) { manager.download(fromSettings = !compact) }
                 }
 
-                if (!compact && update != null && !state.downloading && !state.checking) {
+                if (!compact && update != null && !state.downloading && !state.checking && state.ready == null) {
                     Text(appText(R.string.watch_android_confirm_update), style = type.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 if (state.message.isNotBlank()) {
@@ -133,7 +143,7 @@ import kotlinx.coroutines.*
             SettingsGroup(tv) {
                 SettingsToggle(
                     appText(R.string.watch_automatic_checks), state.automatic, manager::automatic,
-                    modifier = if (tv && !actionFocusable) Modifier.focusRequester(entryFocus) else Modifier,
+                    modifier = if (tv && state.checking) Modifier.focusRequester(entryFocus) else Modifier,
                     description = appText(if (tv) R.string.watch_when_opening_the_app else R.string.watch_check_and_download_in_background),
                 )
                 if (!tv && state.automatic) {
@@ -186,6 +196,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
         }
     }
     val eligible = safeHome && state.automatic && !state.checking && !state.downloading &&
+        !(state.startedInSettings && state.ready != null) &&
         lifecycleState == Lifecycle.State.RESUMED && focused && !touching && !keyHeld && version != null
     LaunchedEffect(safeHome, version, lifecycleState) {
         if (!safeHome || offeredVersion != version || PlaybackActivity.hasActivePlayback()) offeredVersion = null
@@ -244,7 +255,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
     tv: Boolean,
     modifier: Modifier = Modifier,
     onOfferFinished: (() -> Unit)? = null,
-    actionLabel: String? = null,
+    fromSettings: Boolean = false,
     autoInstall: Boolean = false,
     onInstallerOpened: (() -> Unit)? = null,
 ) {
@@ -260,7 +271,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
             try {
                 val apk = withContext(Dispatchers.IO) { manager.readyFile() }
                 if (apk == null && retryInvalid) {
-                    manager.download()
+                    manager.download(fromSettings)
                     onOfferFinished?.invoke()
                 } else {
                     checkNotNull(apk) { appText(R.string.watch_apk_verification_failed) }
@@ -291,7 +302,7 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val allowed = remember(lifecycleState) { context.packageManager.canRequestPackageInstalls() }
-        val label = actionLabel ?: when {
+        val label = when {
             onOfferFinished != null -> appText(R.string.watch_update)
             allowed -> appText(R.string.watch_install_update)
             else -> appText(R.string.watch_allow_installation)

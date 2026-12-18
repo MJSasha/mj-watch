@@ -14,10 +14,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -305,15 +303,14 @@ typealias WatchStartup = @Composable (
         val activity=androidx.activity.compose.LocalActivity.current
         var exitRequested by remember {mutableStateOf(false)}
         val updateState by model.updates.state.collectAsStateWithLifecycle()
-        var updateDialogDismissed by rememberSaveable {mutableStateOf(false)}
-        LaunchedEffect(updateState.downloading) {if(updateState.downloading)updateDialogDismissed=false}
-        val updateDialogVisible = updateState.downloading || updateState.promptInstall && updateState.ready != null && !updateDialogDismissed
+        val updateDialogVisible = !updateState.startedInSettings &&
+            (updateState.downloading || updateState.promptInstall && updateState.ready != null)
         if(updateDialogVisible) UpdateDownloadDialog(
-            updateState,tv,onCancel={model.updates.cancel()},onDismiss={updateDialogDismissed=true},
+            updateState,tv,onCancel={model.updates.cancel()},onDismiss=model.updates::dismissInstall,
             installButton = { modifier ->
                 UpdateInstallAction(
                     model.updates, tv, modifier, autoInstall = updateState.promptInstall,
-                    onInstallerOpened = { updateDialogDismissed = true },
+                    onInstallerOpened = model.updates::dismissInstall,
                 )
             }
         )
@@ -719,7 +716,10 @@ typealias WatchStartup = @Composable (
                                 exit=fadeOut(tween(100)),
                             ) {
                                 Surface(shape=MaterialTheme.shapes.medium) {
-                                    LoadingIndicator(appText(R.string.watch_opening_details),Modifier.widthIn(max=280.dp))
+                                    ContentSkeleton(appText(R.string.watch_opening_details), Modifier.width(280.dp).padding(20.dp)) {
+                                        SkeletonBlock(Modifier.fillMaxWidth(.85f).height(16.dp))
+                                        SkeletonBlock(Modifier.fillMaxWidth(.55f).height(10.dp))
+                                    }
                                 }
                             }
                         }
@@ -1008,7 +1008,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                         }
                         "status"->Box(Modifier.padding(horizontal=inset)) {
                             when {
-                                s.catalogBusy->LoadingIndicator(appText(R.string.watch_loading_catalog))
+                                s.catalogBusy->MediaSkeleton(appText(R.string.watch_loading_catalog), columns = 5)
                                 s.config.metadataProvider!="tmdb"->Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),true,appText(R.string.watch_release_search)) {model.page("search")}
                                 else->Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                     Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
@@ -1114,7 +1114,22 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
                     }
             }
             if(!cinematic&&s.config.metadataProvider!="tmdb") item {Box(Modifier.padding(horizontal=inset)) {Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),tv,appText(R.string.watch_release_search)) {model.page("search")}}}
-            if(s.catalogBusy&&s.catalog.isEmpty()&&!s.config.demo) item {LoadingIndicator(appText(R.string.watch_loading_catalog),Modifier.padding(horizontal=inset))}
+            if (s.catalogBusy && !cinematic && s.config.metadataProvider == "tmdb") item {
+                ContentSkeleton(appText(R.string.watch_loading_catalog), Modifier.padding(horizontal = 16.dp)) {
+                    val height = if (LocalConfiguration.current.screenHeightDp < 480) 226.dp else 296.dp
+                    Box(Modifier.fillMaxWidth().height(height)) {
+                        SkeletonBlock(Modifier.matchParentSize(), RoundedCornerShape(20.dp))
+                        Column(
+                            Modifier.align(Alignment.BottomStart).widthIn(max = 640.dp).fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SkeletonBlock(Modifier.fillMaxWidth(.64f).height(24.dp), highlight = true)
+                            SkeletonBlock(Modifier.fillMaxWidth(.38f).height(10.dp), highlight = true)
+                            SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(50), highlight = true)
+                        }
+                    }
+                }
+            }
             if(!s.catalogBusy&&catalogue.isEmpty()&&s.config.metadataProvider=="tmdb"&&!s.config.demo) item {
                 Column(Modifier.padding(horizontal=inset),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
@@ -1241,11 +1256,6 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         modifier=Modifier.fillMaxWidth().requiredHeightIn(min=64.dp)
             .focusRequester(fieldFocus).tvFieldNavigation(if(s.query.isNotEmpty()) clearFocus else voiceFocus.takeIf {voiceAvailable}).onFocusChanged {fieldFocused=it.isFocused}.testTag("search-field"),shape=RoundedCornerShape(28.dp))
     Spacer(Modifier.height(4.dp))
-    AnimatedVisibility(
-        visible=s.busy,
-        enter=fadeIn(tween(150))+expandVertically(tween(200),expandFrom=Alignment.Top),
-        exit=fadeOut(tween(100))+shrinkVertically(tween(180),shrinkTowards=Alignment.Top),
-    ) {LoadingIndicator(appText(R.string.watch_searching))}
     if(s.metadata.isNotEmpty()) {
         Box(if(tv) Modifier else Modifier.softEntrance("search-tabs",offset=0.dp)) {
             WatchTabs(listOf(catalogTabLabel,releasesTabLabel),if(releasesTab) releasesTabLabel else catalogTabLabel,tv) {
@@ -1258,6 +1268,12 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     }
     LazyColumn(Modifier.weight(1f).then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup().tvPaneEntrance(releasesTab) else Modifier),
         state=listState,verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
+        if (!awaitingQuery && s.busy && s.metadata.isEmpty() && s.results.isEmpty()) item {
+            val label = appText(R.string.watch_searching)
+            if (s.config.metadataProvider == "tmdb" && !releasesTab && !rawSearch) {
+                MediaSkeleton(label, columns = posterColumns)
+            } else ListSkeleton(label)
+        }
         if(s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
         if(!s.busy&&!awaitingQuery&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
             val noResults = s.message==appText(R.string.watch_no_results_change_your_search_query)
@@ -1492,8 +1508,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val releaseScroll=rememberLazyListState()
     if(s.busy&&s.results.isEmpty()) {
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            LoadingIndicator(appText(R.string.watch_finding_releases))
             Action(appText(R.string.watch_cancel),tv,secondary=true) {model.back()}
+            ListSkeleton(appText(R.string.watch_finding_releases))
         }
         return
     }
@@ -1600,7 +1616,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }}
     val scrollingHeader=!tv||detailHeader!=null
     val entrance=if(!tv&&detailHeader==null) Modifier.softEntrance("releases-loaded",offset=4.dp) else Modifier
-    val showActions=!tv&&releases.isNotEmpty()
+    val directSeriesDownload = s.episodeDownload && s.releaseSeason != null
+    val showActions = !tv && releases.isNotEmpty() && !directSeriesDownload
     val navigationClearance=LocalFloatingNavigationClearance.current
     Column(entrance,verticalArrangement=Arrangement.spacedBy(12.dp)) {
         if(!scrollingHeader) header()
@@ -1616,7 +1633,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)
-                        else if (s.episodeDownload && s.releaseEpisode != null)
+                        else if (directSeriesDownload && !s.config.demo)
                             model.playRelease(r, s.releaseSeason, download = true)
                     }
                 }
@@ -1634,7 +1651,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if(collectionsExpanded) items(collections,key={it.id}) {releaseRow(it)}
             if(sourceStatus!=null) item {Box(Modifier.padding(horizontal=detailInset)) {sourceStatus()}}
             else if(searchPending) item(key="release-search-progress") {
-                LoadingIndicator(appText(R.string.watch_finding_releases),Modifier.padding(horizontal=detailInset))
+                if (allReleases.isEmpty()) ListSkeleton(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset))
+                else LoadingIndicator(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset))
             }
             else if(s.more||pageCursor!=null||s.loadingMore) item(key=releasePageFooter(pageCursor)) {
                 Box(Modifier.padding(horizontal=detailInset)) {ReleasePageAction(s.copy(nextReleaseCursor=pageCursor),tv,onLoadMore,onRetrySearch)}
@@ -1662,7 +1680,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if (s.episodeDownload || s.episodeTargetId != null) {
                 val download = s.episodeDownload
                 val available = if (download) !s.config.demo else target?.id == s.episodeTargetId && remote.canLaunch
-                Action(if (download && s.releaseEpisode == null && s.releaseSeason != null) appText(R.string.watch_download_season) else if (download) appText(R.string.watch_download) else appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth().testTag("source-continue"),
+                Action(appText(if (download) R.string.watch_download else R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth().testTag("source-continue"),
                     enabled=selected!=null && available, icon=if (download) Icons.Outlined.FileDownload else Icons.Outlined.Cast) {
                     val current = model.remote.value
                     if (selected!=null && (download || current.canLaunch && current.profileKey==s.config.profileKey && current.target?.id==s.episodeTargetId))
@@ -1725,7 +1743,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var queueing by remember { mutableStateOf(false) }
     val handle=s.handle
     val release=s.selected
-    var showDownloadSheet by rememberSaveable(handle?.hash) { mutableStateOf(s.episodeDownload && s.releaseEpisode == null) }
+    var showDownloadSheet by rememberSaveable(handle?.hash) { mutableStateOf(s.episodeDownload) }
     var launching by remember(handle?.hash) {mutableStateOf(false)}
     var launchError by remember(handle?.hash) {mutableStateOf("")}
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -1954,6 +1972,19 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             onDismiss = { showDownloadSheet = false },
             onChange = { model.back() },
         ) { enqueue { it.enqueueSeason(s.config, release, handle, seasonToDownload, s.selectedMetadata) } }
+    } else if (!tv && showDownloadSheet && s.episodeDownload && s.releaseEpisode != null &&
+        requestedFile != null && handle != null && release != null) {
+        val size = sizeLabel(requestedFile.size)
+        DownloadConfirmation(
+            title = appText(R.string.watch_download_episode_1, s.releaseEpisode),
+            summary = s.selectedMetadata?.title ?: release.displayTitle(),
+            quality = listOf(release.resolution, size).joinToString(" · "),
+            warning = downloadError.takeIf { it.isNotBlank() },
+            confirmLabel = appText(R.string.watch_download_size, size),
+            tag = "confirm-episode-download", enabled = !queueing,
+            onDismiss = { showDownloadSheet = false },
+            onChange = model::back,
+        ) { enqueue { it.enqueue(s.config, release, handle, requestedFile, s.selectedMetadata) } }
     } else if (showDownloadSheet && s.episodeDownload && s.releaseSeason == null && !selectingEpisodes &&
         handle != null && release != null && videos.count { it.canDownload } == 1 && downloadFiles.size == 1) {
         val movie = downloadFiles.single()
@@ -2074,7 +2105,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             LazyColumn(Modifier.weight(1f).testTag("file-list")
                 .then(if(tv) Modifier.focusRequester(fileListFocus).focusGroup() else Modifier),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp)) {
                 if(!tv)item {header()}
-                if(indexed==null) item {LoadingIndicator(appText(R.string.watch_preparing_file_list))}
+                if(indexed==null) item {ListSkeleton(appText(R.string.watch_preparing_file_list))}
                 else if(visibleFiles.isEmpty())item {Empty(appText(R.string.watch_no_files_for_the_selected_season_or),appText(R.string.watch_try_another_season_or_show_all_episodes),tv,appText(R.string.watch_show_all_episodes)){season=null;episode=null;selection=null}}
                 items(visibleFiles,key={it.serverFileId}) {f->
                     Box(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220))) {
@@ -2295,7 +2326,7 @@ private fun DownloadConfirmation(
         LibraryOverviewHeading(section, model, tv, restore == section.route, onOpen = { opened = section.route })
     }
     val continueHint: @Composable () -> Unit = {
-        if (library == null) LoadingIndicator(appText(R.string.watch_loading_library))
+        if (library == null) ListSkeleton(appText(R.string.watch_loading_library), rows = 2, thumbnail = true)
         else EmptyStateHint(
             appText(R.string.watch_keep_watching),
             appText(if (state.config.managed) R.string.watch_movies_and_series_you_start_watching_will
@@ -2306,7 +2337,9 @@ private fun DownloadConfirmation(
     val watchLaterCards: @Composable (Modifier, Dp) -> Unit = { modifier, spacing ->
         if (watchLater.isNotEmpty()) LibraryPreviewRow(watchLater, columns = 3, gap = spacing, modifier = modifier) {
             key(it.key) { preview(it, LibrarySection.WatchLater, null) }
-        } else if (library != null) EmptyStateHint(
+        } else if (library == null) {
+            MediaSkeleton(appText(R.string.watch_loading_library), columns = 3, modifier = modifier, gap = spacing)
+        } else EmptyStateHint(
             appText(R.string.watch_save_a_movie_or_series_for_later), appText(R.string.watch_add_to_watchlist_hint),
             Icons.Outlined.BookmarkBorder,
         )
@@ -2353,7 +2386,7 @@ private fun DownloadConfirmation(
 
             item { Box(Modifier.padding(top = sectionGap)) { heading(LibrarySection.Top) } }
             when {
-                ratings == null -> item { LoadingIndicator(appText(R.string.watch_loading_ratings)) }
+                ratings == null -> item { MediaSkeleton(appText(R.string.watch_loading_ratings), columns = 3) }
                 ratings?.isFailure == true -> item { OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true) }
                 top.isEmpty() -> item {
                     EmptyStateHint(
@@ -2421,7 +2454,11 @@ private fun DownloadConfirmation(
                 PersonalTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
             }
         } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config, onOpenMovie = model::openDownloadedMovie) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            if(library==null) item {LoadingIndicator(appText(R.string.watch_loading_library))}
+            if(library==null) item {
+                val label = appText(R.string.watch_loading_library)
+                if (bookmarkOnly) MediaSkeleton(label, columns)
+                else ListSkeleton(label, thumbnail = true)
+            }
             else if(filtered.isEmpty()) item { Empty(appText(R.string.watch_nothing_here_yet),if(bookmarkOnly) appText(R.string.watch_save_a_movie_or_series_for_later) else if(!libraryState.config.managed) appText(R.string.watch_direct_connection_does_not_save_viewing_history) else appText(R.string.watch_what_you_watch_will_appear_here),tv,onClick={model.page("search")}) }
             items(cards,key={it.first().key}) {row ->
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {

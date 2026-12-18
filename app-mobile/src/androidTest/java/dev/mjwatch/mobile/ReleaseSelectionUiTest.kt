@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import java.io.File
@@ -37,11 +38,17 @@ class ReleaseSelectionUiTest {
         } finally {db.close()}
     }}
     @get:Rule(order=1) val ui=createAndroidComposeRule<MainActivity>()
-    private fun model():WatchModel {
+    private fun model(searchReady: CompletableDeferred<Unit>? = null):WatchModel {
         lateinit var model:WatchModel
         ui.runOnIdle{model=ViewModelProvider(ui.activity)[WatchModel::class.java]}
         ui.waitUntil(10000){model.state.value.config.profileKey==config.profileKey&&model.scopedLibrary.value.positions.size==2}
-        val repository=object:ReleaseRepository {override suspend fun check()="fixture";override suspend fun search(query:String)=SearchResult(releases)}
+        val repository = object : ReleaseRepository {
+            override suspend fun check() = "fixture"
+            override suspend fun search(query: String): SearchResult {
+                searchReady?.await()
+                return SearchResult(releases)
+            }
+        }
         val gateway=object:StreamGateway {
             override suspend fun check()="fixture"
             override suspend fun add(release:Release)=TorrentHandle("fixture-handle",files,"08ada5a7a6183aae1e09d831df6748d566095a10")
@@ -74,6 +81,23 @@ class ReleaseSelectionUiTest {
             val viewport=ui.onNodeWithTag("file-list").getUnclippedBoundsInRoot()
             row.top>=viewport.top-1.dp&&row.bottom<=viewport.bottom+1.dp
         }
+    }
+    @Test fun searchSkeletonIsReplacedByResults() {
+        val searchReady = CompletableDeferred<Unit>()
+        val model = model(searchReady)
+        try {
+            ui.runOnIdle {
+                model.page("search")
+                model.search("орбита")
+            }
+            awaitNode(hasTestTag("content-skeleton")).assertIsDisplayed()
+            shot("search-skeleton")
+        } finally {
+            searchReady.complete(Unit)
+        }
+        ui.waitUntil(10_000) { !model.state.value.busy && model.state.value.results.size == releases.size }
+        ui.onNodeWithTag("content-skeleton").assertDoesNotExist()
+        awaitNode(hasText(releases.first().title, substring = true)).assertIsDisplayed()
     }
     @Test fun captureReleaseSelection(){
         Assume.assumeTrue(args.getString("releaseReview")!=null)

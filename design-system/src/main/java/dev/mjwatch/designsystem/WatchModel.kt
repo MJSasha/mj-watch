@@ -145,8 +145,20 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             val demo = if (current.config.demo) DemoReleases.items.firstOrNull { it.id == id } else null
             when {
                 demo != null -> open(demo, metadata = null, record = false)
-                id != null && kind != null && id.startsWith("tmdb:") ->
-                    metadata(Metadata(id, shared.title, null, null, kind, shared.year), cache = false, record = false)
+                id != null && kind != null && id.startsWith("tmdb:") -> {
+                    val config = current.config
+                    val namespace = if (config.managed) config.scope else "direct"
+                    val cached = withContext(Dispatchers.IO) {
+                        listOf("$namespace:artwork:$id", "$namespace:detail:$id", "$namespace:$id")
+                            .firstNotNullOfOrNull { key ->
+                                dao.metadata(key)?.let { runCatching { metadataFromJson(it.json) }.getOrNull() }
+                                    ?.takeIf { it.id == id }
+                            }
+                    }
+                    if (state.value.config != config) return@launch
+                    val item = cached ?: Metadata(id, shared.title, null, null, kind, shared.year)
+                    metadata(item, cache = false, record = false)
+                }
                 else -> search(shared.title)
             }
         }
@@ -283,9 +295,17 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         withContext(Dispatchers.IO) { metadataRepository(config).actorFilmography(id) }
 
     suspend fun loadTitleFacts(item: Metadata, config: Config) {
-        if (config.demo || config.metadataProvider != "tmdb" || !item.id.matches(Regex("tmdb:(movie|tv):[0-9]+"))) return
+        if (config.demo || (!config.managed && config.metadataProvider != "tmdb") ||
+            !item.id.matches(Regex("tmdb:(movie|tv):[0-9]+"))
+        ) return
         val detail = try {
-            withContext(Dispatchers.IO) { metadataRepository(config).titleFacts(item.id,withArtwork=true) }
+            withContext(Dispatchers.IO) {
+                val repository = metadataRepository(config)
+                repository.titleFacts(item.id, withArtwork = true)
+                    ?: if (item.overview.isNullOrBlank() || item.poster == null && item.backdrop == null) {
+                        repository.titleFacts(item.id)
+                    } else null
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -296,7 +316,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             if (current.config != config || selected?.id != item.id || current.page != "detail") current
             else current.copy(selectedMetadata = selected.copy(
                 poster = detail.poster ?: selected.poster, backdrop = detail.backdrop ?: selected.backdrop,
-                overview = detail.overview ?: selected.overview, year = detail.year ?: selected.year,
+                overview = detail.overview?.takeIf(String::isNotBlank) ?: selected.overview, year = detail.year ?: selected.year,
                 genre = detail.genre ?: selected.genre, runtimeMinutes = detail.runtimeMinutes ?: selected.runtimeMinutes,
                 logo = detail.logo ?: selected.logo, originalTitle = detail.originalTitle ?: selected.originalTitle,
                 tmdbRating = detail.tmdbRating ?: selected.tmdbRating

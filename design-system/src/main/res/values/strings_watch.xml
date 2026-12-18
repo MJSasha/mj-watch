@@ -597,4 +597,7 @@
     <string name="watch_share_title_link">"Ссылка в MJWatch"</string>
     <string name="watch_share_title_unavailable">"Не удалось открыть меню «Поделиться»"</string>
     <string name="watch_enter_title_to_search">"Введите название. Поиск раздач работает без каталога."</string>
+    <string name="watch_download_series">"Скачать сериал"</string>
+    <string name="watch_choose_season_or_episode">"Выбрать сезон или серию"</string>
+    <string name="watch_download_episode_1">"Скачать серию %1$d"</string>
 </resources>

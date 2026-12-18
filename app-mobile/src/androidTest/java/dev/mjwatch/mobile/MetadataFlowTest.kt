@@ -32,6 +32,21 @@ class MetadataFlowTest {
     Settings(c).save(Config(demo=true,metadataProvider="tmdb"));Settings(c).destination("home")
  }}
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+ @Test fun sharedLinkOpensCachedDescriptionAndPoster() {
+    val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+    val linked = item.copy(id = "tmdb:movie:999999998", poster = "https://image.tmdb.org/t/p/w500/fixture.jpg")
+    runBlocking {
+        model.dao.cacheMetadata("direct:shared-link-fixture", listOf(linked), System.currentTimeMillis(), "direct")
+    }
+    compose.runOnIdle { model.openAppLink(sharedTitleLink(linked.title, linked.id, linked.year)) }
+    compose.waitUntil(10_000) {
+        val state = model.state.value
+        state.page == "detail" && state.selectedMetadata?.id == linked.id
+    }
+    val opened = model.state.value.selectedMetadata
+    Assert.assertEquals(linked.poster, opened?.poster)
+    Assert.assertEquals(linked.overview, opened?.overview)
+ }
  @Test fun portraitPosterFillsCardWidthWithoutLosingItsEdges() {
     val context=InstrumentationRegistry.getInstrumentation().targetContext
     val poster=File.createTempFile("fixture-poster",".png",context.cacheDir)

@@ -131,7 +131,7 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie
             }
             val items = downloads
             if (items == null) item(span = { GridItemSpan(maxLineSpan) }) {
-                LoadingIndicator(appText(R.string.watch_opening_downloads))
+                ListSkeleton(appText(R.string.watch_opening_downloads), thumbnail = true)
             } else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {

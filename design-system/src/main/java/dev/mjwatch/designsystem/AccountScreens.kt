@@ -92,11 +92,14 @@ import org.json.JSONObject
                 modifier=Modifier.size(48.dp)
             ) {Icon(Icons.Outlined.QrCodeScanner,appText(R.string.management_scan_qr_code))}
         }
-        if(managed.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(managed.busy && (s.page != "managed-devices" || managed.data?.has("devices") == true))LinearProgressIndicator(Modifier.fillMaxWidth())
         OperationMessage(managed.message.takeUnless {s.page=="managed-account"&&it==managed.syncMessage}.orEmpty())
         when(s.page) {
             "managed-devices"->{
                 val devices=managed.data?.takeIf {it.has("devices")}?.let {managedDevices(it)}
+                if (devices == null && managed.busy) {
+                    ListSkeleton(appText(R.string.management_refresh_devices), rows = 2)
+                }
                 if(devices?.isEmpty()==true){Text(appText(R.string.management_no_devices_yet));Text(appText(R.string.management_devices_will_appear_after_the_first))}
                 devices?.forEach {device->key(device.id){DeviceRow(device,device.id==managed.me?.optString("deviceId"),s,model,tv){confirm=appText(R.string.management_remove_from_the_list_access_will, (device.name).toString()) to {controller.action("devices/${device.id}","DELETE",reload="devices")}}}}
                 Action(appText(R.string.management_refresh_devices),tv,secondary=true,enabled=!managed.busy){controller.load("devices")}

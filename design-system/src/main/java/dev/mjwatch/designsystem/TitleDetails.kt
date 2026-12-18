@@ -105,8 +105,20 @@ private fun DetailContent(
     val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes && !offlineOnly }, about,
         appText(R.string.watch_releases).takeUnless { offlineOnly }, castTab.takeIf { castTitle != null })
     var selectedTab by rememberSaveable(id) { mutableStateOf(tabs.first()) }
+    var jumpToDownloads by rememberSaveable(id) { mutableStateOf(false) }
+    val episodesTab = appText(R.string.watch_episodes)
     val tab = selectedTab.takeIf { it in tabs } ?: tabs.first()
-    LaunchedEffect(id,s.config,offlineOnly) { if (!offlineOnly) metadata?.let { model.loadTitleFacts(it,s.config) } }
+    var loadingFacts by remember(id, s.config, offlineOnly) {
+        mutableStateOf(metadata != null && !offlineOnly && !s.config.demo &&
+            (s.config.managed || s.config.metadataProvider == "tmdb"))
+    }
+    LaunchedEffect(id, s.config, offlineOnly) {
+        try {
+            if (!offlineOnly) metadata?.let { model.loadTitleFacts(it, s.config) }
+        } finally {
+            loadingFacts = false
+        }
+    }
     val palette=MaterialTheme.colorScheme
     val wide = tv || panelWidth >= 600.dp
     val inset = detailContentInset(wide,panelWidth)
@@ -153,7 +165,11 @@ private fun DetailContent(
         Column {
             DetailHero(
                 s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus,
-                completedEpisode, downloading, offlineOnly
+                completedEpisode, downloading, offlineOnly,
+                onSeriesDownload = if (showEpisodes) ({
+                    jumpToDownloads = true
+                    selectedTab = episodesTab
+                }) else null,
             )
             Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
                 DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
@@ -193,7 +209,8 @@ private fun DetailContent(
                 tab == appText(R.string.watch_episodes) && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,
                     restoreEpisode=restoreEpisode,menuFocus=menuFocus,
                     onFocusPlaced={restoreEpisode=null},
-                    onOpenEpisode={lastEpisode=it},header=header)
+                    onOpenEpisode={lastEpisode=it},header=header,
+                    jumpToDownloads=jumpToDownloads,onDownloadControlsShown={jumpToDownloads=false})
                 tab == appText(R.string.watch_releases) -> DetailSources(s,model,tv,inset,header)
                 tab == castTab && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
                 else -> LazyColumn(
@@ -208,10 +225,18 @@ private fun DetailContent(
                             verticalArrangement=Arrangement.spacedBy(12.dp)
                         ) {
                             Text(appText(R.string.watch_description),style=MaterialTheme.typography.titleLarge)
-                            Text(metadata?.overview?.takeIf { it.isNotBlank() }
-                                ?: if (release?.id?.startsWith("demo:")==true) appText(R.string.watch_mjwatch_demo_clip_a_local_test_video)
-                                else appText(R.string.watch_description_is_unavailable),
-                                color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge)
+                            if (loadingFacts && metadata?.overview.isNullOrBlank()) {
+                                ContentSkeleton(appText(R.string.watch_opening_details)) {
+                                    SkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
+                                    SkeletonBlock(Modifier.fillMaxWidth(.94f).height(12.dp))
+                                    SkeletonBlock(Modifier.fillMaxWidth(.68f).height(12.dp))
+                                }
+                            } else {
+                                Text(metadata?.overview?.takeIf { it.isNotBlank() }
+                                    ?: if (release?.id?.startsWith("demo:")==true) appText(R.string.watch_mjwatch_demo_clip_a_local_test_video)
+                                    else appText(R.string.watch_description_is_unavailable),
+                                    color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge)
+                            }
                             if (release != null && metadata == null && release.title != title) {
                                 Text(appText(R.string.watch_original_title),style=MaterialTheme.typography.titleMedium)
                                 Text(release.title,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -235,7 +260,7 @@ private fun DetailContent(
 private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
     saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
-    completedEpisode: Progress?, downloading: OfflineDownload?, offlineOnly: Boolean
+    completedEpisode: Progress?, downloading: OfflineDownload?, offlineOnly: Boolean, onSeriesDownload: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
@@ -258,6 +283,7 @@ private fun DetailHero(
     var showActions by remember { mutableStateOf(false) }
     val canDownload = !tv && !series && !offlineOnly && !state.config.demo && offline == null && downloading == null &&
         (m != null || r?.let { it.hash != null || !it.magnet.isNullOrBlank() || !it.download.isNullOrBlank() } == true)
+    val canDownloadSeries = !tv && !offlineOnly && !state.config.demo && onSeriesDownload != null
     val canRate = ratingTitle != null && !offlineOnly
     val score = ratingTitle?.let { rated ->
         key(state.config.titleRatingScope, rated.id) {
@@ -268,7 +294,7 @@ private fun DetailHero(
         }
     }
     val demoArt = r?.id?.startsWith("demo:") == true
-    val art = !offlineOnly && (demoArt || (state.config.metadataProvider == "tmdb" && (m?.backdrop != null || m?.poster != null)))
+    val art = !offlineOnly && (demoArt || ((state.config.managed || state.config.metadataProvider == "tmdb") && (m?.backdrop != null || m?.poster != null)))
     val configuration = LocalConfiguration.current
     val minHeight = when {
         !art -> 0.dp
@@ -315,16 +341,16 @@ private fun DetailHero(
                                 tonalElevation = 0.dp,
                                 border = BorderStroke(1.dp, colors.outlineVariant),
                             ) {
-                                if (canDownload) {
+                                if (canDownload || canDownloadSeries) {
                                     TitleMenuAction(
-                                        title = appText(R.string.watch_download_movie),
-                                        subtitle = appText(R.string.watch_title_download_hint),
+                                        title = appText(if (series) R.string.watch_download_series else R.string.watch_download_movie),
+                                        subtitle = appText(if (series) R.string.watch_choose_season_or_episode else R.string.watch_title_download_hint),
                                         icon = Icons.Filled.FileDownload,
-                                        modifier = Modifier.testTag("detail-download-movie"),
+                                        modifier = Modifier.testTag(if (series) "detail-download-series" else "detail-download-movie"),
                                         enabled = !state.busy,
                                         onClick = {
                                             showActions = false
-                                            model.downloadMovie(m, r)
+                                            if (series) onSeriesDownload?.invoke() else model.downloadMovie(m, r)
                                         },
                                     )
                                     HorizontalDivider(Modifier.padding(horizontal = 14.dp))
@@ -608,7 +634,7 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
             when {
                 error.isNotEmpty() -> Text(error,color=MaterialTheme.colorScheme.error)
-                candidates==null -> LoadingIndicator(appText(R.string.watch_finding_releases))
+                candidates==null -> ListSkeleton(appText(R.string.watch_finding_releases))
                 else -> Text(appText(R.string.watch_no_releases_found_yet),color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if(error.isNotEmpty()||candidates!=null) Action(appText(R.string.watch_retry_search),tv,secondary=true,onClick=retrySearch)
