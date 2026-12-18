@@ -51,7 +51,7 @@ class ManagedEpisodesUiTest {
         Assert.assertTrue("The two cards have an actual gutter",first.right<second.left)
         grid.performScrollToNode(hasTestTag("episode-menu-3"))
         ui.onNodeWithTag("episode-menu-3").performClick()
-        ui.onNodeWithText("Сезон 2 · Серия 3").assertIsDisplayed();shot("episode-menu")
+        ui.onNodeWithTag("episode-actions").assertIsDisplayed();shot("episode-menu")
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         ui.onNodeWithTag("episode-3").assertIsDisplayed();shot("episodes")
         ui.onNodeWithTag("episode-menu-3").performClick()

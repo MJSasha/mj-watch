@@ -1,6 +1,6 @@
 package dev.mjwatch.designsystem
 
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -10,10 +10,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -22,27 +32,34 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private val LocalSkeletonSweep = staticCompositionLocalOf<State<Float>?> { null }
+
+@Composable
+private fun rememberSkeletonSweep(): State<Float> =
+    rememberInfiniteTransition(label = "Content loading").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1550, easing = LinearEasing)),
+        label = "Placeholder highlight",
+    )
+
 @Composable
 internal fun ContentSkeleton(
     label: String,
     modifier: Modifier = Modifier,
+    gap: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val transition = rememberInfiniteTransition(label = "Content loading")
-    val opacity = transition.animateFloat(
-        initialValue = 1f,
-        targetValue = .72f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-        label = "Placeholder opacity",
-    )
-    Column(
-        modifier.fillMaxWidth().testTag("content-skeleton").semantics {
-            contentDescription = label
-            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-        }.graphicsLayer { alpha = opacity.value },
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        content = content,
-    )
+    CompositionLocalProvider(LocalSkeletonSweep provides rememberSkeletonSweep()) {
+        Column(
+            modifier.fillMaxWidth().testTag("content-skeleton").semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+            },
+            verticalArrangement = Arrangement.spacedBy(gap),
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -52,10 +69,30 @@ internal fun SkeletonBlock(
     highlight: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    Box(modifier.background(
-        if (highlight) colors.onSurface.copy(alpha = .13f) else colors.surfaceContainerHighest,
-        shape,
-    ))
+    val sweep = LocalSkeletonSweep.current
+    val base = if (highlight) colors.onSurface.copy(alpha = .13f) else colors.surfaceContainerHighest
+    val sweepColor = colors.onSurface.copy(alpha = .23f)
+    Box(modifier.clip(shape).drawWithCache {
+        val bandWidth = (size.width * .72f).coerceAtLeast(1f)
+        val brush = Brush.horizontalGradient(
+            listOf(Color.Transparent, sweepColor, Color.Transparent),
+            endX = bandWidth,
+        )
+        onDrawBehind {
+            drawRect(base)
+            if (sweep != null) clipRect {
+                val x = (size.width + bandWidth) * sweep.value - bandWidth
+                translate(left = x) { drawRect(brush, size = Size(bandWidth, size.height)) }
+            }
+        }
+    })
+}
+
+@Composable
+internal fun ArtworkSkeleton(modifier: Modifier) {
+    CompositionLocalProvider(LocalSkeletonSweep provides rememberSkeletonSweep()) {
+        SkeletonBlock(modifier.testTag("artwork-loading"), RectangleShape)
+    }
 }
 
 @Composable
@@ -90,19 +127,27 @@ internal fun ListSkeleton(
     modifier: Modifier = Modifier,
     rows: Int = 3,
     thumbnail: Boolean = false,
+    rowHeight: Dp = 72.dp,
+    badges: Boolean = false,
+    gap: Dp = 12.dp,
 ) {
-    ContentSkeleton(label, modifier) {
+    ContentSkeleton(label, modifier, gap = gap) {
         repeat(rows) { index ->
             Row(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium)
+                Modifier.fillMaxWidth().heightIn(min = rowHeight)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
                     .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (thumbnail) SkeletonBlock(Modifier.size(width = 38.dp, height = 52.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SkeletonBlock(Modifier.fillMaxWidth(if (index == 1) .64f else .88f).height(14.dp))
-                    SkeletonBlock(Modifier.fillMaxWidth(.38f).height(10.dp))
+                    SkeletonBlock(Modifier.fillMaxWidth(if (index == 1) .64f else .88f).height(16.dp))
+                    if (badges) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SkeletonBlock(Modifier.size(36.dp, 19.dp))
+                        SkeletonBlock(Modifier.size(44.dp, 19.dp))
+                        SkeletonBlock(Modifier.size(58.dp, 19.dp))
+                    } else SkeletonBlock(Modifier.fillMaxWidth(.38f).height(12.dp))
                 }
             }
         }

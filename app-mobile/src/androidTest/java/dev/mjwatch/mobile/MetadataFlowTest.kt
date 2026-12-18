@@ -17,9 +17,13 @@ import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
 import org.junit.*
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 /** Synthetic cached TMDB-shaped data; no real metadata credentials or network requests. */
 @RunWith(AndroidJUnit4::class)
@@ -32,6 +36,39 @@ class MetadataFlowTest {
     Settings(c).save(Config(demo=true,metadataProvider="tmdb"));Settings(c).destination("home")
  }}
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+ @Test fun heroArtworkShowsSkeletonUntilTheImageArrives() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val context = instrumentation.targetContext
+    val visualReview = InstrumentationRegistry.getArguments().getString("visualReview") == "true"
+    MockWebServer().use { server ->
+        val bitmap = Bitmap.createBitmap(80, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.MAGENTA) }
+        val png = java.io.ByteArrayOutputStream()
+        Assert.assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, png))
+        bitmap.recycle()
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/png")
+            .setBody(Buffer().write(png.toByteArray())).setBodyDelay(2500, TimeUnit.MILLISECONDS))
+        server.start()
+        val endpoint = server.url("/").toString()
+        runBlocking {
+            Settings(context).save(Config(demo = true, metadataProvider = "tmdb", torrServer = endpoint, localHttp = true))
+        }
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(10_000) { model.state.value.config.torrServer.trimEnd('/') == endpoint.trimEnd('/') }
+        val title = item.copy(poster = server.url("/poster.png").toString())
+        compose.runOnIdle { model.metadata(title, cache = false) }
+        val skeleton = compose.onNodeWithTag("artwork-loading", useUnmergedTree = true)
+        skeleton.assertIsDisplayed()
+        if (visualReview) {
+            Assert.assertTrue(UiDevice.getInstance(instrumentation).takeScreenshot(
+                File(context.getExternalFilesDir(null), "artwork-skeleton-review.png"),
+            ))
+        }
+        Assert.assertEquals("/poster.png", server.takeRequest(5, TimeUnit.SECONDS)?.path)
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("artwork-loading", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+ }
  @Test fun sharedLinkOpensCachedDescriptionAndPoster() {
     val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
     val linked = item.copy(id = "tmdb:movie:999999998", poster = "https://image.tmdb.org/t/p/w500/fixture.jpg")
@@ -190,10 +227,19 @@ class MetadataFlowTest {
     val second = compose.onNodeWithTag("episode-2").getUnclippedBoundsInRoot()
     Assert.assertEquals(first.top.value, second.top.value, 1f)
     Assert.assertTrue(first.right <= second.left)
+    compose.onNodeWithTag("episode-download").assertDoesNotExist()
     compose.onNodeWithTag("episode-menu-2").performClick()
-    compose.onNodeWithText("Сезон 1 · Серия 2").assertIsDisplayed()
-    compose.onNodeWithText("Скачать").assertExists()
-    androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+    compose.onNodeWithTag("episode-actions").assertIsDisplayed()
+    compose.onNode(hasTestTag("episode-download") and hasAnyAncestor(isPopup())).assertIsDisplayed()
+    compose.onNodeWithTag("episode-sources").assertIsDisplayed()
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device = UiDevice.getInstance(instrumentation)
+    if (InstrumentationRegistry.getArguments().getString("visualReview") == "true") {
+        val screenshot = File(instrumentation.targetContext.getExternalFilesDir(null), "episode-actions-review.png")
+        Assert.assertTrue(device.takeScreenshot(screenshot))
+    }
+    device.pressBack()
+    compose.onNodeWithTag("episode-actions").assertDoesNotExist()
     compose.onNodeWithTag("episode-2").assertIsDisplayed()
  }
 }

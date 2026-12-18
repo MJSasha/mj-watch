@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil.imageLoader
 import dev.mjwatch.core.*
 import dev.mjwatch.playback.PlaybackActivity
 import dev.mjwatch.playback.PlaybackEpisode
@@ -130,9 +130,8 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie
                 Text(listError, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             val items = downloads
-            if (items == null) item(span = { GridItemSpan(maxLineSpan) }) {
-                ListSkeleton(appText(R.string.watch_opening_downloads), thumbnail = true)
-            } else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (items == null) items(3) { DownloadCardSkeleton() }
+            else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.FileDownload, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
@@ -173,6 +172,28 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie
 }
 
 @Composable
+private fun DownloadCardSkeleton() {
+    ContentSkeleton(
+        appText(R.string.watch_opening_downloads),
+        Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium).padding(16.dp),
+        gap = 10.dp,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SkeletonBlock(Modifier.size(60.dp, 86.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SkeletonBlock(Modifier.fillMaxWidth(.75f).height(18.dp))
+                SkeletonBlock(Modifier.fillMaxWidth(.52f).height(14.dp))
+            }
+        }
+        SkeletonBlock(Modifier.fillMaxWidth(.38f).height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SkeletonBlock(Modifier.size(112.dp, 52.dp), MaterialTheme.shapes.medium)
+            SkeletonBlock(Modifier.size(104.dp, 48.dp), MaterialTheme.shapes.medium)
+        }
+    }
+}
+
+@Composable
 private fun DownloadPoster(store: OfflineDownloads, config: Config, items: List<OfflineDownload>, offline: Boolean) {
     val ids = items.map { it.id }
     val poster by produceState<java.io.File?>(null, config, ids, offline, items.map { it.state }) {
@@ -181,8 +202,11 @@ private fun DownloadPoster(store: OfflineDownloads, config: Config, items: List<
     Box(Modifier.size(60.dp, 86.dp).clip(MaterialTheme.shapes.small)
         .background(MaterialTheme.colorScheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
         Icon(Icons.Outlined.Movie, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (poster != null) AsyncImage(model = poster, contentDescription = null,
-            modifier = Modifier.fillMaxSize().testTag("offline-poster"), contentScale = ContentScale.Crop)
+        poster?.let { file ->
+            LoadingArtworkImage(model = file,
+                modifier = Modifier.fillMaxSize().testTag("offline-poster"), contentScale = ContentScale.Crop,
+                imageLoader = LocalContext.current.imageLoader)
+        }
     }
 }
 

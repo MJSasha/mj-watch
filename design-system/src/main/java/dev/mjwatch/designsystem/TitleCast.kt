@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
 import dev.mjwatch.core.CastMember
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.HttpFailure
@@ -70,7 +69,7 @@ internal fun TitleCast(
                 }
                 Box(Modifier.padding(horizontal = inset)) {
                     CreditsStatus(cast, appText(R.string.watch_loading_cast), appText(R.string.watch_cast_is_unavailable),
-                        message, tv) { attempt++ }
+                        message, tv, columns) { attempt++ }
                 }
             }
             items(rows, key = { it.first().id }) { row ->
@@ -102,7 +101,7 @@ private fun ActorCard(actor: CastMember, tv: Boolean, modifier: Modifier, onClic
                 Box(artwork.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Person, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     actor.profile?.let { profile ->
-                        AsyncImage(profile, null, LocalImages.current, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        LoadingArtworkImage(profile, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
                 }
             }
@@ -189,10 +188,11 @@ private fun CreditsStatus(
     empty: String,
     error: String,
     tv: Boolean,
+    columns: Int = if (tv) 4 else 3,
     retry: () -> Unit,
 ) {
     when {
-        result == null -> MediaSkeleton(loading, columns = if (tv) 4 else 3)
+        result == null -> MediaSkeleton(loading, columns)
         result.isFailure -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(error, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Action(appText(R.string.watch_retry_loading), tv, secondary = true, onClick = retry)

@@ -1272,7 +1272,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
             val label = appText(R.string.watch_searching)
             if (s.config.metadataProvider == "tmdb" && !releasesTab && !rawSearch) {
                 MediaSkeleton(label, columns = posterColumns)
-            } else ListSkeleton(label)
+            } else ListSkeleton(label, rowHeight = 88.dp, badges = true)
         }
         if(s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
         if(!s.busy&&!awaitingQuery&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
@@ -1509,7 +1509,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     if(s.busy&&s.results.isEmpty()) {
         Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
             Action(appText(R.string.watch_cancel),tv,secondary=true) {model.back()}
-            ListSkeleton(appText(R.string.watch_finding_releases))
+            ListSkeleton(appText(R.string.watch_finding_releases), rowHeight = 88.dp, badges = true, gap = 10.dp)
         }
         return
     }
@@ -1651,7 +1651,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             if(collectionsExpanded) items(collections,key={it.id}) {releaseRow(it)}
             if(sourceStatus!=null) item {Box(Modifier.padding(horizontal=detailInset)) {sourceStatus()}}
             else if(searchPending) item(key="release-search-progress") {
-                if (allReleases.isEmpty()) ListSkeleton(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset))
+                if (allReleases.isEmpty()) ListSkeleton(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset), rowHeight = 88.dp, badges = true, gap = 10.dp)
                 else LoadingIndicator(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset))
             }
             else if(s.more||pageCursor!=null||s.loadingMore) item(key=releasePageFooter(pageCursor)) {
@@ -2105,7 +2105,10 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             LazyColumn(Modifier.weight(1f).testTag("file-list")
                 .then(if(tv) Modifier.focusRequester(fileListFocus).focusGroup() else Modifier),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp)) {
                 if(!tv)item {header()}
-                if(indexed==null) item {ListSkeleton(appText(R.string.watch_preparing_file_list))}
+                if(indexed==null) item {
+                    ListSkeleton(appText(R.string.watch_preparing_file_list), thumbnail = !selectingEpisodes,
+                        rowHeight = if (selectingEpisodes) 82.dp else 96.dp, badges = true, gap = 10.dp)
+                }
                 else if(visibleFiles.isEmpty())item {Empty(appText(R.string.watch_no_files_for_the_selected_season_or),appText(R.string.watch_try_another_season_or_show_all_episodes),tv,appText(R.string.watch_show_all_episodes)){season=null;episode=null;selection=null}}
                 items(visibleFiles,key={it.serverFileId}) {f->
                     Box(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220))) {

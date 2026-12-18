@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package dev.mjwatch.designsystem
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import dev.mjwatch.core.appText
 
 import androidx.compose.animation.animateColorAsState
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
+import coil.ImageLoader
 import coil.request.ImageRequest
 import dev.mjwatch.core.*
 import kotlinx.coroutines.delay
@@ -241,7 +245,7 @@ import kotlin.math.roundToInt
                 val useBackdrop = uri == background
                 val context=LocalContext.current
                 val request=remember(context,uri) {ImageRequest.Builder(context).data(uri).crossfade(220).build()}
-                AsyncImage(model=request,imageLoader=LocalImages.current,contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=if(useBackdrop) ContentScale.Crop else ContentScale.Fit,alignment=alignment ?: if(useBackdrop) BiasAlignment(.38f,0f) else Alignment.Center,
+                LoadingArtworkImage(model=request,modifier=Modifier.fillMaxSize(),contentScale=if(useBackdrop) ContentScale.Crop else ContentScale.Fit,alignment=alignment ?: if(useBackdrop) BiasAlignment(.38f,0f) else Alignment.Center,
                     onError = {
                         if (uri == primary && fallback != null) primaryFailed = true
                         else showFallback = true
@@ -250,6 +254,47 @@ import kotlin.math.roundToInt
         }
     }
 }
+
+@Composable
+internal fun LoadingArtworkImage(
+    model: Any,
+    modifier: Modifier,
+    contentScale: ContentScale,
+    alignment: Alignment = Alignment.Center,
+    imageLoader: ImageLoader = LocalImages.current,
+    onError: () -> Unit = {},
+) {
+    var loading by remember(model, imageLoader) { mutableStateOf(true) }
+    val context = LocalContext.current
+    val request = remember(context, model) {
+        if (model is ImageRequest) model
+        else ImageRequest.Builder(context).data(model).crossfade(220).build()
+    }
+    Box(modifier) {
+        AnimatedVisibility(
+            visible = loading,
+            modifier = Modifier.matchParentSize(),
+            exit = fadeOut(tween(180)),
+        ) {
+            ArtworkSkeleton(Modifier.fillMaxSize())
+        }
+        AsyncImage(
+            model = request,
+            imageLoader = imageLoader,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = contentScale,
+            alignment = alignment,
+            onLoading = { loading = true },
+            onSuccess = { loading = false },
+            onError = {
+                loading = false
+                onError()
+            },
+        )
+    }
+}
+
 @Composable internal fun ArtScrim(modifier:Modifier=Modifier,horizontal:Boolean=false) {
     Box(modifier.background(if(horizontal) Brush.horizontalGradient(0f to Color(0xE80C0E15),.6f to Color(0x330C0E15),1f to Color.Transparent) else Brush.verticalGradient(0f to Color.Transparent,.45f to Color.Transparent,1f to Color(0xFF0C0E15))))
 }

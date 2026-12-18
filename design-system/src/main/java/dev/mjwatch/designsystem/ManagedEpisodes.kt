@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import dev.mjwatch.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +87,6 @@ private fun episodeStill(path: String, config: Config): String? {
     return path.takeIf { it.matches(Regex("/[A-Za-z0-9._-]+")) }?.let { "https://image.tmdb.org/t/p/w500$it" }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ManagedEpisodes(
     item: Metadata, config: Config, model: WatchModel, tv: Boolean, progress: List<Progress> = emptyList(),
     restoreEpisode: Int?, menuFocus: FocusRequester,
@@ -270,8 +269,34 @@ private fun episodeStill(path: String, config: Config): String? {
                                 }
                                 else Modifier
                             EpisodeTile(item, episode, position, catalog.demo, tv, tileWidth, Modifier.weight(1f).then(navigation),
+                                menuExpanded = menu == episode,
                                 onMenu = { menu = episode },
-                                onDownload = if (!tv && !config.demo && season != null) ({ releases(episode, download = true) }) else null,
+                                onDismissMenu = { menu = null },
+                                menuContent = {
+                                    if (position != null && !position.completed && position.positionMs > 0) {
+                                        TitleMenuAction(appText(R.string.watch_continue), time(position.positionMs),
+                                            Icons.Outlined.PlayArrow, Modifier) {
+                                            menu = null
+                                            model.resume(position)
+                                        }
+                                        HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                                    }
+                                    TitleMenuAction(appText(R.string.watch_releases), appText(R.string.watch_choose_release),
+                                        Icons.Outlined.Tune, Modifier.testTag("episode-sources")) { releases(episode) }
+                                    HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                                    TitleMenuAction(appText(R.string.watch_download), appText(R.string.watch_title_download_hint),
+                                        Icons.Filled.FileDownload, Modifier.testTag("episode-download"), enabled = !config.demo) {
+                                        releases(episode, download = true)
+                                    }
+                                    HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                                    TitleMenuAction(appText(R.string.watch_watch_on_tv), null, Icons.Outlined.Cast, Modifier) {
+                                        menu = null
+                                        val receiver = model.remote.value
+                                        if (receiver.canLaunch && receiver.profileKey == config.profileKey) {
+                                            season?.let { model.watchAutomatically(item, season = it, episode = episode.number, onTv = true) }
+                                        } else connectFor = episode
+                                    }
+                                },
                                 onPlay = {
                                     if (position != null && !position.completed && position.positionMs > 0) {
                                         if (tv) onOpenEpisode(episode.number)
@@ -288,38 +313,26 @@ private fun episodeStill(path: String, config: Config): String? {
             }
         }
     }
-    menu?.let { episode ->
+    if (tv) menu?.let { episode ->
         val position = positions[EpisodeNumber(season, episode.number)]
-        val actions: @Composable () -> Unit = {
-            if (position != null && !position.completed && position.positionMs > 0) {
-                Action(appText(R.string.watch_continue), tv, Modifier.fillMaxWidth(), icon = Icons.Outlined.PlayArrow) { menu = null; if (tv) onOpenEpisode(episode.number); model.resume(position) }
-            }
-            Action(appText(R.string.watch_releases), tv, Modifier.fillMaxWidth().testTag("episode-sources"), secondary = true, icon = Icons.Outlined.Tune) { releases(episode) }
-            if (!tv) {
-                Action(appText(R.string.watch_download), false, Modifier.fillMaxWidth(), enabled = !config.demo, secondary = true, icon = Icons.Outlined.FileDownload) {
-                    releases(episode, download = true)
-                }
-                Action(appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth(), secondary = true, icon = Icons.Outlined.Cast) {
-                    val receiver = model.remote.value
-                    if (receiver.canLaunch && receiver.profileKey == config.profileKey) {
-                        menu = null
-                        season?.let { model.watchAutomatically(item, season = it, episode = episode.number, onTv = true) }
+        AlertDialog(
+            onDismissRequest = { menu = null },
+            title = { Text(episode.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (position != null && !position.completed && position.positionMs > 0) {
+                        Action(appText(R.string.watch_continue), true, Modifier.fillMaxWidth(), icon = Icons.Outlined.PlayArrow) {
+                            menu = null
+                            onOpenEpisode(episode.number)
+                            model.resume(position)
+                        }
                     }
-                    else { menu = null; connectFor = episode }
+                    Action(appText(R.string.watch_releases), true, Modifier.fillMaxWidth().testTag("episode-sources"),
+                        secondary = true, icon = Icons.Outlined.Tune) { releases(episode) }
                 }
-            }
-        }
-        if (tv) AlertDialog(onDismissRequest = { menu = null }, title = { Text(episode.name) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { actions() } },
-            confirmButton = { TextButton(onClick = { menu = null }) { Text(appText(R.string.watch_close)) } })
-        else ModalBottomSheet(onDismissRequest = { menu = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(appText(R.string.watch_season_1_episode_2, season, episode.number), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(episode.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                actions()
-            }
-        }
+            },
+            confirmButton = { TextButton(onClick = { menu = null }) { Text(appText(R.string.watch_close)) } },
+        )
     }
     connectFor?.let { episode ->
         TargetSheet(model.state.value, model, onDismiss = { connectFor = null }, onConnected = {
@@ -330,7 +343,8 @@ private fun episodeStill(path: String, config: Config): String? {
 }
 
 @Composable private fun EpisodeTile(item: Metadata, episode: Episode, position: Progress?, demo: Boolean, tv: Boolean,
-    tileWidth: Dp, modifier: Modifier, onMenu: () -> Unit, onDownload: (() -> Unit)?, onPlay: () -> Unit) {
+    tileWidth: Dp, modifier: Modifier, menuExpanded: Boolean, onMenu: () -> Unit, onDismissMenu: () -> Unit,
+    menuContent: @Composable ColumnScope.() -> Unit, onPlay: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val number = episode.number
     val elapsed = position?.positionMs?.coerceAtLeast(0) ?: 0
@@ -370,18 +384,14 @@ private fun episodeStill(path: String, config: Config): String? {
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(number.toString().padStart(2, '0'), color = badgeInk, fontSize = 14.sp,
                             lineHeight = 18.sp, fontWeight = FontWeight.Bold)
-                        if (watched && (onDownload == null || tileWidth >= 160.dp)) Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = badgeInk)
+                        if (watched) Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = badgeInk)
                     }
-                    if (!tv) Row(Modifier.align(Alignment.TopEnd)) {
-                        if (onDownload != null) IconButton(onClick = onDownload,
-                            modifier = Modifier.testTag("episode-download-$number")) {
-                            Icon(Icons.Outlined.FileDownload, appText(R.string.watch_download_episode_1, number),
-                                Modifier.background(Color(0xCC161B24), CircleShape).padding(4.dp), tint = Color.White)
-                        }
+                    if (!tv) Box(Modifier.align(Alignment.TopEnd)) {
                         IconButton(onClick = onMenu, modifier = Modifier.testTag("episode-menu-$number")) {
                             Icon(Icons.Outlined.MoreVert, appText(R.string.watch_episode_1_actions, number),
                                 Modifier.background(Color(0xCC161B24), CircleShape).padding(4.dp), tint = Color.White)
                         }
+                        TitleActionsMenu(menuExpanded, onDismissMenu, Modifier.testTag("episode-actions"), content = menuContent)
                     }
                 },
                 progress = if (continuing && total > 0) {{
@@ -399,7 +409,7 @@ private fun episodeStill(path: String, config: Config): String? {
                             null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                     } else {
                         Icon(Icons.Outlined.Movie, null, Modifier.align(Alignment.Center).size(28.dp), tint = colors.onSurfaceVariant)
-                        if (image != null) AsyncImage(model = image, imageLoader = LocalImages.current, contentDescription = null,
+                        if (image != null) LoadingArtworkImage(model = image,
                             modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
                     }
                 }

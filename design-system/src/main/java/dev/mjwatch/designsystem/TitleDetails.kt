@@ -332,14 +332,11 @@ private fun DetailHero(
                                 .testTag("detail-more")) {
                                 Icon(Icons.Outlined.MoreVert, appText(R.string.watch_title_more_actions))
                             }
-                            DropdownMenu(
+                            TitleActionsMenu(
                                 expanded = showActions,
                                 onDismissRequest = { showActions = false },
-                                modifier = Modifier.width(240.dp).testTag("detail-actions"),
-                                shape = RoundedCornerShape(20.dp),
-                                containerColor = if (art) Color(0xFF202A34) else colors.surfaceContainerHigh,
-                                tonalElevation = 0.dp,
-                                border = BorderStroke(1.dp, colors.outlineVariant),
+                                modifier = Modifier.testTag("detail-actions"),
+                                onArtwork = art,
                             ) {
                                 if (canDownload || canDownloadSeries) {
                                     TitleMenuAction(
@@ -502,9 +499,30 @@ private fun shareTitle(context: Context, title: String, metadata: Metadata?, rel
 }
 
 @Composable
-private fun TitleMenuAction(
+internal fun TitleActionsMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    onArtwork: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier.width(240.dp),
+        shape = RoundedCornerShape(20.dp),
+        containerColor = if (onArtwork) Color(0xFF202A34) else colors.surfaceContainerHigh,
+        tonalElevation = 0.dp,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        content = content,
+    )
+}
+
+@Composable
+internal fun TitleMenuAction(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     icon: ImageVector,
     modifier: Modifier,
     enabled: Boolean = true,
@@ -518,7 +536,7 @@ private fun TitleMenuAction(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, color = titleColor, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = subtitleColor, fontSize = 14.sp, lineHeight = 18.sp)
+                if (subtitle != null) Text(subtitle, color = subtitleColor, fontSize = 14.sp, lineHeight = 18.sp)
             }
         },
         onClick = onClick,
@@ -634,7 +652,7 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
             when {
                 error.isNotEmpty() -> Text(error,color=MaterialTheme.colorScheme.error)
-                candidates==null -> ListSkeleton(appText(R.string.watch_finding_releases))
+                candidates==null -> ListSkeleton(appText(R.string.watch_finding_releases), rowHeight = 88.dp, badges = true)
                 else -> Text(appText(R.string.watch_no_releases_found_yet),color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if(error.isNotEmpty()||candidates!=null) Action(appText(R.string.watch_retry_search),tv,secondary=true,onClick=retrySearch)
