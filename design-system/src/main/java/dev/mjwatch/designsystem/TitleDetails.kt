@@ -1,5 +1,9 @@
 package dev.mjwatch.designsystem
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import dev.mjwatch.core.appText
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -226,7 +230,7 @@ private fun DetailContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
@@ -254,6 +258,7 @@ private fun DetailHero(
     var showActions by remember { mutableStateOf(false) }
     val canDownload = !tv && !series && !offlineOnly && !state.config.demo && offline == null && downloading == null &&
         (m != null || r?.let { it.hash != null || !it.magnet.isNullOrBlank() || !it.download.isNullOrBlank() } == true)
+    val canRate = ratingTitle != null && !offlineOnly
     val score = ratingTitle?.let { rated ->
         key(state.config.titleRatingScope, rated.id) {
             val savedRating by remember(ratings) {
@@ -293,9 +298,9 @@ private fun DetailHero(
                         .background(if(art) Color(0xcf10171c) else colors.surface,CircleShape)) {
                         Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back),tint=colors.onSurface)
                     }
-                    if (!tv && !offlineOnly) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RemoteCastButton(state,model,art)
-                        if (canDownload || ratingTitle != null) Box {
+                    if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!offlineOnly) RemoteCastButton(state,model,art)
+                        Box {
                             IconButton(onClick = { showActions = true }, modifier = Modifier.size(48.dp)
                                 .background(if (art) Color(0xcf10171c) else colors.surface, CircleShape)
                                 .testTag("detail-more")) {
@@ -304,30 +309,49 @@ private fun DetailHero(
                             DropdownMenu(
                                 expanded = showActions,
                                 onDismissRequest = { showActions = false },
-                                modifier = Modifier.width(238.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                containerColor = Color(0xff232a34),
-                                shadowElevation = 8.dp,
-                                border = BorderStroke(1.dp, Color(0xff46515e)),
+                                modifier = Modifier.width(240.dp).testTag("detail-actions"),
+                                shape = RoundedCornerShape(20.dp),
+                                containerColor = if (art) Color(0xFF202A34) else colors.surfaceContainerHigh,
+                                tonalElevation = 0.dp,
+                                border = BorderStroke(1.dp, colors.outlineVariant),
                             ) {
-                                if (canDownload) TitleMenuAction(
-                                    title = appText(R.string.watch_download_movie),
-                                    subtitle = appText(R.string.watch_title_download_hint),
-                                    icon = Icons.Filled.FileDownload,
-                                    modifier = Modifier.testTag("detail-download-movie"),
-                                    enabled = !state.busy,
-                                    onClick = { showActions = false; model.downloadMovie(m, r) },
-                                )
-                                if (canDownload && ratingTitle != null) {
-                                    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = Color(0xff3a4650))
+                                if (canDownload) {
+                                    TitleMenuAction(
+                                        title = appText(R.string.watch_download_movie),
+                                        subtitle = appText(R.string.watch_title_download_hint),
+                                        icon = Icons.Filled.FileDownload,
+                                        modifier = Modifier.testTag("detail-download-movie"),
+                                        enabled = !state.busy,
+                                        onClick = {
+                                            showActions = false
+                                            model.downloadMovie(m, r)
+                                        },
+                                    )
+                                    HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                                 }
-                                if (ratingTitle != null) TitleMenuAction(
-                                    title = rateLabel,
-                                    subtitle = score?.let { appText(R.string.watch_my_rating_1_10, it) }
-                                        ?: appText(R.string.watch_title_rate_hint),
-                                    icon = Icons.Filled.Star,
-                                    modifier = Modifier.testTag("detail-rate").semantics { contentDescription = rateLabel },
-                                    onClick = { showActions = false; editRating = true },
+                                if (canRate) {
+                                    TitleMenuAction(
+                                        title = rateLabel,
+                                        subtitle = score?.let { appText(R.string.watch_my_rating_1_10, it) }
+                                            ?: appText(R.string.watch_title_rate_hint),
+                                        icon = Icons.Filled.Star,
+                                        modifier = Modifier.testTag("detail-rate").semantics { contentDescription = rateLabel },
+                                        onClick = {
+                                            showActions = false
+                                            editRating = true
+                                        },
+                                    )
+                                    HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                                }
+                                TitleMenuAction(
+                                    title = appText(R.string.watch_share_title),
+                                    subtitle = appText(R.string.watch_share_title_link),
+                                    icon = Icons.Outlined.Share,
+                                    modifier = Modifier.testTag("detail-share"),
+                                    onClick = {
+                                        showActions = false
+                                        shareTitle(context, title, m, r)
+                                    },
                                 )
                             }
                         }
@@ -438,6 +462,19 @@ private fun DetailHero(
     }
 }
 
+private fun shareTitle(context: Context, title: String, metadata: Metadata?, release: Release?) {
+    val subject = metadata?.year?.let { "$title ($it)" } ?: title
+    val link = sharedTitleLink(title, metadata?.id ?: release?.id, metadata?.year)
+    val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_SUBJECT, subject)
+        .putExtra(Intent.EXTRA_TEXT, "$subject\n$link")
+    try {
+        context.startActivity(Intent.createChooser(intent, null))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, appText(R.string.watch_share_title_unavailable), Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 private fun TitleMenuAction(
     title: String,
@@ -448,8 +485,9 @@ private fun TitleMenuAction(
     onClick: () -> Unit,
 ) {
     val opacity = if (enabled) 1f else .38f
-    val titleColor = Color(0xfff1f4f6).copy(alpha = opacity)
-    val subtitleColor = Color(0xffbac6cf).copy(alpha = opacity)
+    val colors = MaterialTheme.colorScheme
+    val titleColor = colors.onSurface.copy(alpha = opacity)
+    val subtitleColor = colors.onSurfaceVariant.copy(alpha = opacity)
     DropdownMenuItem(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -458,13 +496,13 @@ private fun TitleMenuAction(
             }
         },
         onClick = onClick,
-        modifier = modifier.heightIn(min = 64.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp).clip(MaterialTheme.shapes.medium),
         leadingIcon = {
             Box(
-                Modifier.size(42.dp).background(Color(0xff173f37), RoundedCornerShape(14.dp)),
+                Modifier.size(42.dp).background(colors.primaryContainer, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, tint = Color(0xff65efd5).copy(alpha = opacity))
+                Icon(icon, null, tint = colors.onPrimaryContainer.copy(alpha = opacity))
             }
         },
         trailingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = subtitleColor) },

@@ -803,6 +803,28 @@ internal fun EmptyStateHint(title: String, message: String, icon: ImageVector) {
     }
 }
 
+@Composable
+private fun SearchStartHint(message: String) {
+    val colors = MaterialTheme.colorScheme
+    val centered = androidx.compose.ui.text.style.TextAlign.Center
+    Column(
+        Modifier.fillMaxWidth().background(colors.surfaceContainerLow, RoundedCornerShape(24.dp))
+            .testTag("search-start-hint").padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier.padding(bottom = 8.dp).size(80.dp).background(colors.primaryContainer, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Outlined.Search, null, Modifier.size(36.dp), tint = colors.onPrimaryContainer)
+        }
+        Text(appText(R.string.watch_find_movie_or_series), Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleLarge, textAlign = centered)
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = centered)
+    }
+}
+
 private val releaseCodecBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:AVC|HEVC|H[ .]?26[45]|x26[45]|AV1)(?![\p{L}\p{N}])""")
 private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)(?![\p{L}\p{N}])""")
 
@@ -1201,6 +1223,8 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     var releasesTab by rememberSaveable {mutableStateOf(false)}
     val catalogTabLabel=appText(R.string.watch_catalog)
     val releasesTabLabel=appText(R.string.watch_releases)
+    val rawSearch=s.config.releaseSearchMode==ReleaseSearchMode.Raw
+    val awaitingQuery=s.query.trim().length < if (rawSearch) 1 else 2
     val showReleases=s.metadata.isEmpty()||releasesTab
     val speedCheck = if (showReleases && !s.config.demo) rememberReleaseSpeedCheck(model, s.config, s.query) else null
     LoadReleasePageOnScroll(listState,s.nextReleaseCursor,s.results,
@@ -1235,7 +1259,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     LazyColumn(Modifier.weight(1f).then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup().tvPaneEntrance(releasesTab) else Modifier),
         state=listState,verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         if(s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
-        if(!s.busy&&s.query.length>=2&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
+        if(!s.busy&&!awaitingQuery&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
             val noResults = s.message==appText(R.string.watch_no_results_change_your_search_query)
             val title = if (noResults) appText(R.string.watch_no_results) else appText(R.string.watch_search_unavailable)
             val hint = if (noResults) appText(R.string.watch_try_a_shorter_title_or_a_different)
@@ -1252,13 +1276,15 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
             } else Empty(title,hint,tv,appText(R.string.watch_change_query)) {model.search("");fieldFocus.requestFocus();keyboard?.show()}
         }
         else if(s.message.isNotEmpty()&&s.metadata.isEmpty()) item {Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})}
-        if(s.query.length<2) item {
+        if(awaitingQuery) item {
+            val hint = appText(if (rawSearch) R.string.watch_enter_title_to_search
+                else R.string.watch_enter_at_least_two_characters_release_search)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                EmptyStateHint(
+                if (tv) EmptyStateHint(
                     appText(R.string.watch_find_movie_or_series),
-                    appText(R.string.watch_enter_at_least_two_characters_release_search),
+                    hint,
                     Icons.Outlined.Search,
-                )
+                ) else SearchStartHint(hint)
                 if (s.config.demo) Action(appText(R.string.watch_try_demo_search), tv, icon = Icons.Outlined.Search, secondary = true) {
                     keyboard?.hide()
                     model.search(DemoReleases.items.first().title)

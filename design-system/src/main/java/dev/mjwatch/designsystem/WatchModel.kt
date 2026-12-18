@@ -130,8 +130,26 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     internal fun consumePartyLink(link: Result<WatchPartyInvitation>) { pendingPartyLink.compareAndSet(link, null) }
 
     fun openAppLink(raw: String) {
-        if (isWatchPartyInvitation(raw)) pendingPartyLink.value = runCatching { decodeWatchPartyInvitation(raw) }
-        else openInvitation(raw)
+        when {
+            isSharedTitleLink(raw) -> decodeSharedTitleLink(raw)?.let(::openSharedTitle)
+            isWatchPartyInvitation(raw) -> pendingPartyLink.value = runCatching { decodeWatchPartyInvitation(raw) }
+            else -> openInvitation(raw)
+        }
+    }
+
+    private fun openSharedTitle(shared: SharedTitle) {
+        viewModelScope.launch {
+            val current = state.first { !it.initializing }
+            val id = shared.id
+            val kind = shared.kind
+            val demo = if (current.config.demo) DemoReleases.items.firstOrNull { it.id == id } else null
+            when {
+                demo != null -> open(demo, metadata = null, record = false)
+                id != null && kind != null && id.startsWith("tmdb:") ->
+                    metadata(Metadata(id, shared.title, null, null, kind, shared.year), cache = false, record = false)
+                else -> search(shared.title)
+            }
+        }
     }
 
     fun openInvitation(raw:String){invitation.open(raw);page("invitation-register")}
@@ -278,6 +296,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             if (current.config != config || selected?.id != item.id || current.page != "detail") current
             else current.copy(selectedMetadata = selected.copy(
                 poster = detail.poster ?: selected.poster, backdrop = detail.backdrop ?: selected.backdrop,
+                overview = detail.overview ?: selected.overview, year = detail.year ?: selected.year,
                 genre = detail.genre ?: selected.genre, runtimeMinutes = detail.runtimeMinutes ?: selected.runtimeMinutes,
                 logo = detail.logo ?: selected.logo, originalTitle = detail.originalTitle ?: selected.originalTitle,
                 tmdbRating = detail.tmdbRating ?: selected.tmdbRating

@@ -20,5 +20,17 @@
  <service android:name="dev.mjwatch.core.OfflineDownloadService" android:exported="false" android:foregroundServiceType="dataSync"/>
  <service android:name="dev.mjwatch.playback.RemotePlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
  <activity android:name=".QrCaptureActivity" android:exported="false" android:screenOrientation="portrait" android:theme="@style/zxing_CaptureTheme"/>
- <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter><intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https" android:host="mjsasha.github.io" android:pathPrefix="/mj-watch/join/"/></intent-filter><intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="mjwatch" android:host="join"/></intent-filter></activity>
+ <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter><intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https" android:host="mjsasha.github.io" android:pathPrefix="/mj-watch/join/"/></intent-filter><intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="mjwatch" android:host="join"/></intent-filter>
+ <intent-filter android:autoVerify="true">
+  <action android:name="android.intent.action.VIEW"/>
+  <category android:name="android.intent.category.DEFAULT"/>
+  <category android:name="android.intent.category.BROWSABLE"/>
+  <data android:scheme="https" android:host="mjsasha.github.io" android:path="/mj-watch/title/"/>
+ </intent-filter>
+ <intent-filter>
+  <action android:name="android.intent.action.VIEW"/>
+  <category android:name="android.intent.category.DEFAULT"/>
+  <category android:name="android.intent.category.BROWSABLE"/>
+  <data android:scheme="mjwatch" android:host="title"/>
+ </intent-filter></activity>
  </application></manifest>

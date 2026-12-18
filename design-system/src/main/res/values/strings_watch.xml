@@ -593,4 +593,8 @@
     <string name="watch_release_speed_poor">низкая</string>
     <string name="watch_release_speed_fair">средняя</string>
     <string name="watch_release_speed_good">хорошая</string>
+    <string name="watch_share_title">"Поделиться"</string>
+    <string name="watch_share_title_link">"Ссылка в MJWatch"</string>
+    <string name="watch_share_title_unavailable">"Не удалось открыть меню «Поделиться»"</string>
+    <string name="watch_enter_title_to_search">"Введите название. Поиск раздач работает без каталога."</string>
 </resources>

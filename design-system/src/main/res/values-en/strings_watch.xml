@@ -593,4 +593,8 @@
     <string name="watch_release_speed_poor">low</string>
     <string name="watch_release_speed_fair">fair</string>
     <string name="watch_release_speed_good">good</string>
+    <string name="watch_share_title">"Share"</string>
+    <string name="watch_share_title_link">"Link to MJWatch"</string>
+    <string name="watch_share_title_unavailable">"Could not open the share menu"</string>
+    <string name="watch_enter_title_to_search">"Enter a title. Release search works without the catalog."</string>
 </resources>

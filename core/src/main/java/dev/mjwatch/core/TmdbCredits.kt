@@ -3,11 +3,11 @@ package dev.mjwatch.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val titleIdPattern = Regex("tmdb:(movie|tv):([0-9]+)")
+internal val tmdbTitleIdPattern = Regex("tmdb:(movie|tv):([0-9]+)")
 internal val tmdbProfilePath = Regex("/[A-Za-z0-9_-]{1,128}\\.(jpg|png|webp)")
 
 internal fun titleCreditsPath(id: String): String {
-    val match = requireNotNull(titleIdPattern.matchEntire(id))
+    val match = requireNotNull(tmdbTitleIdPattern.matchEntire(id))
     val (kind, number) = match.destructured
     require((number.toLongOrNull() ?: 0) > 0)
     return "$kind/$number/credits"
