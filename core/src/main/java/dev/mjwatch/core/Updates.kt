@@ -1,6 +1,8 @@
 package dev.mjwatch.core
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.*
@@ -121,6 +123,31 @@ internal fun android.content.pm.PackageInfo.appVersionCode(): Long =
 
 private fun updateDirectory(context: Context) = File(context.cacheDir, "updates")
 
+private val cachedApkName = Regex("update-([0-9]+)-[0-9a-f]{64}\\.apk")
+
+internal fun removeInstalledUpdateApks(directory: File, installedVersion: Long) {
+    directory.listFiles()?.forEach { file ->
+        val version = cachedApkName.matchEntire(file.name)?.groupValues?.get(1)?.toLongOrNull()
+        if (file.isFile && version != null && version <= installedVersion) file.delete()
+    }
+}
+
+class UpdateInstalledReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                @Suppress("DEPRECATION")
+                val installedVersion = context.packageManager.getPackageInfo(context.packageName, 0).appVersionCode()
+                removeInstalledUpdateApks(updateDirectory(context), installedVersion)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
 internal fun updateFile(context: Context, update: AppUpdate): File =
     File(updateDirectory(context), "update-${update.versionCode}-${update.sha256}.apk")
 
@@ -162,6 +189,9 @@ class UpdateManager(private val context:Context,private val scope:CoroutineScope
     val versionName=installed.versionName ?: versionCode.toString()
     init {
         refreshCached()
+        scope.launch(Dispatchers.IO) {
+            removeInstalledUpdateApks(updateDirectory(context), versionCode)
+        }
     }
     private fun readCachedUpdate(): AppUpdate? = runCatching {
         prefs.getString("manifest", null)?.let { raw ->

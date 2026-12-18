@@ -16,6 +16,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
+import dev.mjwatch.designsystem.WatchState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -36,6 +39,23 @@ class MetadataFlowTest {
     Settings(c).save(Config(demo=true,metadataProvider="tmdb"));Settings(c).destination("home")
  }}
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+ @Test fun searchTabsTakeTheReservedSpaceWhenCatalogResultsArrive() {
+    val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+    compose.waitUntil(10_000) { model.state.value.configured }
+    val field = WatchModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    val state = field.get(model) as MutableStateFlow<WatchState>
+    compose.runOnIdle {
+        model.page("search")
+        state.update { it.copy(query = item.title, busy = true) }
+    }
+    compose.onNodeWithTag("content-skeleton").assertIsDisplayed()
+    val list = compose.onNodeWithTag("search-results-viewport")
+    val loadingTop = list.getUnclippedBoundsInRoot().top
+    compose.runOnIdle { state.update { it.copy(metadata = listOf(item), busy = false) } }
+    compose.onNode(hasText("Каталог") and isSelectable()).assertIsDisplayed()
+    Assert.assertEquals(loadingTop.value, list.getUnclippedBoundsInRoot().top.value, 1f)
+ }
  @Test fun heroArtworkShowsSkeletonUntilTheImageArrives() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext

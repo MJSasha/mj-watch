@@ -16,6 +16,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -1240,7 +1242,8 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     val releasesTabLabel=appText(R.string.watch_releases)
     val rawSearch=s.config.releaseSearchMode==ReleaseSearchMode.Raw
     val awaitingQuery=s.query.trim().length < if (rawSearch) 1 else 2
-    val showReleases=s.metadata.isEmpty()||releasesTab
+    val catalogPending = !awaitingQuery && s.config.metadataProvider == "tmdb" && s.busy && s.metadata.isEmpty()
+    val showReleases = releasesTab || !catalogPending && s.metadata.isEmpty()
     val speedCheck = if (showReleases && !s.config.demo) rememberReleaseSpeedCheck(model, s.config, s.query) else null
     LoadReleasePageOnScroll(listState,s.nextReleaseCursor,s.results,
         showReleases&&!s.busy&&!s.loadingMore&&s.failures.isEmpty()) {model.loadMore()}
@@ -1255,26 +1258,39 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),onSearch={keyboard?.hide();if(tv) submitQuery=model.state.value.query},
         modifier=Modifier.fillMaxWidth().requiredHeightIn(min=64.dp)
             .focusRequester(fieldFocus).tvFieldNavigation(if(s.query.isNotEmpty()) clearFocus else voiceFocus.takeIf {voiceAvailable}).onFocusChanged {fieldFocused=it.isFocused}.testTag("search-field"),shape=RoundedCornerShape(28.dp))
-    Spacer(Modifier.height(4.dp))
-    if(s.metadata.isNotEmpty()) {
-        Box(if(tv) Modifier else Modifier.softEntrance("search-tabs",offset=0.dp)) {
-            WatchTabs(listOf(catalogTabLabel,releasesTabLabel),if(releasesTab) releasesTabLabel else catalogTabLabel,tv) {
-                if((it==releasesTabLabel)!=releasesTab) {
-                    releasesTab=it==releasesTabLabel
-                    if(tv) listState.requestScrollToItem(0)
+    Column {
+        Spacer(Modifier.height(4.dp))
+        AnimatedVisibility(
+            visible = catalogPending || s.metadata.isNotEmpty(),
+            enter = expandVertically(tween(200), expandFrom = Alignment.Top) + fadeIn(tween(170)),
+            exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(130)),
+        ) {
+            Box(Modifier.padding(top = 12.dp)) {
+                WatchTabs(listOf(catalogTabLabel, releasesTabLabel), if (releasesTab) releasesTabLabel else catalogTabLabel, tv) {
+                    if ((it == releasesTabLabel) != releasesTab) {
+                        releasesTab = it == releasesTabLabel
+                        if (tv) listState.requestScrollToItem(0)
+                    }
                 }
             }
         }
     }
-    LazyColumn(Modifier.weight(1f).then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup().tvPaneEntrance(releasesTab) else Modifier),
+    LazyColumn(Modifier.weight(1f).testTag("search-results-viewport").then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup().tvPaneEntrance(releasesTab) else Modifier),
         state=listState,verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
-        if (!awaitingQuery && s.busy && s.metadata.isEmpty() && s.results.isEmpty()) item {
+        if (!showReleases && (catalogPending || s.metadata.isNotEmpty())) item(key = "search-catalog-heading") {
+            SectionTitle(appText(R.string.watch_search_results))
+            AnimatedVisibility(visible = s.metadata.isNotEmpty() && s.metadataCached,
+                enter = expandVertically(tween(180), expandFrom = Alignment.Top) + fadeIn(tween(150))) {
+                Text(appText(R.string.watch_cached_results))
+            }
+        }
+        if (!awaitingQuery && s.busy && (if (showReleases) s.results.isEmpty() else s.metadata.isEmpty())) item(key = "search-loading") {
             val label = appText(R.string.watch_searching)
-            if (s.config.metadataProvider == "tmdb" && !releasesTab && !rawSearch) {
+            if (!showReleases) {
                 MediaSkeleton(label, columns = posterColumns)
             } else ListSkeleton(label, rowHeight = 88.dp, badges = true)
         }
-        if(s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
+        if(showReleases&&s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
         if(!s.busy&&!awaitingQuery&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
             val noResults = s.message==appText(R.string.watch_no_results_change_your_search_query)
             val title = if (noResults) appText(R.string.watch_no_results) else appText(R.string.watch_search_unavailable)
@@ -1291,7 +1307,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
                 }
             } else Empty(title,hint,tv,appText(R.string.watch_change_query)) {model.search("");fieldFocus.requestFocus();keyboard?.show()}
         }
-        else if(s.message.isNotEmpty()&&s.metadata.isEmpty()) item {Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})}
+        else if(showReleases&&!s.busy&&s.message.isNotEmpty()&&s.metadata.isEmpty()) item {Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})}
         if(awaitingQuery) item {
             val hint = appText(if (rawSearch) R.string.watch_enter_title_to_search
                 else R.string.watch_enter_at_least_two_characters_release_search)
@@ -1307,7 +1323,6 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
                 }
             }
         }
-        if(s.metadata.isNotEmpty()) item {SectionTitle(appText(R.string.watch_search_results));if(s.metadataCached) Text(appText(R.string.watch_cached_results))}
         if(!releasesTab) items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220)),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             row.forEach {m -> Column(Modifier.weight(1f)) {MetadataCard(m,s.config,tv,restoreResult&&s.focusKey==m.id) {keyboard?.hide();model.metadata(m)}}}
             repeat(posterColumns-row.size) {Spacer(Modifier.weight(1f))}
@@ -1506,13 +1521,6 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var focusInitialRelease by rememberSaveable {mutableStateOf(tv&&detailHeader==null)}
     var initialRelease by remember(s.query,s.selectedMetadata?.id) {mutableStateOf<String?>(null)}
     val releaseScroll=rememberLazyListState()
-    if(s.busy&&s.results.isEmpty()) {
-        Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            Action(appText(R.string.watch_cancel),tv,secondary=true) {model.back()}
-            ListSkeleton(appText(R.string.watch_finding_releases), rowHeight = 88.dp, badges = true, gap = 10.dp)
-        }
-        return
-    }
     val movie=s.selectedMetadata?.takeIf {it.kind=="movie"&&!s.config.demo&&!rawSearch}
     val series=s.selectedMetadata?.takeIf {it.kind=="tv"&&!s.config.demo&&!rawSearch}
     val selectedFallback=s.selected.takeIf {s.nextReleaseCursor==null&&!rawSearch}
@@ -1587,46 +1595,88 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             SettingsToggle(appText(R.string.watch_has_seeders),hasSeeders,{hasSeeders=it},icon=Icons.Outlined.PeopleOutline)
         }
     }
-    val header:@Composable ()->Unit={Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        if(!tv&&detailHeader==null&&LocalConfiguration.current.screenWidthDp<840) Heading(appText(R.string.watch_choose_a_release))
-        Row(Modifier.then(if(tv) Modifier.focusRestorer() else Modifier).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically) {
-            val quickQualities=listOf("Все","1080p","2160p","720p",if(tv)"Не указано" else filter).distinct()
-            quickQualities.forEach {label->
-                Pill(if(label=="2160p") "4K" else releaseFacetLabel(label),filter==label,tv) {focusInitialRelease=false;filter=label}
+    val waitingForFirstResults = displayed == null || searchPending && options?.rows.isNullOrEmpty()
+    val header: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().testTag("release-filter-controls")) {
+            if (!tv && detailHeader == null && LocalConfiguration.current.screenWidthDp < 840) {
+                Box(Modifier.padding(bottom = 12.dp)) { Heading(appText(R.string.watch_choose_a_release)) }
             }
+            Row(
+                Modifier.then(if (tv) Modifier.focusRestorer() else Modifier).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val quickQualities = listOf("Все", "1080p", "2160p", "720p", if (tv) "Не указано" else filter).distinct()
+                quickQualities.forEach { label ->
+                    Pill(if (label == "2160p") "4K" else releaseFacetLabel(label), filter == label, tv) {
+                        focusInitialRelease = false
+                        filter = label
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = seasons.isNotEmpty(),
+                enter = expandVertically(tween(200), expandFrom = Alignment.Top) + fadeIn(tween(160)),
+                exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(130)),
+            ) {
+                LazyRow(
+                    modifier = Modifier.padding(top = 12.dp).then(if (tv) Modifier.focusRestorer() else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item { Pill(appText(R.string.watch_all_seasons), season == null, tv) { focusInitialRelease = false; season = null } }
+                    items(seasons, key = { it }) { number ->
+                        Pill(appText(R.string.watch_season_1, number), season == number, tv) { focusInitialRelease = false; season = number }
+                    }
+                }
+            }
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Action(
+                    if (activeFilters == 0) appText(R.string.watch_filters) else appText(R.string.watch_filters_1, activeFilters),
+                    tv, modifier = if (tv) Modifier.focusRequester(filterButtonFocus) else Modifier,
+                    enabled = !waitingForFirstResults, secondary = true, icon = Icons.Outlined.Tune,
+                ) { focusInitialRelease = false; filters = true }
+                if (searchPending && detailHeader == null && s.results.isEmpty()) {
+                    TextButton(onClick = model::back, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.watch_cancel)) }
+                } else if (activeFilters > 0) {
+                    TextButton(onClick = { resetFilters() }, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.watch_clear_all)) }
+                }
+            }
+            val badges = listOfNotNull(voice?.let(::releaseFacetLabel), source, appText(R.string.watch_has_seeders).takeIf { hasSeeders })
+            Box(Modifier.animateContentSize(tween(180))) {
+                if (badges.isNotEmpty()) {
+                    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        badges.forEach { Badge(it, accent = true) }
+                    }
+                }
+            }
+            val status = when {
+                waitingForFirstResults -> appText(R.string.watch_finding_releases)
+                filtering -> appText(R.string.watch_applying_filters)
+                else -> {
+                    val count = appQuantityText(R.plurals.release_count, allReleases.size, allReleases.size)
+                    if (tv) appText(R.string.watch_1_metadata_from_source, count) else count
+                }
+            }
+            Text(status, Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if(seasons.isNotEmpty()) LazyRow(modifier=if(tv) Modifier.focusRestorer() else Modifier,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            item {Pill(appText(R.string.watch_all_seasons),season==null,tv){focusInitialRelease=false;season=null}}
-            items(seasons,key={it}) {number->Pill(appText(R.string.watch_season_1, number),season==number,tv){focusInitialRelease=false;season=number}}
-        }
-        Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-            Action(if(activeFilters==0)appText(R.string.watch_filters) else appText(R.string.watch_filters_1, activeFilters),tv,
-                modifier=if(tv) Modifier.focusRequester(filterButtonFocus) else Modifier,
-                secondary=true,icon=Icons.Outlined.Tune) {focusInitialRelease=false;filters=true}
-            if(activeFilters>0)TextButton(onClick={resetFilters()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_clear_all))}
-        }
-        if(voice!=null||source!=null||hasSeeders)FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-            listOfNotNull(voice?.let(::releaseFacetLabel),source,appText(R.string.watch_has_seeders).takeIf {hasSeeders}).forEach {Badge(it,accent=true)}
-        }
-        if(filtering) LoadingIndicator(appText(R.string.watch_applying_filters))
-        else {
-            val countText=appQuantityText(R.plurals.release_count,allReleases.size,allReleases.size)
-            Text(if(tv) appText(R.string.watch_1_metadata_from_source, countText) else countText,fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }}
-    val scrollingHeader=!tv||detailHeader!=null
-    val entrance=if(!tv&&detailHeader==null) Modifier.softEntrance("releases-loaded",offset=4.dp) else Modifier
+    }
+    val scrollingHeader = !tv || detailHeader != null
     val directSeriesDownload = s.episodeDownload && s.releaseSeason != null
     val showActions = !tv && releases.isNotEmpty() && !directSeriesDownload
-    val navigationClearance=LocalFloatingNavigationClearance.current
-    Column(entrance,verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        if(!scrollingHeader) header()
-        if(displayed==null&&detailHeader==null) {
-            if(scrollingHeader) Box(Modifier.padding(horizontal=detailInset)) {header()}
-            Spacer(Modifier.weight(1f))
-        } else LazyColumn(Modifier.weight(1f).testTag("release-list").then(if(tv) Modifier.focusRestorer() else Modifier),state=releaseScroll,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp+if(showActions) 0.dp else navigationClearance)) {
-            if(detailHeader!=null) item(key="detail-header") {detailHeader()}
-            if(scrollingHeader && sourceStatus==null) item(key="release-filters-header") {Box(Modifier.padding(horizontal=detailInset)) {header()}}
+    val navigationClearance = LocalFloatingNavigationClearance.current
+    Column(Modifier.padding(bottom = navigationClearance)) {
+        if (!scrollingHeader) Box(Modifier.padding(bottom = 12.dp)) { header() }
+        LazyColumn(
+            Modifier.weight(1f).testTag("release-list").then(if (tv) Modifier.focusRestorer() else Modifier),
+            state = releaseScroll,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 12.dp),
+        ) {
+            if (detailHeader != null) item(key = "detail-header") { detailHeader() }
+            if (scrollingHeader) item(key = "release-filters-header") { Box(Modifier.padding(horizontal = detailInset)) { header() } }
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
                 ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
                     speedCheck=speedCheck) {
@@ -1638,7 +1688,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     }
                 }
             }}
-            items(individual,key={it.id}) {releaseRow(it)}
+            items(individual,key={it.id}) {
+                Box(if (tv) Modifier else Modifier.animateItem(fadeInSpec = tween(170), placementSpec = null, fadeOutSpec = null)) {
+                    releaseRow(it)
+                }
+            }
             if(collections.isNotEmpty()) item(key="release-collections") {
                 Box(Modifier.padding(horizontal=detailInset)) {
                     Action(appText(R.string.watch_collections_1, collections.size),tv,secondary=true,
@@ -1649,10 +1703,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 }
             }
             if(collectionsExpanded) items(collections,key={it.id}) {releaseRow(it)}
-            if(sourceStatus!=null) item {Box(Modifier.padding(horizontal=detailInset)) {sourceStatus()}}
+            if (waitingForFirstResults) item(key = "release-search-progress") {
+                ListSkeleton(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset),
+                    rowHeight = 88.dp, badges = true, gap = 10.dp)
+            } else if(sourceStatus!=null) item(key = "release-source-status") {Box(Modifier.padding(horizontal=detailInset)) {sourceStatus()}}
             else if(searchPending) item(key="release-search-progress") {
-                if (allReleases.isEmpty()) ListSkeleton(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset), rowHeight = 88.dp, badges = true, gap = 10.dp)
-                else LoadingIndicator(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset))
+                LoadingIndicator(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset))
             }
             else if(s.more||pageCursor!=null||s.loadingMore) item(key=releasePageFooter(pageCursor)) {
                 Box(Modifier.padding(horizontal=detailInset)) {ReleasePageAction(s.copy(nextReleaseCursor=pageCursor),tv,onLoadMore,onRetrySearch)}
@@ -1675,7 +1731,12 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             }}
         }
         val selected=if(filtering) null else releases.firstOrNull {it.id==selectedId}
-        if(showActions) Box(Modifier.fillMaxWidth().padding(horizontal=detailInset).padding(bottom=12.dp+navigationClearance)) {
+        AnimatedVisibility(
+            visible = showActions,
+            enter = expandVertically(tween(200), expandFrom = Alignment.Bottom) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Bottom) + fadeOut(tween(130)),
+        ) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = detailInset).padding(top = 12.dp, bottom = 12.dp)) {
             val target=remote.target?.takeIf {remote.connected&&remote.profileKey==s.config.profileKey}
             if (s.episodeDownload || s.episodeTargetId != null) {
                 val download = s.episodeDownload
@@ -1728,6 +1789,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                     Icon(Icons.Outlined.FileDownload, appText(R.string.watch_download))
                 }
             }
+        }
         }
     }
 }

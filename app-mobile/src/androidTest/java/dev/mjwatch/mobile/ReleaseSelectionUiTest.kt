@@ -99,6 +99,22 @@ class ReleaseSelectionUiTest {
         ui.onNodeWithTag("content-skeleton").assertDoesNotExist()
         awaitNode(hasText(releases.first().title, substring = true)).assertIsDisplayed()
     }
+    @Test fun releaseFiltersKeepTheirHeadingWhenTheFirstPageArrives() {
+        val ready = CompletableDeferred<Unit>()
+        val model = model(ready)
+        val title = Metadata("demo:series", "Тихая орбита", null, null, kind = "tv")
+        val filters = ui.onNodeWithTag("release-filter-controls")
+        val loadingTop = try {
+            ui.runOnIdle { model.findSeriesReleases(title, 1, episode = null) }
+            awaitNode(hasTestTag("content-skeleton")).assertIsDisplayed()
+            filters.getUnclippedBoundsInRoot().top
+        } finally {
+            ready.complete(Unit)
+        }
+        awaitNode(hasTestTag("source-continue")).assertIsDisplayed()
+        ui.onNodeWithTag("content-skeleton").assertDoesNotExist()
+        Assert.assertEquals(loadingTop.value, filters.getUnclippedBoundsInRoot().top.value, 1f)
+    }
     @Test fun captureReleaseSelection(){
         Assume.assumeTrue(args.getString("releaseReview")!=null)
         val model=model();ui.runOnIdle{model.search("орбита")}

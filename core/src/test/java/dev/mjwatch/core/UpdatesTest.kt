@@ -19,6 +19,20 @@ import okio.buffer
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35],manifest=Config.NONE)
 class UpdatesTest {
+    @Test fun installingAnUpdateOnlyRemovesApksAtOrBelowTheInstalledVersion() {
+        val directory = java.nio.file.Files.createTempDirectory("updates").toFile()
+        try {
+            val hash = "a".repeat(64)
+            val names = listOf("update-1041-$hash.apk", "update-1042-$hash.apk",
+                "update-1043-$hash.apk", "download-pending.part", "unrelated.apk")
+            names.forEach { File(directory, it).writeText("fixture") }
+            removeInstalledUpdateApks(directory, 1042)
+            assertEquals(names.drop(2).toSet(), directory.list().orEmpty().toSet())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     private fun manifest(bytes:ByteArray="apk".toByteArray()):String {
         val hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") {"%02x".format(it)}
         return """{"schemaVersion":1,"channel":"testing","versionCode":1042,"versionName":"0.3.0-test.42","releaseUrl":"https://github.com/MJSasha/mj-watch/releases/tag/test-42","packages":{"mobile":{"packageName":"dev.mjwatch.mobile","url":"https://github.com/MJSasha/mj-watch/releases/download/test-42/MJWatch-mobile.apk","size":${bytes.size},"sha256":"$hash"},"tv":{"packageName":"dev.mjwatch.tv","url":"https://github.com/MJSasha/mj-watch/releases/download/test-42/MJWatch-tv.apk","size":${bytes.size},"sha256":"$hash"}}}"""
