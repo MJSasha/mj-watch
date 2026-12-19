@@ -69,33 +69,35 @@ internal fun ProwlarrCatalog(api: ManagedApi, tv: Boolean, onSelect: (ProwlarrPa
     Text(appText(R.string.prowlarr_add_tracker), style = MaterialTheme.typography.headlineMedium,
         modifier = Modifier.semantics { heading() })
     ServerField(query, { query = it }, appText(R.string.prowlarr_find_tracker))
-    if (error.isNotBlank()) {
-        OperationMessage(error, error = true)
-        Action(appText(R.string.prowlarr_retry), tv, secondary = true) { reload++ }
-    } else templates?.let { loaded ->
-        val matches = remember(loaded, query) {
-            loaded.filter { it.optString("name").contains(query.trim(), ignoreCase = true) }
-        }
-        if (matches.isEmpty()) Text(appText(R.string.prowlarr_no_templates), style = MaterialTheme.typography.bodyMedium)
-        else SettingsGroup(tv) {
-            matches.take(limit).forEachIndexed { index, item ->
-                if (index > 0) SettingsDivider()
-                val details = listOf(
-                    when (item.optString("privacy").lowercase()) {
-                        "public" -> appText(R.string.prowlarr_tracker_public)
-                        "private" -> appText(R.string.prowlarr_tracker_private)
-                        "semiprivate" -> appText(R.string.prowlarr_tracker_semiprivate)
-                        else -> ""
-                    },
-                    item.optString("language").takeUnless { it == "null" }.orEmpty(),
-                ).filter(String::isNotBlank).joinToString(" · ")
-                SettingsActionRow(Icons.Outlined.Dns, item.getString("name"), details.ifBlank { null }, tv) {
-                    onSelect(ProwlarrPage.Editor(template = item.getString("key")))
+    LoadingLayout(templates == null && error.isBlank()) {
+        if (error.isNotBlank()) {
+            OperationMessage(error, error = true)
+            Action(appText(R.string.prowlarr_retry), tv, secondary = true) { reload++ }
+        } else templates?.let { loaded ->
+            val matches = remember(loaded, query) {
+                loaded.filter { it.optString("name").contains(query.trim(), ignoreCase = true) }
+            }
+            if (matches.isEmpty()) Text(appText(R.string.prowlarr_no_templates), style = MaterialTheme.typography.bodyMedium)
+            else SettingsGroup(tv) {
+                matches.take(limit).forEachIndexed { index, item ->
+                    if (index > 0) SettingsDivider()
+                    val details = listOf(
+                        when (item.optString("privacy").lowercase()) {
+                            "public" -> appText(R.string.prowlarr_tracker_public)
+                            "private" -> appText(R.string.prowlarr_tracker_private)
+                            "semiprivate" -> appText(R.string.prowlarr_tracker_semiprivate)
+                            else -> ""
+                        },
+                        item.optString("language").takeUnless { it == "null" }.orEmpty(),
+                    ).filter(String::isNotBlank).joinToString(" · ")
+                    SettingsActionRow(Icons.Outlined.Dns, item.getString("name"), details.ifBlank { null }, tv) {
+                        onSelect(ProwlarrPage.Editor(template = item.getString("key")))
+                    }
                 }
             }
-        }
-        if (matches.size > limit) Action(appText(R.string.prowlarr_show_more), tv, secondary = true) { limit += 24 }
-    } ?: ListSkeleton(appText(R.string.management_loading_settings), thumbnail = true)
+            if (matches.size > limit) Action(appText(R.string.prowlarr_show_more), tv, secondary = true) { limit += 24 }
+        } ?: ListSkeleton(appText(R.string.management_loading_settings), thumbnail = true)    }
+
 }
 
 private fun trackerError(failure: Exception, missingMeansOldServer: Boolean = false): String {
@@ -167,231 +169,233 @@ internal fun ProwlarrTrackerEditor(
     }
 
     val data = form
-    if (data == null) {
-        Text(appText(if (isNew) R.string.prowlarr_add_tracker else R.string.prowlarr_edit_tracker),
+    LoadingLayout(data == null) {
+        if (data == null) {
+            Text(appText(if (isNew) R.string.prowlarr_add_tracker else R.string.prowlarr_edit_tracker),
+                style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+            if (busy || message.isBlank()) {
+                SettingsCard(appText(R.string.prowlarr_tracker_details), Icons.Outlined.Dns, tv) {
+                    SettingsFormSkeleton(appText(R.string.management_loading_settings),
+                        SettingsLoadingRow.Field, SettingsLoadingRow.Switch, SettingsLoadingRow.Field)
+                }
+            } else {
+                OperationMessage(message, error = true)
+                Action(appText(R.string.prowlarr_retry), tv) { reload++ }
+            }
+            return@LoadingLayout
+        }
+        val initial = data.getJSONObject("settings")
+        val choices = data.optJSONObject("choices")
+        val fields = data.optJSONArray("fields").objects()
+        fun changeSetting(name: String, value: Any) {
+            if (busy) return
+            if (value.toString() == initial.opt(name)?.toString()) settings.remove(name) else settings[name] = value
+            onDirty(settings.isNotEmpty() || edits.isNotEmpty())
+        }
+        fun changeField(field: JSONObject, value: Any) {
+            if (busy) return
+            val name = field.getString("name")
+            if (value.toString() == field.opt("value")?.toString()) edits.remove(name) else edits[name] = value
+            onDirty(settings.isNotEmpty() || edits.isNotEmpty())
+        }
+        fun setting(name: String): Any? = settings[name] ?: initial.opt(name)
+        fun request() = JSONObject()
+            .put("id", destination.id).put("template", destination.template).put("revision", data.getString("revision"))
+            .put("settings", JSONObject(if (isNew) initial.toString() else "{}").apply {
+                settings.forEach { (name, value) -> put(name, value) }
+            })
+            .put("fields", JSONObject(edits.toMap()))
+
+        val name = setting("name")?.toString().orEmpty()
+        val nameValid = name.isNotBlank() && name.trim().length <= 100
+        val priorityValid = (setting("priority")?.toString()?.toIntOrNull() ?: 0) in 1..50
+        val profileValid = (setting("appProfileId")?.toString()?.toIntOrNull() ?: 0) > 0
+        val fieldsValid = fields.none { field ->
+            field.optString("type") == "number" && edits[field.optString("name")]?.let {
+                it !is Number && it != JSONObject.NULL
+            } == true
+        }
+        val valid = nameValid && priorityValid && profileValid && fieldsValid
+        Text(initial.optString("name").ifBlank { appText(R.string.prowlarr_edit_tracker) },
             style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-        if (busy || message.isBlank()) {
-            SettingsCard(appText(R.string.prowlarr_tracker_details), Icons.Outlined.Dns, tv) {
-                SettingsFormSkeleton(appText(R.string.management_loading_settings),
-                    SettingsLoadingRow.Field, SettingsLoadingRow.Switch, SettingsLoadingRow.Field)
-            }
-        } else {
-            OperationMessage(message, error = true)
-            Action(appText(R.string.prowlarr_retry), tv) { reload++ }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        SettingsCard(appText(R.string.prowlarr_tracker_details), Icons.Outlined.Dns, tv) {
+            ServerField(name, { changeSetting("name", it) }, appText(R.string.prowlarr_tracker_name))
+            SettingsToggle(appText(R.string.prowlarr_enable_tracker), setting("enable") == true, { changeSetting("enable", it) })
+            TrackerChoice(appText(R.string.prowlarr_sync_profile), setting("appProfileId"),
+                choices?.optJSONArray("appProfileId").objects(), false, tv, !busy) { changeSetting("appProfileId", it) }
         }
-        return
-    }
-    val initial = data.getJSONObject("settings")
-    val choices = data.optJSONObject("choices")
-    val fields = data.optJSONArray("fields").objects()
-    fun changeSetting(name: String, value: Any) {
-        if (busy) return
-        if (value.toString() == initial.opt(name)?.toString()) settings.remove(name) else settings[name] = value
-        onDirty(settings.isNotEmpty() || edits.isNotEmpty())
-    }
-    fun changeField(field: JSONObject, value: Any) {
-        if (busy) return
-        val name = field.getString("name")
-        if (value.toString() == field.opt("value")?.toString()) edits.remove(name) else edits[name] = value
-        onDirty(settings.isNotEmpty() || edits.isNotEmpty())
-    }
-    fun setting(name: String): Any? = settings[name] ?: initial.opt(name)
-    fun request() = JSONObject()
-        .put("id", destination.id).put("template", destination.template).put("revision", data.getString("revision"))
-        .put("settings", JSONObject(if (isNew) initial.toString() else "{}").apply {
-            settings.forEach { (name, value) -> put(name, value) }
-        })
-        .put("fields", JSONObject(edits.toMap()))
 
-    val name = setting("name")?.toString().orEmpty()
-    val nameValid = name.isNotBlank() && name.trim().length <= 100
-    val priorityValid = (setting("priority")?.toString()?.toIntOrNull() ?: 0) in 1..50
-    val profileValid = (setting("appProfileId")?.toString()?.toIntOrNull() ?: 0) > 0
-    val fieldsValid = fields.none { field ->
-        field.optString("type") == "number" && edits[field.optString("name")]?.let {
-            it !is Number && it != JSONObject.NULL
-        } == true
-    }
-    val valid = nameValid && priorityValid && profileValid && fieldsValid
-    Text(initial.optString("name").ifBlank { appText(R.string.prowlarr_edit_tracker) },
-        style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    SettingsCard(appText(R.string.prowlarr_tracker_details), Icons.Outlined.Dns, tv) {
-        ServerField(name, { changeSetting("name", it) }, appText(R.string.prowlarr_tracker_name))
-        SettingsToggle(appText(R.string.prowlarr_enable_tracker), setting("enable") == true, { changeSetting("enable", it) })
-        TrackerChoice(appText(R.string.prowlarr_sync_profile), setting("appProfileId"),
-            choices?.optJSONArray("appProfileId").objects(), false, tv, !busy) { changeSetting("appProfileId", it) }
-    }
-
-    @Composable fun Field(field: JSONObject) {
-        val fieldName = field.optString("name")
-        if (fieldName.isBlank()) return
-        val value = edits[fieldName] ?: field.opt("value")
-        if (field.optString("hidden") == "hiddenIfNotSet" &&
-            (value == null || value == JSONObject.NULL || value == "" || value == false) && !field.optBoolean("hasValue")) return
-        val label = field.optString("label").ifBlank { fieldName }
-        val type = field.optString("type")
-        var options by remember(fieldName) { mutableStateOf(field.optJSONArray("selectOptions").objects()) }
-        var openOptions by remember(fieldName) { mutableStateOf(false) }
-        when {
-            type == "info" -> {
-                val plain = android.text.Html.fromHtml(value?.toString().orEmpty(), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
-                if (plain.isNotBlank()) SettingsHint(plain)
-            }
-            type == "cardigannCaptcha" -> {
-                var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-                ServerField(value?.toString().orEmpty(), { changeField(field, it) }, label)
-                image?.let { Image(it, contentDescription = appText(R.string.prowlarr_captcha_image),
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)) }
-                Action(appText(R.string.prowlarr_load_captcha), tv, secondary = true, enabled = !busy) {
-                    perform {
-                        val base64 = api.authorized("$TRACKER_API/captcha", "POST", request().put("field", fieldName))
-                            .getString("imageData")
-                        val bytes = Base64.decode(base64, Base64.DEFAULT)
-                        val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dimensions)
-                        check(dimensions.outWidth in 1..1024 && dimensions.outHeight in 1..1024) {
-                            appText(R.string.prowlarr_non_image_challenge)
+        @Composable fun Field(field: JSONObject) {
+            val fieldName = field.optString("name")
+            if (fieldName.isBlank()) return
+            val value = edits[fieldName] ?: field.opt("value")
+            if (field.optString("hidden") == "hiddenIfNotSet" &&
+                (value == null || value == JSONObject.NULL || value == "" || value == false) && !field.optBoolean("hasValue")) return
+            val label = field.optString("label").ifBlank { fieldName }
+            val type = field.optString("type")
+            var options by remember(fieldName) { mutableStateOf(field.optJSONArray("selectOptions").objects()) }
+            var openOptions by remember(fieldName) { mutableStateOf(false) }
+            when {
+                type == "info" -> {
+                    val plain = android.text.Html.fromHtml(value?.toString().orEmpty(), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+                    if (plain.isNotBlank()) SettingsHint(plain)
+                }
+                type == "cardigannCaptcha" -> {
+                    var image by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                    ServerField(value?.toString().orEmpty(), { changeField(field, it) }, label)
+                    image?.let { Image(it, contentDescription = appText(R.string.prowlarr_captcha_image),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 160.dp)) }
+                    Action(appText(R.string.prowlarr_load_captcha), tv, secondary = true, enabled = !busy) {
+                        perform {
+                            val base64 = api.authorized("$TRACKER_API/captcha", "POST", request().put("field", fieldName))
+                                .getString("imageData")
+                            val bytes = Base64.decode(base64, Base64.DEFAULT)
+                            val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dimensions)
+                            check(dimensions.outWidth in 1..1024 && dimensions.outHeight in 1..1024) {
+                                appText(R.string.prowlarr_non_image_challenge)
+                            }
+                            image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            check(image != null) { appText(R.string.prowlarr_non_image_challenge) }
                         }
-                        image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                        check(image != null) { appText(R.string.prowlarr_non_image_challenge) }
                     }
                 }
-            }
-            type in setOf("action", "oauth", "oAuth", "device", "captcha") ->
-                SettingsHint(appText(R.string.prowlarr_interactive_field, label))
-            field.optBoolean("secret") -> {
-                ServerSecret(value?.toString().orEmpty(), { text ->
-                    if (text.isEmpty() && field.optBoolean("hasValue")) {
-                        edits.remove(fieldName)
-                        onDirty(settings.isNotEmpty() || edits.isNotEmpty())
-                    } else changeField(field, text)
-                }, label)
-                if (field.optBoolean("hasValue")) {
-                    val clearing = edits[fieldName] == ""
-                    Text(appText(if (clearing) R.string.prowlarr_secret_will_clear else R.string.prowlarr_secret_saved),
-                        style = MaterialTheme.typography.bodySmall)
-                    if (value?.toString().isNullOrEmpty()) TextButton(enabled = !busy, modifier = Modifier.tvFocusRing(tv),
-                        onClick = {
-                            if (clearing) edits.remove(fieldName) else changeField(field, "")
+                type in setOf("action", "oauth", "oAuth", "device", "captcha") ->
+                    SettingsHint(appText(R.string.prowlarr_interactive_field, label))
+                field.optBoolean("secret") -> {
+                    ServerSecret(value?.toString().orEmpty(), { text ->
+                        if (text.isEmpty() && field.optBoolean("hasValue")) {
+                            edits.remove(fieldName)
                             onDirty(settings.isNotEmpty() || edits.isNotEmpty())
-                        }) {
-                        Text(appText(if (clearing) R.string.prowlarr_keep_secret else R.string.prowlarr_clear_secret))
+                        } else changeField(field, text)
+                    }, label)
+                    if (field.optBoolean("hasValue")) {
+                        val clearing = edits[fieldName] == ""
+                        Text(appText(if (clearing) R.string.prowlarr_secret_will_clear else R.string.prowlarr_secret_saved),
+                            style = MaterialTheme.typography.bodySmall)
+                        if (value?.toString().isNullOrEmpty()) TextButton(enabled = !busy, modifier = Modifier.tvFocusRing(tv),
+                            onClick = {
+                                if (clearing) edits.remove(fieldName) else changeField(field, "")
+                                onDirty(settings.isNotEmpty() || edits.isNotEmpty())
+                            }) {
+                            Text(appText(if (clearing) R.string.prowlarr_keep_secret else R.string.prowlarr_clear_secret))
+                        }
                     }
                 }
+                type == "checkbox" -> SettingsToggle(label, value == true, { changeField(field, it) })
+                options.isNotEmpty() || type == "select" || type == "tagSelect" || field.optBoolean("dynamic") -> {
+                    val multi = value is JSONArray || type == "tagSelect"
+                    val dynamic = field.optBoolean("dynamic")
+                    TrackerChoice(label, value, options, multi, tv, !busy, openOptions,
+                        onOpen = {
+                            if (dynamic) perform {
+                                options = api.authorized("$TRACKER_API/options", "POST", request().put("field", fieldName))
+                                    .optJSONArray("options").objects()
+                                openOptions = true
+                            } else openOptions = true
+                        },
+                        onClose = { openOptions = false },
+                        onChange = { changeField(field, it) })
+                }
+                type == "number" -> TrackerNumber(label, value?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty(),
+                    field.optBoolean("isFloat"), field.optString("unit"), fieldName in badFields) {
+                    val numeric = if (field.optBoolean("isFloat")) it.toDoubleOrNull()?.takeIf(Double::isFinite)
+                        else it.toLongOrNull()
+                    changeField(field, numeric ?: if (it.isBlank()) JSONObject.NULL else it)
+                }
+                else -> {
+                    val text = if (value is JSONArray) (0 until value.length()).joinToString(", ") { value.optString(it) }
+                        else value?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
+                    ServerField(text, { changed ->
+                        val replacement = if (value is JSONArray || type == "tag")
+                            JSONArray(changed.split(',').map(String::trim).filter(String::isNotEmpty))
+                        else changed
+                        changeField(field, replacement)
+                    }, label)
+                }
             }
-            type == "checkbox" -> SettingsToggle(label, value == true, { changeField(field, it) })
-            options.isNotEmpty() || type == "select" || type == "tagSelect" || field.optBoolean("dynamic") -> {
-                val multi = value is JSONArray || type == "tagSelect"
-                val dynamic = field.optBoolean("dynamic")
-                TrackerChoice(label, value, options, multi, tv, !busy, openOptions,
-                    onOpen = {
-                        if (dynamic) perform {
-                            options = api.authorized("$TRACKER_API/options", "POST", request().put("field", fieldName))
-                                .optJSONArray("options").objects()
-                            openOptions = true
-                        } else openOptions = true
-                    },
-                    onClose = { openOptions = false },
-                    onChange = { changeField(field, it) })
+            field.optString("helpText").takeIf { it.isNotBlank() && type != "info" }?.let {
+                Text(android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim(),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            type == "number" -> TrackerNumber(label, value?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty(),
-                field.optBoolean("isFloat"), field.optString("unit"), fieldName in badFields) {
-                val numeric = if (field.optBoolean("isFloat")) it.toDoubleOrNull()?.takeIf(Double::isFinite)
-                    else it.toLongOrNull()
-                changeField(field, numeric ?: if (it.isBlank()) JSONObject.NULL else it)
-            }
-            else -> {
-                val text = if (value is JSONArray) (0 until value.length()).joinToString(", ") { value.optString(it) }
-                    else value?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty()
-                ServerField(text, { changed ->
-                    val replacement = if (value is JSONArray || type == "tag")
-                        JSONArray(changed.split(',').map(String::trim).filter(String::isNotEmpty))
-                    else changed
-                    changeField(field, replacement)
-                }, label)
-            }
+            if (fieldName in badFields) Text(appText(R.string.prowlarr_field_rejected),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
-        field.optString("helpText").takeIf { it.isNotBlank() && type != "info" }?.let {
-            Text(android.text.Html.fromHtml(it, android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim(),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (fieldName in badFields) Text(appText(R.string.prowlarr_field_rejected),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    }
 
-    val mainFields = fields.filterNot { it.optBoolean("advanced") }
-    if (mainFields.isNotEmpty()) SettingsCard(appText(R.string.prowlarr_connection_fields), Icons.Outlined.Dns, tv) {
-        mainFields.forEach { key(it.optString("name")) { Field(it) } }
-    }
-    SettingsDisclosure(appText(R.string.management_advanced_settings), appText(R.string.prowlarr_advanced_summary),
-        Icons.Outlined.Tune, tv) {
-        TrackerNumber(appText(R.string.prowlarr_priority), setting("priority")?.toString().orEmpty(),
-            false, "", !priorityValid) { changeSetting("priority", it.toIntOrNull() ?: it) }
-        if (data.optBoolean("supportsRedirect")) SettingsToggle(appText(R.string.prowlarr_redirect),
-            setting("redirect") == true, { changeSetting("redirect", it) })
-        val clients = choices?.optJSONArray("downloadClientId").objects()
-        val none = JSONObject().put("value", 0).put("name", appText(R.string.prowlarr_default_client))
-        TrackerChoice(appText(R.string.prowlarr_download_client), setting("downloadClientId") ?: 0,
-            listOf(none) + clients, false, tv, !busy) { changeSetting("downloadClientId", it) }
-        TrackerChoice(appText(R.string.prowlarr_tags), setting("tags"),
-            choices?.optJSONArray("tags").objects() + newTags, true, tv, !busy) { changeSetting("tags", it) }
-        TextButton(enabled = !busy, modifier = Modifier.tvFocusRing(tv), onClick = { addingTag = true }) {
-            Text(appText(R.string.prowlarr_add_tag))
+        val mainFields = fields.filterNot { it.optBoolean("advanced") }
+        if (mainFields.isNotEmpty()) SettingsCard(appText(R.string.prowlarr_connection_fields), Icons.Outlined.Dns, tv) {
+            mainFields.forEach { key(it.optString("name")) { Field(it) } }
         }
-        fields.filter { it.optBoolean("advanced") }.forEach { key(it.optString("name")) { Field(it) } }
-    }
-    if (message.isNotBlank()) OperationMessage(message, error = error)
-    Action(appText(R.string.management_save), tv, Modifier.fillMaxWidth(),
-        enabled = valid && !busy && (isNew || settings.isNotEmpty() || edits.isNotEmpty())) {
-        perform(writing = true) {
-            api.authorized(TRACKER_API, "POST", request())
-            onComplete(appText(R.string.prowlarr_tracker_saved))
-        }
-    }
-    Action(appText(R.string.prowlarr_test_tracker), tv, secondary = true, enabled = valid && !busy) {
-        perform {
-            api.authorized("$TRACKER_API/test", "POST", request())
-            message = appText(R.string.prowlarr_tracker_tested)
-        }
-    }
-    if (!isNew) TextButton(enabled = !busy, modifier = Modifier.tvFocusRing(tv), onClick = { delete = true }) {
-        Text(appText(R.string.prowlarr_delete_tracker), color = MaterialTheme.colorScheme.error)
-    }
-    if (addingTag) AlertDialog(
-        onDismissRequest = { addingTag = false },
-        title = { Text(appText(R.string.prowlarr_add_tag)) },
-        text = { ServerField(tagLabel, { tagLabel = it }, appText(R.string.prowlarr_tag_name)) },
-        dismissButton = { TextButton(modifier = Modifier.tvFocusRing(tv),
-            onClick = { addingTag = false }) { Text(appText(R.string.management_cancel)) } },
-        confirmButton = { TextButton(modifier = Modifier.tvFocusRing(tv), enabled = tagLabel.isNotBlank(), onClick = {
-            addingTag = false
-            perform(writing = true) {
-                val option = api.authorized("$TRACKER_API/tag", "POST", JSONObject().put("label", tagLabel))
-                val tagId = option.getInt("value")
-                tagLabel = ""
-                if ((choices?.optJSONArray("tags").objects() + newTags).none { it.optInt("value") == tagId }) newTags.add(option)
-                val tags = (setting("tags") as? JSONArray)?.let { JSONArray(it.toString()) } ?: JSONArray()
-                if ((0 until tags.length()).none { tags.optInt(it) == tagId }) tags.put(tagId)
-                settings["tags"] = tags
-                onDirty(true)
+        SettingsDisclosure(appText(R.string.management_advanced_settings), appText(R.string.prowlarr_advanced_summary),
+            Icons.Outlined.Tune, tv) {
+            TrackerNumber(appText(R.string.prowlarr_priority), setting("priority")?.toString().orEmpty(),
+                false, "", !priorityValid) { changeSetting("priority", it.toIntOrNull() ?: it) }
+            if (data.optBoolean("supportsRedirect")) SettingsToggle(appText(R.string.prowlarr_redirect),
+                setting("redirect") == true, { changeSetting("redirect", it) })
+            val clients = choices?.optJSONArray("downloadClientId").objects()
+            val none = JSONObject().put("value", 0).put("name", appText(R.string.prowlarr_default_client))
+            TrackerChoice(appText(R.string.prowlarr_download_client), setting("downloadClientId") ?: 0,
+                listOf(none) + clients, false, tv, !busy) { changeSetting("downloadClientId", it) }
+            TrackerChoice(appText(R.string.prowlarr_tags), setting("tags"),
+                choices?.optJSONArray("tags").objects() + newTags, true, tv, !busy) { changeSetting("tags", it) }
+            TextButton(enabled = !busy, modifier = Modifier.tvFocusRing(tv), onClick = { addingTag = true }) {
+                Text(appText(R.string.prowlarr_add_tag))
             }
-        }) { Text(appText(R.string.prowlarr_add_tag)) } },
-    )
-    if (delete) AlertDialog(
-        onDismissRequest = { delete = false },
-        title = { Text(appText(R.string.prowlarr_delete_tracker)) },
-        text = { Text(appText(R.string.prowlarr_delete_tracker_ask, initial.optString("name"))) },
-        dismissButton = { TextButton(modifier = Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),
-            onClick = { delete = false }) { Text(appText(R.string.management_cancel)) } },
-        confirmButton = { TextButton(modifier = Modifier.tvFocusRing(tv), onClick = {
-            delete = false
+            fields.filter { it.optBoolean("advanced") }.forEach { key(it.optString("name")) { Field(it) } }
+        }
+        if (message.isNotBlank()) OperationMessage(message, error = error)
+        Action(appText(R.string.management_save), tv, Modifier.fillMaxWidth(),
+            enabled = valid && !busy && (isNew || settings.isNotEmpty() || edits.isNotEmpty())) {
             perform(writing = true) {
-                api.authorized("$TRACKER_API?${destination.query}&revision=${data.getString("revision")}", "DELETE")
-                onComplete(appText(R.string.prowlarr_tracker_deleted))
+                api.authorized(TRACKER_API, "POST", request())
+                onComplete(appText(R.string.prowlarr_tracker_saved))
             }
-        }) { Text(appText(R.string.prowlarr_delete_tracker)) } },
-    )
+        }
+        Action(appText(R.string.prowlarr_test_tracker), tv, secondary = true, enabled = valid && !busy) {
+            perform {
+                api.authorized("$TRACKER_API/test", "POST", request())
+                message = appText(R.string.prowlarr_tracker_tested)
+            }
+        }
+        if (!isNew) TextButton(enabled = !busy, modifier = Modifier.tvFocusRing(tv), onClick = { delete = true }) {
+            Text(appText(R.string.prowlarr_delete_tracker), color = MaterialTheme.colorScheme.error)
+        }
+        if (addingTag) AlertDialog(
+            onDismissRequest = { addingTag = false },
+            title = { Text(appText(R.string.prowlarr_add_tag)) },
+            text = { ServerField(tagLabel, { tagLabel = it }, appText(R.string.prowlarr_tag_name)) },
+            dismissButton = { TextButton(modifier = Modifier.tvFocusRing(tv),
+                onClick = { addingTag = false }) { Text(appText(R.string.management_cancel)) } },
+            confirmButton = { TextButton(modifier = Modifier.tvFocusRing(tv), enabled = tagLabel.isNotBlank(), onClick = {
+                addingTag = false
+                perform(writing = true) {
+                    val option = api.authorized("$TRACKER_API/tag", "POST", JSONObject().put("label", tagLabel))
+                    val tagId = option.getInt("value")
+                    tagLabel = ""
+                    if ((choices?.optJSONArray("tags").objects() + newTags).none { it.optInt("value") == tagId }) newTags.add(option)
+                    val tags = (setting("tags") as? JSONArray)?.let { JSONArray(it.toString()) } ?: JSONArray()
+                    if ((0 until tags.length()).none { tags.optInt(it) == tagId }) tags.put(tagId)
+                    settings["tags"] = tags
+                    onDirty(true)
+                }
+            }) { Text(appText(R.string.prowlarr_add_tag)) } },
+        )
+        if (delete) AlertDialog(
+            onDismissRequest = { delete = false },
+            title = { Text(appText(R.string.prowlarr_delete_tracker)) },
+            text = { Text(appText(R.string.prowlarr_delete_tracker_ask, initial.optString("name"))) },
+            dismissButton = { TextButton(modifier = Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),
+                onClick = { delete = false }) { Text(appText(R.string.management_cancel)) } },
+            confirmButton = { TextButton(modifier = Modifier.tvFocusRing(tv), onClick = {
+                delete = false
+                perform(writing = true) {
+                    api.authorized("$TRACKER_API?${destination.query}&revision=${data.getString("revision")}", "DELETE")
+                    onComplete(appText(R.string.prowlarr_tracker_deleted))
+                }
+            }) { Text(appText(R.string.prowlarr_delete_tracker)) } },
+        )    }
+
 }
 
 @Composable

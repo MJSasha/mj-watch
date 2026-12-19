@@ -52,13 +52,15 @@ import org.json.JSONObject
                     StatusMetric(Icons.Outlined.GraphicEq,appText(R.string.management_streams),data?.optInt("activeStreams")?.toString() ?: "—",null,Modifier.weight(1f),highlightValue=true, loading = initialLoading)
                 }
             }
-            if (initialLoading) ContentSkeleton(appText(R.string.management_loading_statistics)) { metrics() }
-            else metrics()
-            val details=listOfNotNull(
-                when(role){"admin"->appText(R.string.management_administrator);"member"->appText(R.string.management_member);else->null},
-                data?.optString("version")?.takeIf {it.isNotBlank()}?.let {"v$it"},
-                if(failed&&data!=null)appText(R.string.management_latest_data) else checkedAt.takeIf {it>0&&data!=null}?.let {appText(R.string.management_updated, (java.text.SimpleDateFormat("HH:mm:ss",AppLanguage.locale).format(java.util.Date(it))).toString())})
-            if(details.isNotEmpty()) Text(details.joinToString(" · "),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+            LoadingLayout(initialLoading, gap = 12.dp) {
+                if (initialLoading) ContentSkeleton(appText(R.string.management_loading_statistics)) { metrics() }
+                else metrics()
+                val details=listOfNotNull(
+                    when(role){"admin"->appText(R.string.management_administrator);"member"->appText(R.string.management_member);else->null},
+                    data?.optString("version")?.takeIf {it.isNotBlank()}?.let {"v$it"},
+                    if(failed&&data!=null)appText(R.string.management_latest_data) else checkedAt.takeIf {it>0&&data!=null}?.let {appText(R.string.management_updated, (java.text.SimpleDateFormat("HH:mm:ss",AppLanguage.locale).format(java.util.Date(it))).toString())})
+                if(details.isNotEmpty()) Text(details.joinToString(" · "),style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+            }
         }
     }
 }

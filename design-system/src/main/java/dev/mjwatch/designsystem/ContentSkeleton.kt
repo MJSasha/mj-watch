@@ -1,5 +1,7 @@
 package dev.mjwatch.designsystem
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -7,11 +9,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +36,32 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+internal val loadingItemEnter = tween<Float>(220)
+internal val loadingItemExit = tween<Float>(140)
+
+internal fun LazyItemScope.loadingItem(): Modifier =
+    Modifier.animateItem(fadeInSpec = loadingItemEnter, placementSpec = null, fadeOutSpec = loadingItemExit)
+
+internal fun LazyGridItemScope.loadingItem(): Modifier =
+    Modifier.animateItem(fadeInSpec = loadingItemEnter, placementSpec = null, fadeOutSpec = loadingItemExit)
+
+/** Keep one live content tree and interpolate how much space it takes in the parent. */
+@Composable
+internal fun LoadingLayout(
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    gap: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val initiallyLoading = remember { loading }
+    val entrance = if (initiallyLoading && !loading) Modifier.softEntrance(Unit, offset = 0.dp) else Modifier
+    Column(
+        modifier.fillMaxWidth().animateContentSize(tween(240, easing = FastOutSlowInEasing)).then(entrance),
+        verticalArrangement = Arrangement.spacedBy(gap),
+        content = content,
+    )
+}
 
 private val LocalSkeletonSweep = staticCompositionLocalOf<State<Float>?> { null }
 private val LocalSkeletonRenderer = staticCompositionLocalOf<WatchSkeletonRenderer?> { null }

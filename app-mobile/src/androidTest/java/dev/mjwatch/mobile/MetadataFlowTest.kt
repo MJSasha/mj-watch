@@ -39,6 +39,24 @@ class MetadataFlowTest {
     Settings(c).save(Config(demo=true,metadataProvider="tmdb"));Settings(c).destination("home")
  }}
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+ @Test fun homeFeaturedKeepsItsBoundsWhenCatalogArrives() {
+    val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+    compose.waitUntil(10_000) { model.state.value.configured }
+    val field = WatchModel::class.java.getDeclaredField("mutable").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    val state = field.get(model) as MutableStateFlow<WatchState>
+    compose.runOnIdle {
+        state.update { it.copy(config = it.config.copy(demo = false), catalog = emptyList(), catalogBusy = true) }
+    }
+    compose.onNodeWithTag("content-skeleton").assertIsDisplayed()
+    val featured = compose.onNodeWithTag("home-featured-content")
+    val loadingBounds = featured.getUnclippedBoundsInRoot()
+    compose.runOnIdle { state.update { it.copy(catalog = listOf(item), catalogBusy = false) } }
+    compose.onNodeWithTag("hero-open").assertIsDisplayed()
+    val loadedBounds = featured.getUnclippedBoundsInRoot()
+    Assert.assertEquals(loadingBounds.top.value, loadedBounds.top.value, 1f)
+    Assert.assertEquals(loadingBounds.bottom.value, loadedBounds.bottom.value, 1f)
+ }
  @Test fun searchTabsTakeTheReservedSpaceWhenCatalogResultsArrive() {
     val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
     compose.waitUntil(10_000) { model.state.value.configured }

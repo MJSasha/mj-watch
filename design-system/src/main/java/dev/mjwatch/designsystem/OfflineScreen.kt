@@ -11,6 +11,12 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -105,17 +111,23 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (!downloads.isNullOrEmpty()) Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
+        AnimatedVisibility(
+            visible = !downloads.isNullOrEmpty(),
+            enter = expandVertically(tween(240), expandFrom = Alignment.Top) + fadeIn(loadingItemEnter),
+            exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(loadingItemExit),
         ) {
-            if (selection == null) TextButton(onClick = { selection = emptySet() },
-                modifier = Modifier.testTag("offline-select")) { Text(appText(R.string.watch_select)) }
-            else {
-                TextButton(onClick = { selection = null }, enabled = !deleting) { Text(appText(R.string.watch_cancel_2)) }
-                TextButton(onClick = { removing = selected }, enabled = selected.isNotEmpty() && !deleting,
-                    modifier = Modifier.testTag("offline-delete-selected")) { Text(appText(R.string.watch_delete_1, selected.size)) }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (selection == null) TextButton(onClick = { selection = emptySet() },
+                    modifier = Modifier.testTag("offline-select")) { Text(appText(R.string.watch_select)) }
+                else {
+                    TextButton(onClick = { selection = null }, enabled = !deleting) { Text(appText(R.string.watch_cancel_2)) }
+                    TextButton(onClick = { removing = selected }, enabled = selected.isNotEmpty() && !deleting,
+                        modifier = Modifier.testTag("offline-delete-selected")) { Text(appText(R.string.watch_delete_1, selected.size)) }
+                }
             }
         }
         val listError = error
@@ -130,7 +142,7 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie
                 Text(listError, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             }
             val items = downloads
-            if (items == null) items(3) { DownloadCardSkeleton() }
+            if (items == null) items(3, key = { "download-loading-$it" }) { DownloadCardSkeleton(loadingItem()) }
             else if (items.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -159,12 +171,14 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie
                     val cancel: (OfflineDownload) -> Unit = { download -> run { store.cancel(config, download.id) } }
                     val retry: (OfflineDownload) -> Unit = { download -> run { store.retry(config, download.id) } }
                     val remove: (OfflineDownload) -> Unit = { download -> removing = listOf(download) }
-                    if (series) SeasonDownloadCard(store, config, group, offline, selection,
-                        onSelect = { if (!deleting) toggle(it) }, play = play, cancel = cancel, retry = retry, remove = remove)
-                    else DownloadCard(store, config, first, offline, selection?.contains(first.id), onSelect = {
-                        if (!deleting) toggle(group)
-                    }, onOpen = { onOpenMovie(first) }, play = { play(first) }, cancel = { cancel(first) },
-                        retry = { retry(first) }, remove = { remove(first) })
+                    Box(loadingItem()) {
+                        if (series) SeasonDownloadCard(store, config, group, offline, selection,
+                            onSelect = { if (!deleting) toggle(it) }, play = play, cancel = cancel, retry = retry, remove = remove)
+                        else DownloadCard(store, config, first, offline, selection?.contains(first.id), onSelect = {
+                            if (!deleting) toggle(group)
+                        }, onOpen = { onOpenMovie(first) }, play = { play(first) }, cancel = { cancel(first) },
+                            retry = { retry(first) }, remove = { remove(first) })
+                    }
                 }
             }
         }
@@ -172,10 +186,10 @@ internal fun OfflineScreen(config: Config, offline: Boolean = false, onOpenMovie
 }
 
 @Composable
-private fun DownloadCardSkeleton() {
+private fun DownloadCardSkeleton(modifier: Modifier) {
     ContentSkeleton(
         appText(R.string.watch_opening_downloads),
-        Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium).padding(16.dp),
+        modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.medium).padding(16.dp),
         gap = 10.dp,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

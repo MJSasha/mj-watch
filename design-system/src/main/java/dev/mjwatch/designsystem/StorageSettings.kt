@@ -124,45 +124,47 @@ internal fun StorageSettings(model: WatchModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         SettingsCard(appText(R.string.management_device_cache), Icons.Outlined.Storage, false) {
-            if (current == null) {
-                ContentSkeleton(appText(R.string.management_calculating_storage_usage), gap = 10.dp) {
-                    SkeletonBlock(Modifier.fillMaxWidth(.36f).height(44.dp))
-                    SkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
-                    repeat(3) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            SkeletonBlock(Modifier.fillMaxWidth(.4f).height(16.dp))
-                            SkeletonBlock(Modifier.width(58.dp).height(16.dp))
+            LoadingLayout(current == null) {
+                if (current == null) {
+                    ContentSkeleton(appText(R.string.management_calculating_storage_usage), gap = 10.dp) {
+                        SkeletonBlock(Modifier.fillMaxWidth(.36f).height(44.dp))
+                        SkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
+                        repeat(3) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                SkeletonBlock(Modifier.fillMaxWidth(.4f).height(16.dp))
+                                SkeletonBlock(Modifier.width(58.dp).height(16.dp))
+                            }
+                        }
+                        SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), MaterialTheme.shapes.medium)
+                    }
+                } else {
+                    val colors = MaterialTheme.colorScheme
+                    val cacheBytes by animateFloatAsState(current.cache.toFloat(), tween(650), label = "Cache size")
+                    Text(format(cacheBytes.toLong()), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                    CacheBar(current, chartCapacity)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StorageRow(appText(R.string.management_artwork), format(current.images), colors.primary)
+                        StorageRow(appText(R.string.management_update_files), format(current.updates), colors.tertiary)
+                        StorageRow(appText(R.string.management_other_android_cache), format(current.otherCache), colors.outline)
+                    }
+                    Action(
+                        appText(R.string.management_clear_cache_2), false, Modifier.fillMaxWidth(),
+                        enabled = current.clearableCache > 0 && !working,
+                        loading = working,
+                    ) {
+                        editCache {
+                            if (!model.updates.clearCachedDownloads()) {
+                                appText(R.string.management_an_update_check_or_download_is)
+                            } else {
+                                withContext(Dispatchers.IO) { artwork.clear() }
+                                imageLoader.memoryCache?.clear()
+                                null
+                            }
                         }
                     }
-                    SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), MaterialTheme.shapes.medium)
+                    StorageNote(appText(R.string.management_you_can_clear_cached_artwork_and))
+                    OperationMessage(message)
                 }
-            } else {
-                val colors = MaterialTheme.colorScheme
-                val cacheBytes by animateFloatAsState(current.cache.toFloat(), tween(650), label = "Cache size")
-                Text(format(cacheBytes.toLong()), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                CacheBar(current, chartCapacity)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StorageRow(appText(R.string.management_artwork), format(current.images), colors.primary)
-                    StorageRow(appText(R.string.management_update_files), format(current.updates), colors.tertiary)
-                    StorageRow(appText(R.string.management_other_android_cache), format(current.otherCache), colors.outline)
-                }
-                Action(
-                    appText(R.string.management_clear_cache_2), false, Modifier.fillMaxWidth(),
-                    enabled = current.clearableCache > 0 && !working,
-                    loading = working,
-                ) {
-                    editCache {
-                        if (!model.updates.clearCachedDownloads()) {
-                            appText(R.string.management_an_update_check_or_download_is)
-                        } else {
-                            withContext(Dispatchers.IO) { artwork.clear() }
-                            imageLoader.memoryCache?.clear()
-                            null
-                        }
-                    }
-                }
-                StorageNote(appText(R.string.management_you_can_clear_cached_artwork_and))
-                OperationMessage(message)
             }
         }
         SettingsCard(appText(R.string.management_artwork_cache_limit), Icons.Outlined.Storage, false) {
@@ -184,14 +186,16 @@ internal fun StorageSettings(model: WatchModel) {
             }
             StorageNote(appText(R.string.management_when_the_limit_is_reached_the))
         }
-        if (current != null) SettingsCard(appText(R.string.management_app_size_and_data), Icons.Outlined.Download, false) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                StorageRow(appText(R.string.management_app), format(current.app))
-                StorageRow(appText(R.string.management_other_data), format(current.otherData))
-                StorageRow(appText(R.string.management_total_on_this_device), format(current.total))
-            }
-            SettingsActionRow(Icons.Outlined.Download, appText(R.string.management_offline_downloads), format(current.offline), false) {
-                model.openDownloads()
+        LoadingLayout(current == null) {
+            if (current != null) SettingsCard(appText(R.string.management_app_size_and_data), Icons.Outlined.Download, false) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StorageRow(appText(R.string.management_app), format(current.app))
+                    StorageRow(appText(R.string.management_other_data), format(current.otherData))
+                    StorageRow(appText(R.string.management_total_on_this_device), format(current.total))
+                }
+                SettingsActionRow(Icons.Outlined.Download, appText(R.string.management_offline_downloads), format(current.offline), false) {
+                    model.openDownloads()
+                }
             }
         }
     }

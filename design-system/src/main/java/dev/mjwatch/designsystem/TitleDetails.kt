@@ -225,17 +225,20 @@ private fun DetailContent(
                             verticalArrangement=Arrangement.spacedBy(12.dp)
                         ) {
                             Text(appText(R.string.watch_description),style=MaterialTheme.typography.titleLarge)
-                            if (loadingFacts && metadata?.overview.isNullOrBlank()) {
-                                ContentSkeleton(appText(R.string.watch_opening_details)) {
-                                    SkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
-                                    SkeletonBlock(Modifier.fillMaxWidth(.94f).height(12.dp))
-                                    SkeletonBlock(Modifier.fillMaxWidth(.68f).height(12.dp))
+                            val loadingOverview = loadingFacts && metadata?.overview.isNullOrBlank()
+                            LoadingLayout(loadingOverview) {
+                                if (loadingOverview) {
+                                    ContentSkeleton(appText(R.string.watch_opening_details)) {
+                                        SkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
+                                        SkeletonBlock(Modifier.fillMaxWidth(.94f).height(12.dp))
+                                        SkeletonBlock(Modifier.fillMaxWidth(.68f).height(12.dp))
+                                    }
+                                } else {
+                                    Text(metadata?.overview?.takeIf { it.isNotBlank() }
+                                        ?: if (release?.id?.startsWith("demo:")==true) appText(R.string.watch_mjwatch_demo_clip_a_local_test_video)
+                                        else appText(R.string.watch_description_is_unavailable),
+                                        color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge)
                                 }
-                            } else {
-                                Text(metadata?.overview?.takeIf { it.isNotBlank() }
-                                    ?: if (release?.id?.startsWith("demo:")==true) appText(R.string.watch_mjwatch_demo_clip_a_local_test_video)
-                                    else appText(R.string.watch_description_is_unavailable),
-                                    color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyLarge)
                             }
                             if (release != null && metadata == null && release.title != title) {
                                 Text(appText(R.string.watch_original_title),style=MaterialTheme.typography.titleMedium)

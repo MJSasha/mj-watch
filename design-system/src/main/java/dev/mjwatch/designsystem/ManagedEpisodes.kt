@@ -176,7 +176,7 @@ private fun episodeStill(path: String, config: Config): String? {
             if (!seasons.isNullOrEmpty()) item("seasons") {
                 val strip = rememberLazyListState(initialFirstVisibleItemIndex = seasons.orEmpty().indexOf(season).coerceAtLeast(0))
                 LazyRow(state = strip, contentPadding = PaddingValues(start = inset, end = inset, top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("season-selector")
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = loadingItem().testTag("season-selector")
                         .then(if (tv) Modifier.focusRestorer() else Modifier)) {
                     items(seasons.orEmpty(), key = { it }) { number ->
                         val selected = season == number
@@ -213,7 +213,7 @@ private fun episodeStill(path: String, config: Config): String? {
                 }
             }
             if (groups.isNotEmpty() || downloadSeason != null) item("episode-count") {
-                Row(Modifier.width(contentWidth).padding(horizontal = inset).padding(top = 8.dp),
+                Row(loadingItem().width(contentWidth).padding(horizontal = inset).padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FlowRow(Modifier.weight(1f), horizontalArrangement =
                         if (downloadSeason == null) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp)) {
@@ -249,12 +249,12 @@ private fun episodeStill(path: String, config: Config): String? {
                 seasons?.isEmpty() == true -> item("empty") { Text(appText(R.string.watch_no_seasons_in_the_catalog_yet), Modifier.padding(horizontal = inset)) }
                 episodes == null -> item("loading") {
                     MediaSkeleton(appText(R.string.watch_loading_episodes), columns,
-                        Modifier.width(contentWidth).padding(horizontal = inset),
+                        loadingItem().width(contentWidth).padding(horizontal = inset).padding(top = 12.dp),
                         aspectRatio = 1.25f / LocalDensity.current.fontScale.coerceAtLeast(1f), gap = gap)
                 }
                 groups.isEmpty() -> item("empty") { Text(appText(R.string.watch_no_episodes_have_been_added_to_this), Modifier.padding(horizontal = inset)) }
                 else -> itemsIndexed(groups, key = { _,row -> "season-$season-row-${row.first().number}" }) { index,group ->
-                    Row(Modifier.width(contentWidth).padding(horizontal = inset).padding(top = if (index == 0) 12.dp else 0.dp),
+                    Row(loadingItem().width(contentWidth).padding(horizontal = inset).padding(top = if (index == 0) 12.dp else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(gap)) {
                         group.forEach { episode ->
                             val position = positions[EpisodeNumber(season, episode.number)]

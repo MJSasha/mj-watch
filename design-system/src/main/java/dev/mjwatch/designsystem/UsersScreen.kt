@@ -94,11 +94,11 @@ private data class UserConfirmation(val title:String,val body:String,val button:
             if(current.loaded && current.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(s.page=="server-users")OperationMessage(message,current.error)
             LazyColumn(Modifier.weight(1f).testTag("users-list"),state=scroll,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                if (!current.loaded && current.busy) item {
-                    ListSkeleton(appText(R.string.management_loading_users), thumbnail = true)
+                if (!current.loaded && current.busy) item(key = "users-loading") {
+                    ListSkeleton(appText(R.string.management_loading_users), loadingItem(), thumbnail = true)
                 }
                 items(current.users,key={it.id}) {row->
-                    NativeCard(tv,Modifier.fillMaxWidth(),selected=row.id==current.selectedId,onClick={controller.select(row.id);model.page("server-user")}) {
+                    NativeCard(tv,loadingItem().fillMaxWidth(),selected=row.id==current.selectedId,onClick={controller.select(row.id);model.page("server-user")}) {
                         Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                             UserAvatar(row,40.dp)
                             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
@@ -134,21 +134,23 @@ private data class UserConfirmation(val title:String,val body:String,val button:
                 if(user!=null) {
                     LaunchedEffect(user.id) {controller.state.first { !it.busy };controller.loadDevices(user.id)}
                     val devices=current.devices[user.id]
-                    if (devices == null && (current.busy || message.isBlank())) {
-                        ListSkeleton(appText(R.string.management_loading_devices), rows = 2, thumbnail = true)
-                    }
-                    if(devices?.isEmpty()==true)SettingsCard(appText(R.string.management_no_devices_yet),Icons.Outlined.Devices,tv){Text(appText(R.string.management_devices_will_appear_after_the_first),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                    devices?.forEach {device->SettingsCard(device.name,when(device.type){"tv"->Icons.Outlined.Tv;"web"->Icons.Outlined.Language;else->Icons.Outlined.Devices},tv){
-                        Text(device.typeLabel,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        if(device.type != "tv") {
-                            val version = if(device.appVersionCode > 0 && device.appVersionName.isNotBlank())
-                                appText(R.string.management_mj_watch_build, (device.appVersionName).toString(), (device.appVersionCode).toString())
-                            else appText(R.string.management_mj_watch_version_unknown)
-                            Text(version, style=MaterialTheme.typography.bodySmall)
+                    LoadingLayout(devices == null) {
+                        if (devices == null && (current.busy || message.isBlank())) {
+                            ListSkeleton(appText(R.string.management_loading_devices), rows = 2, thumbnail = true)
                         }
-                        Text(if(device.revoked)appText(R.string.management_access_revoked) else appText(R.string.management_last_active, (activityTime(device.lastSeen)).toString()),style=MaterialTheme.typography.bodySmall)
-                        DangerAction(appText(R.string.management_remove_device, (device.name).toString()),tv,enabled=!current.busy,displayText=appText(R.string.management_remove_device_2),icon=Icons.Outlined.DeleteOutline){confirm(appText(R.string.management_remove, (device.name).toString()),appText(R.string.management_the_device_will_disappear_from_the, (user.name).toString()),appText(R.string.management_remove_device_2)){controller.revokeDevices(user.id,device.id)}}
-                    }}
+                        if(devices?.isEmpty()==true)SettingsCard(appText(R.string.management_no_devices_yet),Icons.Outlined.Devices,tv){Text(appText(R.string.management_devices_will_appear_after_the_first),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+                        devices?.forEach {device->SettingsCard(device.name,when(device.type){"tv"->Icons.Outlined.Tv;"web"->Icons.Outlined.Language;else->Icons.Outlined.Devices},tv){
+                            Text(device.typeLabel,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            if(device.type != "tv") {
+                                val version = if(device.appVersionCode > 0 && device.appVersionName.isNotBlank())
+                                    appText(R.string.management_mj_watch_build, (device.appVersionName).toString(), (device.appVersionCode).toString())
+                                else appText(R.string.management_mj_watch_version_unknown)
+                                Text(version, style=MaterialTheme.typography.bodySmall)
+                            }
+                            Text(if(device.revoked)appText(R.string.management_access_revoked) else appText(R.string.management_last_active, (activityTime(device.lastSeen)).toString()),style=MaterialTheme.typography.bodySmall)
+                            DangerAction(appText(R.string.management_remove_device, (device.name).toString()),tv,enabled=!current.busy,displayText=appText(R.string.management_remove_device_2),icon=Icons.Outlined.DeleteOutline){confirm(appText(R.string.management_remove, (device.name).toString()),appText(R.string.management_the_device_will_disappear_from_the, (user.name).toString()),appText(R.string.management_remove_device_2)){controller.revokeDevices(user.id,device.id)}}
+                        }}
+                    }
                     Action(appText(R.string.management_refresh_devices),tv,secondary=true,enabled=!current.busy){controller.loadDevices(user.id)}
                     Action(appText(R.string.management_back_to, (user.name).toString()),tv,secondary=true){model.back()}
                 }

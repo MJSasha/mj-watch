@@ -959,9 +959,8 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
         }
     }
     val rows=buildList {
-        if(s.catalog.isEmpty()&&!s.config.demo)add("status")
         if(continuing.isNotEmpty())add("continue")
-        if(s.catalog.isNotEmpty())add("catalog")
+        if(s.catalog.isNotEmpty()||!s.config.demo)add("catalog")
         if(s.config.demo)add("demo")
         if(s.catalogMessage.isNotBlank()&&s.catalog.isNotEmpty()&&!s.config.demo)add("message")
         add("updates")
@@ -995,30 +994,34 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                                     restoreFocus=restoreCard=="library:${e.key}",onFocus={lastCard="library:${e.key}";e.metadata?.let {featured=it.id}})}
                             }}
                         }
-                        "catalog"->{
-                            Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_your_collections))}
-                            val cardWidth = tvUnit(200f)
-                            TvCarousel(inset,up=if(continuing.isEmpty()&&hasCategories)tabsFocus else null) {items(s.catalog,key={it.id}) {m->
-                                Box(Modifier.width(cardWidth)) {
-                                    MetadataCard(m,s.config,true,restoreCard=="metadata:${m.id}",onFocus={lastCard="metadata:${m.id}";featured=m.id}) {model.metadata(m)}
+                        "catalog" -> LoadingLayout(s.catalog.isEmpty() && s.catalogBusy, gap = 8.dp) {
+                            if (s.catalog.isNotEmpty()) {
+                                Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_your_collections))}
+                                val cardWidth = tvUnit(200f)
+                                TvCarousel(inset,up=if(continuing.isEmpty()&&hasCategories)tabsFocus else null) {items(s.catalog,key={it.id}) {m->
+                                    Box(Modifier.width(cardWidth)) {
+                                        MetadataCard(m,s.config,true,restoreCard=="metadata:${m.id}",onFocus={lastCard="metadata:${m.id}";featured=m.id}) {model.metadata(m)}
+                                    }
+                                }}
+                            } else Box(Modifier.padding(horizontal=inset)) {
+                                when {
+                                    s.catalogBusy -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        SectionTitle(appText(R.string.watch_your_collections))
+                                        MediaSkeleton(appText(R.string.watch_loading_catalog), columns = 5)
+                                    }
+                                    s.config.metadataProvider!="tmdb"->Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),true,appText(R.string.watch_release_search)) {model.page("search")}
+                                    else->Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                        Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
+                                        Text(appText(R.string.watch_1_is_unavailable_refresh_the_catalog_or, s.catalogSection.label))
+                                        Action(appText(R.string.watch_refresh_section),true){model.refreshCatalog(true)}
+                                        Action(appText(R.string.watch_search),true,secondary=true){model.page("search")}
+                                    }
                                 }
-                            }}
+                            }
                         }
                         "demo"->{
                             Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_demo_releases))}
                             TvCarousel(inset) {items(DemoReleases.items,key={it.id}) {r->Box(Modifier.width(tvUnit(360f))) {ReleaseCard(r,true,restoreDemoCard==r.id) {model.open(r)}}}}
-                        }
-                        "status"->Box(Modifier.padding(horizontal=inset)) {
-                            when {
-                                s.catalogBusy->MediaSkeleton(appText(R.string.watch_loading_catalog), columns = 5)
-                                s.config.metadataProvider!="tmdb"->Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),true,appText(R.string.watch_release_search)) {model.page("search")}
-                                else->Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
-                                    Text(appText(R.string.watch_1_is_unavailable_refresh_the_catalog_or, s.catalogSection.label))
-                                    Action(appText(R.string.watch_refresh_section),true){model.refreshCatalog(true)}
-                                    Action(appText(R.string.watch_search),true,secondary=true){model.page("search")}
-                                }
-                            }
                         }
                         "message"->Text(s.catalogMessage,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(horizontal=inset))
                         "updates"->Box(Modifier.padding(horizontal=inset)) {UpdateSection(model.updates,true,compact=true)}
@@ -1053,93 +1056,93 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
         val catalogueCardWidth = ((maxWidth - inset - 28.dp) / 2).coerceIn(120.dp, 200.dp)
         Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).testTag("home-list"),state=rememberLazyListState(),verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current)) {
-            if(s.config.metadataProvider=="tmdb"||s.config.demo) item {
-                    Column(Modifier.padding(horizontal=16.dp).animateContentSize(tween(240)),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            if(s.config.metadataProvider=="tmdb"||s.config.demo) item(key = "home-featured") {
+                    Column(Modifier.padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {CatalogSection.entries.forEach {section->Pill(section.label,s.catalogSection==section) {model.catalogSection(section)}}}
-                        if (cinematic) {
-                            val compact=LocalConfiguration.current.screenHeightDp<480
-                            val background=MaterialTheme.colorScheme.background
-                            var captionHeight by remember {mutableIntStateOf(0)}
-                            var actionHeight by remember {mutableIntStateOf(0)}
-                            val blurHeight=actionHeight+with(LocalDensity.current) {24.dp.roundToPx()}
-                            Box(
-                                Modifier.fillMaxWidth().heightIn(min=if(compact) 226.dp else 296.dp)
-                                    .clip(RoundedCornerShape(topStart=20.dp,topEnd=20.dp)),
-                            ) {
-                                Crossfade(
-                                    targetState = hero,
-                                    modifier = Modifier.matchParentSize().blurPosterCaption(blurHeight),
-                                    animationSpec = tween(240),
-                                    label = "Featured backdrop",
-                                ) { featuredTitle ->
-                                    Artwork(featuredTitle, s.config, Modifier.fillMaxSize(),
-                                        backdrop = true, demo = featuredTitle == null && s.config.demo)
-                                }
-                                Box(Modifier.matchParentSize().drawWithCache {
-                                    val shadeEnd=(size.height-captionHeight+20.dp.toPx()).coerceIn(1f,size.height)
-                                    val shade=Brush.verticalGradient(
-                                        colors=listOf(Color.Transparent,Color(0xCC10141E)),
-                                        startY=(shadeEnd-60.dp.toPx()).coerceAtLeast(0f),endY=shadeEnd,
-                                    )
-                                    val fade=Brush.verticalGradient(
-                                        0f to Color.Transparent,.46f to background.copy(alpha=.30f),1f to background,
-                                        startY=(size.height-actionHeight-45.dp.toPx()).coerceAtLeast(0f),
-                                        endY=(size.height-10.dp.toPx()).coerceAtLeast(1f),
-                                    )
-                                    onDrawBehind {drawRect(shade);drawRect(fade)}
-                                })
-                                Column(
-                                    Modifier.align(Alignment.BottomStart).widthIn(max=640.dp).fillMaxWidth()
-                                        .onSizeChanged {captionHeight=it.height}
-                                        .padding(start=16.dp,end=16.dp,top=14.dp,bottom=8.dp),
-                                    verticalArrangement=Arrangement.spacedBy(4.dp),
+                        LoadingLayout(loading = !cinematic && s.catalogBusy, modifier = Modifier.testTag("home-featured-content")) {
+                            if (cinematic) {
+                                val compact=LocalConfiguration.current.screenHeightDp<480
+                                val background=MaterialTheme.colorScheme.background
+                                var captionHeight by remember {mutableIntStateOf(0)}
+                                var actionHeight by remember {mutableIntStateOf(0)}
+                                val blurHeight=actionHeight+with(LocalDensity.current) {24.dp.roundToPx()}
+                                Box(
+                                    Modifier.fillMaxWidth().heightIn(min=if(compact) 226.dp else 296.dp)
+                                        .clip(RoundedCornerShape(topStart=20.dp,topEnd=20.dp)),
                                 ) {
-                                    val metadataInk=Color(0xFFE5E8EE)
-                                    Text(if(s.config.demo) appText(R.string.watch_demo_2) else appText(R.string.watch_featured),
-                                        fontSize=11.sp,letterSpacing=1.sp,color=metadataInk)
-                                    Text(hero?.title ?: appText(R.string.watch_quiet_orbit),
-                                        fontSize=30.sp,lineHeight=34.sp,fontWeight=FontWeight.Bold,color=Color.White)
-                                    Text(hero?.let {"${it.year ?: appText(R.string.watch_year_unknown)} · ${titleKind(it)}"} ?: appText(R.string.watch_local_demo_video),
-                                        fontSize=13.sp,color=metadataInk)
-                                    Action(
-                                        if(hero?.kind=="tv") appText(R.string.watch_about_the_series) else appText(R.string.watch_about_the_movie),false,
-                                        Modifier.fillMaxWidth().padding(top=6.dp).onSizeChanged {actionHeight=it.height}
-                                            .testTag("hero-open"),
-                                        icon=Icons.Outlined.PlayArrow,pill=true,
-                                    ) {
-                                        if(hero!=null) model.metadata(hero,"hero:${hero.id}")
-                                        else model.open(DemoReleases.items.first(),"hero:${DemoReleases.items.first().id}")
+                                    Crossfade(
+                                        targetState = hero,
+                                        modifier = Modifier.matchParentSize().blurPosterCaption(blurHeight),
+                                        animationSpec = tween(240),
+                                        label = "Featured backdrop",
+                                    ) { featuredTitle ->
+                                        Artwork(featuredTitle, s.config, Modifier.fillMaxSize(),
+                                            backdrop = true, demo = featuredTitle == null && s.config.demo)
                                     }
+                                    Box(Modifier.matchParentSize().drawWithCache {
+                                        val shadeEnd=(size.height-captionHeight+20.dp.toPx()).coerceIn(1f,size.height)
+                                        val shade=Brush.verticalGradient(
+                                            colors=listOf(Color.Transparent,Color(0xCC10141E)),
+                                            startY=(shadeEnd-60.dp.toPx()).coerceAtLeast(0f),endY=shadeEnd,
+                                        )
+                                        val fade=Brush.verticalGradient(
+                                            0f to Color.Transparent,.46f to background.copy(alpha=.30f),1f to background,
+                                            startY=(size.height-actionHeight-45.dp.toPx()).coerceAtLeast(0f),
+                                            endY=(size.height-10.dp.toPx()).coerceAtLeast(1f),
+                                        )
+                                        onDrawBehind {drawRect(shade);drawRect(fade)}
+                                    })
+                                    Column(
+                                        Modifier.align(Alignment.BottomStart).widthIn(max=640.dp).fillMaxWidth()
+                                            .onSizeChanged {captionHeight=it.height}
+                                            .padding(start=16.dp,end=16.dp,top=14.dp,bottom=8.dp),
+                                        verticalArrangement=Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        val metadataInk=Color(0xFFE5E8EE)
+                                        Text(if(s.config.demo) appText(R.string.watch_demo_2) else appText(R.string.watch_featured),
+                                            fontSize=11.sp,letterSpacing=1.sp,color=metadataInk)
+                                        Text(hero?.title ?: appText(R.string.watch_quiet_orbit),
+                                            fontSize=30.sp,lineHeight=34.sp,fontWeight=FontWeight.Bold,color=Color.White)
+                                        Text(hero?.let {"${it.year ?: appText(R.string.watch_year_unknown)} · ${titleKind(it)}"} ?: appText(R.string.watch_local_demo_video),
+                                            fontSize=13.sp,color=metadataInk)
+                                        Action(
+                                            if(hero?.kind=="tv") appText(R.string.watch_about_the_series) else appText(R.string.watch_about_the_movie),false,
+                                            Modifier.fillMaxWidth().padding(top=6.dp).onSizeChanged {actionHeight=it.height}
+                                                .testTag("hero-open"),
+                                            icon=Icons.Outlined.PlayArrow,pill=true,
+                                        ) {
+                                            if(hero!=null) model.metadata(hero,"hero:${hero.id}")
+                                            else model.open(DemoReleases.items.first(),"hero:${DemoReleases.items.first().id}")
+                                        }
+                                    }
+                                }
+                            } else if (s.catalogBusy) {
+                                ContentSkeleton(appText(R.string.watch_loading_catalog)) {
+                                    val height = if (LocalConfiguration.current.screenHeightDp < 480) 226.dp else 296.dp
+                                    Box(Modifier.fillMaxWidth().height(height)) {
+                                        SkeletonBlock(Modifier.matchParentSize(), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                                        Column(
+                                            Modifier.align(Alignment.BottomStart).widthIn(max = 640.dp).fillMaxWidth().padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            SkeletonBlock(Modifier.fillMaxWidth(.64f).height(24.dp), highlight = true)
+                                            SkeletonBlock(Modifier.fillMaxWidth(.38f).height(10.dp), highlight = true)
+                                            SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(50), highlight = true)
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(Modifier.padding(horizontal=4.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                                    Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
+                                    Text(appText(R.string.watch_1_is_unavailable_refresh_the_catalog_or, category))
+                                    Action(appText(R.string.watch_refresh_section),tv){model.refreshCatalog(true)}
+                                    Action(appText(R.string.watch_search),tv,secondary=true){model.page("search")}
                                 }
                             }
                         }
                     }
             }
             if(!cinematic&&s.config.metadataProvider!="tmdb") item {Box(Modifier.padding(horizontal=inset)) {Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),tv,appText(R.string.watch_release_search)) {model.page("search")}}}
-            if (s.catalogBusy && !cinematic && s.config.metadataProvider == "tmdb") item {
-                ContentSkeleton(appText(R.string.watch_loading_catalog), Modifier.padding(horizontal = 16.dp)) {
-                    val height = if (LocalConfiguration.current.screenHeightDp < 480) 226.dp else 296.dp
-                    Box(Modifier.fillMaxWidth().height(height)) {
-                        SkeletonBlock(Modifier.matchParentSize(), RoundedCornerShape(20.dp))
-                        Column(
-                            Modifier.align(Alignment.BottomStart).widthIn(max = 640.dp).fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            SkeletonBlock(Modifier.fillMaxWidth(.64f).height(24.dp), highlight = true)
-                            SkeletonBlock(Modifier.fillMaxWidth(.38f).height(10.dp), highlight = true)
-                            SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(50), highlight = true)
-                        }
-                    }
-                }
-            }
-            if(!s.catalogBusy&&catalogue.isEmpty()&&s.config.metadataProvider=="tmdb"&&!s.config.demo) item {
-                Column(Modifier.padding(horizontal=inset),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
-                    Text(appText(R.string.watch_1_is_unavailable_refresh_the_catalog_or, category))
-                    Action(appText(R.string.watch_refresh_section),tv){model.refreshCatalog(true)}
-                    Action(appText(R.string.watch_search),tv,secondary=true){model.page("search")}
-                }
-            }
             if(continuing.isNotEmpty()) {
                 item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_continue), appText(R.string.watch_continue_see_all)) { model.page(LibrarySection.Continue.route) }}}
                 items(continuing.take(3).chunked(resumeColumns),key={"continue:${it.first().entry.id}"}) {row->
@@ -1152,9 +1155,9 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
                 }
             }
             if(catalogue.isNotEmpty()) {
-                item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_your_collections))}}
-                item {
-                    LazyRow(contentPadding=PaddingValues(horizontal=inset),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                item(key = "home-collections-heading") {Box(loadingItem().padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_your_collections))}}
+                item(key = "home-collections") {
+                    LazyRow(modifier = loadingItem(), contentPadding=PaddingValues(horizontal=inset),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         items(catalogue,key={it.id}) {m ->
                             Box(Modifier.width(catalogueCardWidth)) {
                                 MetadataCard(m,s.config,false,onFocus={featured=m.id}) {model.metadata(m)}
@@ -1287,8 +1290,8 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         if (!awaitingQuery && s.busy && (if (showReleases) s.results.isEmpty() else s.metadata.isEmpty())) item(key = "search-loading") {
             val label = appText(R.string.watch_searching)
             if (!showReleases) {
-                MediaSkeleton(label, columns = posterColumns)
-            } else ListSkeleton(label, rowHeight = 88.dp, badges = true)
+                MediaSkeleton(label, columns = posterColumns, modifier = loadingItem())
+            } else ListSkeleton(label, loadingItem(), rowHeight = 88.dp, badges = true)
         }
         if(showReleases&&s.failures.isNotEmpty()&&s.nextReleaseCursor==null) item { Text(appText(R.string.watch_sources_that_did_not_respond_1, s.failures.joinToString("; ")),color=MaterialTheme.colorScheme.error); Action(appText(R.string.watch_retry_unavailable_sources),tv) {model.loadMore(true)} }
         if(!s.busy&&!awaitingQuery&&s.results.isEmpty()&&s.metadata.isEmpty()) item {
@@ -1323,7 +1326,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
                 }
             }
         }
-        if(!releasesTab) items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220)),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        if(!releasesTab) items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(loadingItem(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             row.forEach {m -> Column(Modifier.weight(1f)) {MetadataCard(m,s.config,tv,restoreResult&&s.focusKey==m.id) {keyboard?.hide();model.metadata(m)}}}
             repeat(posterColumns-row.size) {Spacer(Modifier.weight(1f))}
         }}
@@ -1334,7 +1337,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
                     model.open(r)
                 }
             }
-            items(s.results,key={it.id}) { releaseRow(it) }
+            items(s.results,key={it.id}) { Box(loadingItem()) { releaseRow(it) } }
         }
         if(showReleases&&s.more&&!s.busy) item(key=releasePageFooter(s.nextReleaseCursor)) {
             ReleasePageAction(s,tv,{model.loadMore()},model::retryReleaseSearch)
@@ -1689,7 +1692,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 }
             }}
             items(individual,key={it.id}) {
-                Box(if (tv) Modifier else Modifier.animateItem(fadeInSpec = tween(170), placementSpec = null, fadeOutSpec = null)) {
+                Box(loadingItem()) {
                     releaseRow(it)
                 }
             }
@@ -1703,8 +1706,8 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 }
             }
             if(collectionsExpanded) items(collections,key={it.id}) {releaseRow(it)}
-            if (waitingForFirstResults) item(key = "release-search-progress") {
-                ListSkeleton(appText(R.string.watch_finding_releases), Modifier.padding(horizontal = detailInset),
+            if (waitingForFirstResults) item(key = "release-search-skeleton") {
+                ListSkeleton(appText(R.string.watch_finding_releases), loadingItem().padding(horizontal = detailInset),
                     rowHeight = 88.dp, badges = true, gap = 10.dp)
             } else if(sourceStatus!=null) item(key = "release-source-status") {Box(Modifier.padding(horizontal=detailInset)) {sourceStatus()}}
             else if(searchPending) item(key="release-search-progress") {
@@ -2114,7 +2117,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             Text("${appText(R.string.watch_episode_1, episode)} · ${release.resolution}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if(seasons.isNotEmpty()||season!=null||episode!=null) {
+        AnimatedVisibility(
+            visible = seasons.isNotEmpty() || season != null || episode != null,
+            enter = expandVertically(tween(240), expandFrom = Alignment.Top) + fadeIn(loadingItemEnter),
+            exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(loadingItemExit),
+        ) {
             val seasonChoices:@Composable ()->Unit={
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     item {Pill(appText(R.string.watch_all_seasons),season==null,tv){season=null;episode=null;selection=null}}
@@ -2167,13 +2174,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             LazyColumn(Modifier.weight(1f).testTag("file-list")
                 .then(if(tv) Modifier.focusRequester(fileListFocus).focusGroup() else Modifier),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=12.dp)) {
                 if(!tv)item {header()}
-                if(indexed==null) item {
-                    ListSkeleton(appText(R.string.watch_preparing_file_list), thumbnail = !selectingEpisodes,
+                if(indexed==null) item(key = "file-loading") {
+                    ListSkeleton(appText(R.string.watch_preparing_file_list), loadingItem(), thumbnail = !selectingEpisodes,
                         rowHeight = if (selectingEpisodes) 82.dp else 96.dp, badges = true, gap = 10.dp)
                 }
                 else if(visibleFiles.isEmpty())item {Empty(appText(R.string.watch_no_files_for_the_selected_season_or),appText(R.string.watch_try_another_season_or_show_all_episodes),tv,appText(R.string.watch_show_all_episodes)){season=null;episode=null;selection=null}}
                 items(visibleFiles,key={it.serverFileId}) {f->
-                    Box(if(tv) Modifier else Modifier.animateItem(placementSpec=tween(220))) {
+                    Box(loadingItem()) {
                         val selected=if(s.downloadSelection)f.serverFileId in downloadSelection.orEmpty() else selection==f.serverFileId
                         val number = episodeNumber(f.path)
                         val episode = number.copy(season = number.season ?: implicitSeason)
@@ -2400,14 +2407,16 @@ private fun DownloadConfirmation(
         )
     }
     val watchLaterCards: @Composable (Modifier, Dp) -> Unit = { modifier, spacing ->
-        if (watchLater.isNotEmpty()) LibraryPreviewRow(watchLater, columns = 3, gap = spacing, modifier = modifier) {
-            key(it.key) { preview(it, LibrarySection.WatchLater, null) }
-        } else if (library == null) {
-            MediaSkeleton(appText(R.string.watch_loading_library), columns = 3, modifier = modifier, gap = spacing)
-        } else EmptyStateHint(
-            appText(R.string.watch_save_a_movie_or_series_for_later), appText(R.string.watch_add_to_watchlist_hint),
-            Icons.Outlined.BookmarkBorder,
-        )
+        LoadingLayout(library == null, modifier) {
+            if (watchLater.isNotEmpty()) LibraryPreviewRow(watchLater, columns = 3, gap = spacing) {
+                key(it.key) { preview(it, LibrarySection.WatchLater, null) }
+            } else if (library == null) {
+                MediaSkeleton(appText(R.string.watch_loading_library), columns = 3, gap = spacing)
+            } else EmptyStateHint(
+                appText(R.string.watch_save_a_movie_or_series_for_later), appText(R.string.watch_add_to_watchlist_hint),
+                Icons.Outlined.BookmarkBorder,
+            )
+        }
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val expanded = maxWidth >= 760.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -2428,8 +2437,10 @@ private fun DownloadConfirmation(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap)) {
                     Column(Modifier.weight(1f - watchLaterWeight), verticalArrangement = Arrangement.spacedBy(cardGap)) {
                         heading(LibrarySection.Continue)
-                        if (continuing.isEmpty()) continueHint()
-                        continuing.forEach { key(it.key) { preview(it, LibrarySection.Continue, resumeHeight) } }
+                        LoadingLayout(library == null, gap = cardGap) {
+                            if (continuing.isEmpty()) continueHint()
+                            continuing.forEach { key(it.key) { preview(it, LibrarySection.Continue, resumeHeight) } }
+                        }
                     }
                     Column(Modifier.weight(watchLaterWeight), verticalArrangement = Arrangement.spacedBy(cardGap)) {
                         heading(LibrarySection.WatchLater)
@@ -2438,32 +2449,42 @@ private fun DownloadConfirmation(
                 }
             } else {
                 item { heading(LibrarySection.Continue) }
-                if (continuing.isEmpty()) item { continueHint() }
-                if (tv && continuing.isNotEmpty()) item {
-                    LibraryPreviewRow(continuing, columns = 2, gap = gap) { preview(it, LibrarySection.Continue, null) }
-                } else items(continuing, key = { "continue:${it.key}" }) { preview(it, LibrarySection.Continue, null) }
+                item(key = "library-continue") {
+                    LoadingLayout(library == null, gap = gap) {
+                        when {
+                            continuing.isEmpty() -> continueHint()
+                            tv -> LibraryPreviewRow(continuing, columns = 2, gap = gap) { preview(it, LibrarySection.Continue, null) }
+                            else -> continuing.forEach { key(it.key) { preview(it, LibrarySection.Continue, null) } }
+                        }
+                    }
+                }
 
                 item { Box(Modifier.padding(top = sectionGap)) { heading(LibrarySection.WatchLater) } }
-                if (library != null || watchLater.isNotEmpty()) item {
+                item(key = "library-watch-later") {
                     watchLaterCards(Modifier.widthIn(max = if(tv) tvUnit(650f) else 468.dp), gap)
                 }
             }
 
             item { Box(Modifier.padding(top = sectionGap)) { heading(LibrarySection.Top) } }
-            when {
-                ratings == null -> item { MediaSkeleton(appText(R.string.watch_loading_ratings), columns = 3) }
-                ratings?.isFailure == true -> item { OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true) }
-                top.isEmpty() -> item {
-                    EmptyStateHint(
-                        appText(R.string.watch_rate_a_title),
-                        appText(if (tv) R.string.watch_rate_a_title_tv_hint else R.string.watch_rate_a_title_phone_hint),
-                        Icons.Outlined.StarBorder,
-                    )
+            item(key = "library-ratings") {
+                LoadingLayout(ratings == null, gap = gap) {
+                    when {
+                        ratings == null -> {
+                            val label = appText(R.string.watch_loading_ratings)
+                            if (tv || expanded) MediaSkeleton(label, columns = 2, gap = gap)
+                            else ListSkeleton(label, rows = 2, thumbnail = true, gap = gap)
+                        }
+                        ratings?.isFailure == true -> OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true)
+                        top.isEmpty() -> EmptyStateHint(
+                            appText(R.string.watch_rate_a_title),
+                            appText(if (tv) R.string.watch_rate_a_title_tv_hint else R.string.watch_rate_a_title_phone_hint),
+                            Icons.Outlined.StarBorder,
+                        )
+                        tv || expanded -> LibraryPreviewRow(top, columns = 2, gap = if (expanded) 12.dp else gap) { rated(it) }
+                        else -> top.forEach { key(it.title.id) { rated(it) } }
+                    }
                 }
             }
-            if ((tv || expanded) && top.isNotEmpty()) item {
-                LibraryPreviewRow(top, columns = 2, gap = if(expanded) 12.dp else gap) { rated(it) }
-            } else items(top, key = { "top:${it.title.id}" }) { rated(it) }
         }
     }
 }
@@ -2519,14 +2540,14 @@ private fun DownloadConfirmation(
                 PersonalTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
             }
         } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config, onOpenMovie = model::openDownloadedMovie) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-            if(library==null) item {
+            if(library==null) item(key = "library-loading") {
                 val label = appText(R.string.watch_loading_library)
-                if (bookmarkOnly) MediaSkeleton(label, columns)
-                else ListSkeleton(label, thumbnail = true)
+                if (bookmarkOnly) MediaSkeleton(label, columns, loadingItem())
+                else ListSkeleton(label, loadingItem(), thumbnail = true)
             }
             else if(filtered.isEmpty()) item { Empty(appText(R.string.watch_nothing_here_yet),if(bookmarkOnly) appText(R.string.watch_save_a_movie_or_series_for_later) else if(!libraryState.config.managed) appText(R.string.watch_direct_connection_does_not_save_viewing_history) else appText(R.string.watch_what_you_watch_will_appear_here),tv,onClick={model.page("search")}) }
             items(cards,key={it.first().key}) {row ->
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Row(loadingItem().fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     row.forEach {e ->
                         Box(Modifier.weight(1f)) {
                             LibraryCard(e,library?.latestProgress.orEmpty(),libraryState,model,tv,

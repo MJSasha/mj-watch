@@ -257,19 +257,21 @@ private fun ResourceCard(
                     Text(it, style = MaterialTheme.typography.labelLarge, color = accent)
                 }
             }
-            if (loading) {
-                ContentSkeleton(appText(R.string.management_loading_statistics), gap = 10.dp) {
-                    SkeletonBlock(Modifier.fillMaxWidth(.45f).height(28.dp))
-                    SkeletonBlock(Modifier.fillMaxWidth().height(4.dp))
-                    SkeletonBlock(Modifier.fillMaxWidth(.68f).height(16.dp))
+            LoadingLayout(loading, gap = 10.dp) {
+                if (loading) {
+                    ContentSkeleton(appText(R.string.management_loading_statistics), gap = 10.dp) {
+                        SkeletonBlock(Modifier.fillMaxWidth(.45f).height(28.dp))
+                        SkeletonBlock(Modifier.fillMaxWidth().height(4.dp))
+                        SkeletonBlock(Modifier.fillMaxWidth(.68f).height(16.dp))
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        valueDetail()
+                    }
+                    LinearProgressIndicator(progress = { fill }, modifier = Modifier.fillMaxWidth(), color = accent)
+                    Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(value, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    valueDetail()
-                }
-                LinearProgressIndicator(progress = { fill }, modifier = Modifier.fillMaxWidth(), color = accent)
-                Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
     }

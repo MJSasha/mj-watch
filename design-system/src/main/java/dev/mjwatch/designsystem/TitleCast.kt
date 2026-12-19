@@ -60,20 +60,20 @@ internal fun TitleCast(
             verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
             item(key = "detail-header") { header() }
-            if (rows.isEmpty()) item {
+            if (rows.isEmpty()) item(key = "cast-status") {
                 val error = cast?.exceptionOrNull()
                 val message = if (config.managed && error is HttpFailure && error.status == 404) {
                     appText(R.string.watch_update_the_mjwatch_server_to_see_the)
                 } else {
                     appText(R.string.watch_could_not_load_cast)
                 }
-                Box(Modifier.padding(horizontal = inset)) {
+                Box(loadingItem().padding(horizontal = inset)) {
                     CreditsStatus(cast, appText(R.string.watch_loading_cast), appText(R.string.watch_cast_is_unavailable),
                         message, tv, columns) { attempt++ }
                 }
             }
             items(rows, key = { it.first().id }) { row ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                Row(loadingItem().fillMaxWidth().padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                     row.forEach { member ->
                         ActorCard(member, tv, Modifier.weight(1f)) { actor = member }
                     }

@@ -182,33 +182,41 @@ import java.util.UUID
     var enabled by remember {mutableStateOf(false)};var language by rememberSaveable {mutableStateOf("ru-RU")};var cache by rememberSaveable {mutableStateOf("256")};var credential by remember {mutableStateOf("")};var revision by remember {mutableStateOf("")}
     LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.takeIf { it.has("language") }?.let {data->enabled=data.optBoolean("enabled");language=data.optString("language","ru-RU");cache=data.optLong("cacheMiB",256).toString();revision=managed.data!!.optString("revision");dirty=false}}
     Text(appText(R.string.management_tmdb_and_catalog),fontSize=26.sp,fontWeight=FontWeight.Bold)
-    if (firstLoad && revision.isBlank()) {
-     SettingsCard(appText(R.string.management_metadata_and_artwork), Icons.Outlined.Movie, tv) {
-      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Switch,
-       SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
-     }
-     SettingsCard(appText(R.string.management_catalog_cache), Icons.Outlined.Storage, tv) {
-      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
-     }
-    } else {
+    val loadingForm = firstLoad && revision.isBlank()
     SettingsCard(appText(R.string.management_metadata_and_artwork),Icons.Outlined.Movie,tv){
-     ServerToggle(appText(R.string.management_use_tmdb),enabled){enabled=it;dirty=true}
-     Text(if(managed.data?.optJSONObject("settings")?.optBoolean("credentialConfigured")==true)appText(R.string.management_key_configured) else appText(R.string.management_key_not_configured),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-     managed.data?.optString("lastCheckedAt")?.toLongOrNull()?.takeIf{it>0}?.let{Text(appText(R.string.management_last_successful_check, (java.time.Instant.ofEpochSecond(it)).toString()),style=MaterialTheme.typography.bodySmall)}
-     ServerField(language,{language=it;dirty=true},appText(R.string.management_catalog_language_for_example_en_us))
-     ServerSecret(credential,{credential=it;dirty=true},appText(R.string.management_new_read_access_token_or_v3))
-     SettingsHint(appText(R.string.management_the_key_is_stored_on_the))
+     LoadingLayout(loadingForm) {
+      if (loadingForm) {
+       SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Switch,
+        SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+      } else {
+       ServerToggle(appText(R.string.management_use_tmdb),enabled){enabled=it;dirty=true}
+       Text(if(managed.data?.optJSONObject("settings")?.optBoolean("credentialConfigured")==true)appText(R.string.management_key_configured) else appText(R.string.management_key_not_configured),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
+       managed.data?.optString("lastCheckedAt")?.toLongOrNull()?.takeIf{it>0}?.let{Text(appText(R.string.management_last_successful_check, (java.time.Instant.ofEpochSecond(it)).toString()),style=MaterialTheme.typography.bodySmall)}
+       ServerField(language,{language=it;dirty=true},appText(R.string.management_catalog_language_for_example_en_us))
+       ServerSecret(credential,{credential=it;dirty=true},appText(R.string.management_new_read_access_token_or_v3))
+       SettingsHint(appText(R.string.management_the_key_is_stored_on_the))
+      }
+     }
     }
     SettingsCard(appText(R.string.management_catalog_cache),Icons.Outlined.Storage,tv){
-     SettingsNumber(cache,{cache=it;dirty=true},appText(R.string.management_cache_limit),appText(R.string.management_mib),1,1024,tv,recommended=256,hint=appText(R.string.management_metadata_and_images_this_limit_applies))
+     LoadingLayout(loadingForm) {
+      if (loadingForm) {
+       SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+      } else {
+       SettingsNumber(cache,{cache=it;dirty=true},appText(R.string.management_cache_limit),appText(R.string.management_mib),1,1024,tv,recommended=256,hint=appText(R.string.management_metadata_and_images_this_limit_applies))
+      }
+     }
     }
-    fun body()=JSONObject().put("enabled",enabled).put("language",language).put("cacheMiB",cache.toLongOrNull() ?: 0).put("credential",credential)
-    Action(appText(R.string.management_verify_and_apply),tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&dirty&&revision.isNotBlank()&&(cache.toLongOrNull() ?: 0) in 1L..1024L){val input=body();credential="";controller.action("admin/tmdb","PATCH",input,revision,"admin/tmdb")}
-    Action(appText(R.string.management_check_connection),tv,secondary=true,enabled=!managed.busy){val input=body();credential="";controller.action("admin/tmdb/check","POST",input,reload="admin/tmdb")}
-    SettingsDisclosure(appText(R.string.management_data_management),appText(R.string.management_clear_cache_and_remove_key),Icons.Outlined.ManageAccounts,tv){
-     Action(appText(R.string.management_clear_cache),tv,secondary=true){confirm=appText(R.string.management_clear_the_metadata_and_image_cache) to {controller.action("admin/tmdb/cache","DELETE",reload="admin/tmdb")}}
-     TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={confirm=appText(R.string.management_remove_the_server_s_tmdb_key) to {credential="";controller.action("admin/tmdb/credential","DELETE",reload="admin/tmdb")}}){Text(appText(R.string.management_remove_key_and_disable),color=MaterialTheme.colorScheme.error)}
-    }
+    LoadingLayout(loadingForm) {
+     if (!loadingForm) {
+      fun body()=JSONObject().put("enabled",enabled).put("language",language).put("cacheMiB",cache.toLongOrNull() ?: 0).put("credential",credential)
+      Action(appText(R.string.management_verify_and_apply),tv,Modifier.fillMaxWidth(),enabled=!managed.busy&&dirty&&revision.isNotBlank()&&(cache.toLongOrNull() ?: 0) in 1L..1024L){val input=body();credential="";controller.action("admin/tmdb","PATCH",input,revision,"admin/tmdb")}
+      Action(appText(R.string.management_check_connection),tv,secondary=true,enabled=!managed.busy){val input=body();credential="";controller.action("admin/tmdb/check","POST",input,reload="admin/tmdb")}
+      SettingsDisclosure(appText(R.string.management_data_management),appText(R.string.management_clear_cache_and_remove_key),Icons.Outlined.ManageAccounts,tv){
+       Action(appText(R.string.management_clear_cache),tv,secondary=true){confirm=appText(R.string.management_clear_the_metadata_and_image_cache) to {controller.action("admin/tmdb/cache","DELETE",reload="admin/tmdb")}}
+       TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={confirm=appText(R.string.management_remove_the_server_s_tmdb_key) to {credential="";controller.action("admin/tmdb/credential","DELETE",reload="admin/tmdb")}}){Text(appText(R.string.management_remove_key_and_disable),color=MaterialTheme.colorScheme.error)}
+      }
+     }
     }
    }
    "server-retention"->{
@@ -216,30 +224,38 @@ import java.util.UUID
     var days by remember{mutableStateOf("0")};var limit by remember{mutableStateOf("1024")};var keep by remember{mutableStateOf("7")};var hour by remember{mutableStateOf("3")};var enabled by remember{mutableStateOf(false)};var phrase by remember{mutableStateOf("")};var revision by remember{mutableStateOf("")}
     LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.takeIf { it.has("historyDays") }?.let {v->days=v.optInt("historyDays").toString();limit=v.optLong("databaseLimitMiB",1024).toString();keep=v.optInt("backupKeep",7).toString();hour=v.optInt("backupHourUTC",3).toString();enabled=v.optBoolean("backupEnabled");revision=managed.data!!.getString("revision");dirty=false}}
     Text(appText(R.string.management_retention_and_backup_schedule),fontSize=26.sp,fontWeight=FontWeight.Bold)
-    if (firstLoad && revision.isBlank()) {
-     SettingsCard(appText(R.string.management_watch_history), Icons.Outlined.History, tv) {
-      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Field,
-       SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
-     }
-     SettingsCard(appText(R.string.management_daily_backups), Icons.Outlined.Backup, tv) {
-      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Switch,
-       SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
-     }
-    } else {
+    val loadingForm = firstLoad && revision.isBlank()
     SettingsCard(appText(R.string.management_watch_history),Icons.Outlined.History,tv){
-     SettingsNumber(days,{days=it;dirty=true},appText(R.string.management_keep_history_for),appText(R.string.management_days),0,36500,tv,hint=appText(R.string.management_0_means_unlimited_retention_this_change))
-     SettingsNumber(limit,{limit=it;dirty=true},appText(R.string.management_database_limit),appText(R.string.management_mib),32,1048576,tv,recommended=1024,hint=appText(R.string.management_this_limit_applies_to_the_setting))
+     LoadingLayout(loadingForm) {
+      if (loadingForm) {
+       SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Field,
+        SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+      } else {
+       SettingsNumber(days,{days=it;dirty=true},appText(R.string.management_keep_history_for),appText(R.string.management_days),0,36500,tv,hint=appText(R.string.management_0_means_unlimited_retention_this_change))
+       SettingsNumber(limit,{limit=it;dirty=true},appText(R.string.management_database_limit),appText(R.string.management_mib),32,1048576,tv,recommended=1024,hint=appText(R.string.management_this_limit_applies_to_the_setting))
+      }
+     }
     }
     SettingsCard(appText(R.string.management_daily_backups),Icons.Outlined.Backup,tv){
-     ServerToggle(appText(R.string.management_daily_backup),enabled){enabled=it;dirty=true}
-     SettingsNumber(hour,{hour=it;dirty=true},appText(R.string.management_start_hour_utc),appText(R.string.management_hr),0,23,tv,recommended=3,hint=appText(R.string.management_server_time_is_in_utc_with))
-     if(fixedBackupKeep) SettingsHint(appText(R.string.management_the_server_keeps_the_three_most))
-     else SettingsNumber(keep,{keep=it;dirty=true},appText(R.string.management_scheduled_backups_to_keep),appText(R.string.management_backups),1,365,tv,recommended=7)
-     ServerSecret(phrase,{phrase=it;dirty=true},appText(R.string.management_new_scheduled_backup_passphrase))
-     SettingsHint(appText(R.string.management_the_archive_does_not_include_the))
+     LoadingLayout(loadingForm) {
+      if (loadingForm) {
+       SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Switch,
+        SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+      } else {
+       ServerToggle(appText(R.string.management_daily_backup),enabled){enabled=it;dirty=true}
+       SettingsNumber(hour,{hour=it;dirty=true},appText(R.string.management_start_hour_utc),appText(R.string.management_hr),0,23,tv,recommended=3,hint=appText(R.string.management_server_time_is_in_utc_with))
+       if(fixedBackupKeep) SettingsHint(appText(R.string.management_the_server_keeps_the_three_most))
+       else SettingsNumber(keep,{keep=it;dirty=true},appText(R.string.management_scheduled_backups_to_keep),appText(R.string.management_backups),1,365,tv,recommended=7)
+       ServerSecret(phrase,{phrase=it;dirty=true},appText(R.string.management_new_scheduled_backup_passphrase))
+       SettingsHint(appText(R.string.management_the_archive_does_not_include_the))
+      }
+     }
     }
-    val valid=(days.toIntOrNull() ?: -1) in 0..36500&&(limit.toLongOrNull() ?: -1) in 32L..1048576L&&(keep.toIntOrNull() ?: -1) in 1..365&&(hour.toIntOrNull() ?: -1) in 0..23
-    Action(appText(R.string.management_save),tv,Modifier.fillMaxWidth(),enabled=dirty&&!managed.busy&&revision.isNotBlank()&&valid){val body=JSONObject().put("historyDays",days.toIntOrNull() ?: -1).put("databaseLimitMiB",limit.toLongOrNull() ?: -1).put("backupKeep",keep.toIntOrNull() ?: -1).put("backupHourUTC",hour.toIntOrNull() ?: -1).put("backupEnabled",enabled).put("backupPassphrase",phrase);phrase="";controller.action("admin/settings","PATCH",body,revision,"admin/settings")}
+    LoadingLayout(loadingForm) {
+     if (!loadingForm) {
+      val valid=(days.toIntOrNull() ?: -1) in 0..36500&&(limit.toLongOrNull() ?: -1) in 32L..1048576L&&(keep.toIntOrNull() ?: -1) in 1..365&&(hour.toIntOrNull() ?: -1) in 0..23
+      Action(appText(R.string.management_save),tv,Modifier.fillMaxWidth(),enabled=dirty&&!managed.busy&&revision.isNotBlank()&&valid){val body=JSONObject().put("historyDays",days.toIntOrNull() ?: -1).put("databaseLimitMiB",limit.toLongOrNull() ?: -1).put("backupKeep",keep.toIntOrNull() ?: -1).put("backupHourUTC",hour.toIntOrNull() ?: -1).put("backupEnabled",enabled).put("backupPassphrase",phrase);phrase="";controller.action("admin/settings","PATCH",body,revision,"admin/settings")}
+     }
     }
    }
    "server-history"->{
@@ -258,15 +274,17 @@ import java.util.UUID
     SettingsCard(appText(R.string.management_download_backup),Icons.Outlined.FileDownload,tv){
      ServerSecret(password,{password=it},appText(R.string.management_owner_password_for_download_re_authentication))
      Text(appText(R.string.management_if_the_owner_password_is_not),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-     if (firstLoad && backups == null) ListSkeleton(appText(R.string.management_loading_backups), rows = 2)
-     backups?.let{rows->
-      if(rows.length()==0)Text(appText(R.string.management_no_backups_yet),style=MaterialTheme.typography.bodyMedium)
-      for(index in 0 until rows.length()){val backup=rows.getJSONObject(index)
-       HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-       Text(backup.getString("id"),style=MaterialTheme.typography.labelLarge)
-       Text(sizeLabel(backup.getLong("size")),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-       Action(appText(R.string.management_download_encrypted_backup),tv,secondary=true,enabled=password.isNotBlank()&&!managed.busy){downloadId=backup.getString("id");downloadSize=backup.getLong("size");downloader.launch(downloadId)}
-      }
+     LoadingLayout(firstLoad && backups == null) {
+         if (firstLoad && backups == null) ListSkeleton(appText(R.string.management_loading_backups), rows = 2)
+         backups?.let{rows->
+          if(rows.length()==0)Text(appText(R.string.management_no_backups_yet),style=MaterialTheme.typography.bodyMedium)
+          for(index in 0 until rows.length()){val backup=rows.getJSONObject(index)
+           HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+           Text(backup.getString("id"),style=MaterialTheme.typography.labelLarge)
+           Text(sizeLabel(backup.getLong("size")),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+           Action(appText(R.string.management_download_encrypted_backup),tv,secondary=true,enabled=password.isNotBlank()&&!managed.busy){downloadId=backup.getString("id");downloadSize=backup.getLong("size");downloader.launch(downloadId)}
+          }
+         }
      }
     }
     SettingsDisclosure(appText(R.string.management_clear_history),appText(R.string.management_viewing_activity_and_positions_for_the),Icons.Outlined.DeleteOutline,tv){

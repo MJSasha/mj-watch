@@ -97,11 +97,13 @@ import org.json.JSONObject
         when(s.page) {
             "managed-devices"->{
                 val devices=managed.data?.takeIf {it.has("devices")}?.let {managedDevices(it)}
-                if (devices == null && !managed.reauthRequired && s.config.historyEnabled &&
-                    (managed.busy || managed.message.isBlank())
-                ) ListSkeleton(appText(R.string.management_loading_devices), rows = 2, thumbnail = true)
-                if(devices?.isEmpty()==true){Text(appText(R.string.management_no_devices_yet));Text(appText(R.string.management_devices_will_appear_after_the_first))}
-                devices?.forEach {device->key(device.id){DeviceRow(device,device.id==managed.me?.optString("deviceId"),s,model,tv){confirm=appText(R.string.management_remove_from_the_list_access_will, (device.name).toString()) to {controller.action("devices/${device.id}","DELETE",reload="devices")}}}}
+                LoadingLayout(devices == null) {
+                    if (devices == null && !managed.reauthRequired && s.config.historyEnabled &&
+                        (managed.busy || managed.message.isBlank())
+                    ) ListSkeleton(appText(R.string.management_loading_devices), rows = 2, thumbnail = true)
+                    if(devices?.isEmpty()==true){Text(appText(R.string.management_no_devices_yet));Text(appText(R.string.management_devices_will_appear_after_the_first))}
+                    devices?.forEach {device->key(device.id){DeviceRow(device,device.id==managed.me?.optString("deviceId"),s,model,tv){confirm=appText(R.string.management_remove_from_the_list_access_will, (device.name).toString()) to {controller.action("devices/${device.id}","DELETE",reload="devices")}}}}
+                }
                 Action(appText(R.string.management_refresh_devices),tv,secondary=true,loading=managed.busy && devices != null,
                     enabled=!managed.busy){controller.load("devices")}
             }

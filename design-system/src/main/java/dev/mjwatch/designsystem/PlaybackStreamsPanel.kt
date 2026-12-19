@@ -101,24 +101,26 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
     }
 
     SettingsCard(appText(R.string.watch_active_streams_and_downloads),Icons.Outlined.People,tv) {
-        if (viewers == null && loadError.isBlank()) ListSkeleton(appText(R.string.management_loading_streams), rows = 2)
-        if (stopping) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if(viewers?.isEmpty()==true&&loadError.isBlank()) Text(appText(R.string.watch_no_active_streams_or_downloads))
-        viewers.orEmpty().forEachIndexed {index,viewer->
-            key(viewer.id) {
-                if(index>0) HorizontalDivider()
-                Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                    val colors = MaterialTheme.colorScheme
-                    Text(viewer.displayTitle,style=MaterialTheme.typography.titleMedium)
-                    if(viewer.label.isNotBlank()) Text(viewer.label,style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
-                    if(viewer.filename.isNotBlank()&&viewer.filename!=viewer.displayTitle) {
-                        Text(viewer.filename,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                    }
-                    if(viewer.startedAt.isNotBlank()) {
-                        Text(appText(R.string.watch_started_at_1,viewer.startedAt),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
-                    }
-                    TextButton(enabled=!stopping,modifier=Modifier.tvFocusRing(tv),onClick={confirmation=viewer}) {
-                        Text(viewer.action)
+        LoadingLayout(viewers == null && loadError.isBlank()) {
+            if (viewers == null && loadError.isBlank()) ListSkeleton(appText(R.string.management_loading_streams), rows = 2)
+            if (stopping) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(viewers?.isEmpty()==true&&loadError.isBlank()) Text(appText(R.string.watch_no_active_streams_or_downloads))
+            viewers.orEmpty().forEachIndexed {index,viewer->
+                key(viewer.id) {
+                    if(index>0) HorizontalDivider()
+                    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        val colors = MaterialTheme.colorScheme
+                        Text(viewer.displayTitle,style=MaterialTheme.typography.titleMedium)
+                        if(viewer.label.isNotBlank()) Text(viewer.label,style=MaterialTheme.typography.bodyMedium,color=colors.onSurfaceVariant)
+                        if(viewer.filename.isNotBlank()&&viewer.filename!=viewer.displayTitle) {
+                            Text(viewer.filename,style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                        }
+                        if(viewer.startedAt.isNotBlank()) {
+                            Text(appText(R.string.watch_started_at_1,viewer.startedAt),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
+                        }
+                        TextButton(enabled=!stopping,modifier=Modifier.tvFocusRing(tv),onClick={confirmation=viewer}) {
+                            Text(viewer.action)
+                        }
                     }
                 }
             }

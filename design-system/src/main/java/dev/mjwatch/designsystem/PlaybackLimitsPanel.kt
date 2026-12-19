@@ -26,22 +26,24 @@ import org.json.JSONObject
   snapshot=data;draft=JSONObject(data.getJSONObject("settings").toString());unsupported=false;message=""
  }catch(e:CancellationException){throw e}catch(e:Exception){unsupported=e is HttpFailure&&e.status==404;message=if(unsupported)appText(R.string.watch_update_the_server_to_configure_simultaneous_streams) else safeError(e)}finally{busy=false}}}
  LaunchedEffect(s.config.scope){load()}
- if(snapshot==null)SettingsCard(appText(R.string.watch_simultaneous_streams),Icons.Outlined.PlayCircleOutline,tv){
-  if(busy || message.isBlank()) SettingsFormSkeleton(appText(R.string.management_loading_settings),
-   SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Action)
-  if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodyMedium)
-  if(unsupported)TextButton(onClick={model.page("server-update")},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_update_server))}
-  else if(!busy && message.isNotBlank())TextButton(onClick={load()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_retry_loading))}
- }else{
-  PlaybackLimitsEditor(snapshot!!,draft,tv,busy,{draft=it}){
-   if(!busy){busy=true;scope.launch{try{
-    val result=withContext(Dispatchers.IO){ManagedApi(s.config,model.secrets).authorized("admin/playback/settings","PATCH",draft,snapshot!!.getString("revision"))}
-    snapshot=result;draft=JSONObject(result.getJSONObject("settings").toString());message=appText(R.string.watch_limits_saved_active_streams_will_continue);onSaved()
-   }catch(e:CancellationException){throw e}catch(e:Exception){message=safeError(e)}finally{busy=false}}}
-  }
-  if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodySmall,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
-  if(dirty||message.isNotBlank())TextButton(onClick={load()},enabled=!busy,modifier=Modifier.tvFocusRing(tv)){Text(if(dirty)appText(R.string.watch_reload_limits_and_discard_changes) else appText(R.string.watch_refresh_limits))}
- }
+ LoadingLayout(snapshot == null) {
+     if(snapshot==null)SettingsCard(appText(R.string.watch_simultaneous_streams),Icons.Outlined.PlayCircleOutline,tv){
+      if(busy || message.isBlank()) SettingsFormSkeleton(appText(R.string.management_loading_settings),
+       SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Action)
+      if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodyMedium)
+      if(unsupported)TextButton(onClick={model.page("server-update")},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_update_server))}
+      else if(!busy && message.isNotBlank())TextButton(onClick={load()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_retry_loading))}
+     }else{
+      PlaybackLimitsEditor(snapshot!!,draft,tv,busy,{draft=it}){
+       if(!busy){busy=true;scope.launch{try{
+        val result=withContext(Dispatchers.IO){ManagedApi(s.config,model.secrets).authorized("admin/playback/settings","PATCH",draft,snapshot!!.getString("revision"))}
+        snapshot=result;draft=JSONObject(result.getJSONObject("settings").toString());message=appText(R.string.watch_limits_saved_active_streams_will_continue);onSaved()
+       }catch(e:CancellationException){throw e}catch(e:Exception){message=safeError(e)}finally{busy=false}}}
+      }
+      if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodySmall,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+      if(dirty||message.isNotBlank())TextButton(onClick={load()},enabled=!busy,modifier=Modifier.tvFocusRing(tv)){Text(if(dirty)appText(R.string.watch_reload_limits_and_discard_changes) else appText(R.string.watch_refresh_limits))}
+     } }
+
 }
 
 @Composable fun PlaybackLimitsEditor(snapshot:JSONObject,draft:JSONObject,tv:Boolean,busy:Boolean=false,onChange:(JSONObject)->Unit,onSave:()->Unit){

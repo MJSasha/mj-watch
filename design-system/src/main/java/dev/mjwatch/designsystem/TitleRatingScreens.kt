@@ -59,7 +59,7 @@ internal fun PersonalTop(config: Config, model: WatchModel, tv: Boolean, restore
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         when {
-            result == null -> item { ListSkeleton(appText(R.string.watch_loading_ratings), thumbnail = true, rowHeight = if (tv) 120.dp else 96.dp) }
+            result == null -> item(key = "ratings-loading") { ListSkeleton(appText(R.string.watch_loading_ratings), loadingItem(), thumbnail = true, rowHeight = if (tv) 120.dp else 96.dp) }
             result?.isFailure == true -> item { OperationMessage(appText(R.string.watch_could_not_load_ratings), error = true) }
             titles.isEmpty() -> item {
                 Empty(appText(R.string.watch_no_ratings_yet), appText(R.string.watch_movies_and_series_you_rate_will_appear_2), tv, appText(R.string.watch_open_search)) {
@@ -70,7 +70,7 @@ internal fun PersonalTop(config: Config, model: WatchModel, tv: Boolean, restore
         items(titles, key = { it.title.id }) { rating ->
             RatedTitleCard(
                 rating, config, model, tv,
-                modifier = if (rating.title.id == restoreId) Modifier.focusRequester(focus) else Modifier,
+                modifier = loadingItem().then(if (rating.title.id == restoreId) Modifier.focusRequester(focus) else Modifier),
                 onOpen = onOpen,
             )
         }
