@@ -71,7 +71,7 @@ private data class UserConfirmation(val title:String,val body:String,val button:
     var confirmation by remember(s.page,current.selectedId) {mutableStateOf<UserConfirmation?>(null)}
     LaunchedEffect(s.config.scope) {
         if(!controller.state.value.loaded) {
-            snapshotFlow {controller.state.value.busy}.first {!it}
+            controller.state.first { !it.busy }
             controller.load()
         }
     }
@@ -115,7 +115,9 @@ private data class UserConfirmation(val title:String,val body:String,val button:
         }
     }
     val detail:@Composable ()->Unit={Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=16.dp).testTag("user-detail"),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        if(current.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (current.busy && (s.page != "server-user-devices" || user?.id in current.devices)) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         when(s.page) {
             "server-user-create"->{
                 UserHeading(appText(R.string.management_new_user))
@@ -130,8 +132,11 @@ private data class UserConfirmation(val title:String,val body:String,val button:
                 UserHeading(appText(R.string.management_devices_for, (user?.name ?: appText(R.string.management_invited_user)).toString()))
                 OperationMessage(message,current.error)
                 if(user!=null) {
-                    LaunchedEffect(user.id) {snapshotFlow {controller.state.value.busy}.first {!it};controller.loadDevices(user.id)}
+                    LaunchedEffect(user.id) {controller.state.first { !it.busy };controller.loadDevices(user.id)}
                     val devices=current.devices[user.id]
+                    if (devices == null && (current.busy || message.isBlank())) {
+                        ListSkeleton(appText(R.string.management_loading_devices), rows = 2, thumbnail = true)
+                    }
                     if(devices?.isEmpty()==true)SettingsCard(appText(R.string.management_no_devices_yet),Icons.Outlined.Devices,tv){Text(appText(R.string.management_devices_will_appear_after_the_first),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
                     devices?.forEach {device->SettingsCard(device.name,when(device.type){"tv"->Icons.Outlined.Tv;"web"->Icons.Outlined.Language;else->Icons.Outlined.Devices},tv){
                         Text(device.typeLabel,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)

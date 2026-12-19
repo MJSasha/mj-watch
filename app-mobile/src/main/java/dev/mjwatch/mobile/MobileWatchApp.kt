@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.colorResource
 import dev.mjbase.ui.MjBottomNavigation
@@ -16,6 +17,8 @@ import dev.mjbase.ui.MjPreferenceCard
 import dev.mjbase.ui.MjPreferenceDivider
 import dev.mjbase.ui.MjPreferenceLink
 import dev.mjbase.ui.MjPreferenceToggle
+import dev.mjbase.ui.MjSkeletonBlock
+import dev.mjbase.ui.MjSkeletonScope
 import dev.mjbase.ui.MjStartupArtwork
 import dev.mjbase.ui.MjStartupBanner
 import dev.mjwatch.core.appText
@@ -23,6 +26,8 @@ import dev.mjwatch.designsystem.R as WatchResources
 import dev.mjwatch.designsystem.WatchApp
 import dev.mjwatch.designsystem.WatchModel
 import dev.mjwatch.designsystem.WatchPreferences
+import dev.mjwatch.designsystem.ProvideWatchSkeletonRenderer
+import dev.mjwatch.designsystem.WatchSkeletonRenderer
 
 @Composable
 internal fun MobileWatchApp(
@@ -30,7 +35,7 @@ internal fun MobileWatchApp(
     scanQr: (() -> Unit)? = null,
     animateStartup: Boolean = false,
     startupWindowReady: Boolean = true,
-) {
+) = ProvideWatchSkeletonRenderer(MobileSkeletonRenderer) {
     WatchApp(
         model = model,
         tv = false,
@@ -51,6 +56,15 @@ internal fun MobileWatchApp(
             MobileStartupBanner(waiting, animateMark, windowReady, onDarkBackdropChanged)
         },
     )
+}
+
+private object MobileSkeletonRenderer : WatchSkeletonRenderer {
+    @Composable
+    override fun Animate(content: @Composable () -> Unit) = MjSkeletonScope(content)
+
+    @Composable
+    override fun Block(modifier: Modifier, shape: Shape, highlight: Boolean) =
+        MjSkeletonBlock(modifier, shape, highlight)
 }
 
 private object MobilePreferences : WatchPreferences {

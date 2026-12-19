@@ -318,14 +318,23 @@ class NovemberIssuesUiTest {
 
     @Test fun compactTelemetryShowsHealthStreamsAndRefresh() {
         var theme by mutableStateOf("dark")
+        var initialLoading by mutableStateOf(true)
         var refreshes=0
         val data=org.json.JSONObject().put("databaseHealthy",true).put("torrserverHealthy",true).put("activeStreams",2).put("version","0.1.3")
         compose.runOnUiThread {compose.activity.setContent {
             WatchTheme(theme) {Surface(Modifier.fillMaxSize()) {Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Text("Мой сервер",style=MaterialTheme.typography.headlineLarge)
-                Box(Modifier.testTag("server-telemetry")) {ServerStatusOverview("https://watch.example:8443","admin",data,false,false,System.currentTimeMillis(),false){refreshes++}}
+                Box(Modifier.testTag("server-telemetry")) {
+                    ServerStatusOverview("https://watch.example:8443", "admin", data.takeUnless { initialLoading },
+                        initialLoading, false, System.currentTimeMillis(), false) { refreshes++ }
+                }
             }}}
         }}
+        compose.onNodeWithTag("content-skeleton").assertIsDisplayed()
+        compose.onNodeWithText("База данных").assertIsDisplayed()
+        capture("server-telemetry-loading")
+        compose.runOnIdle { initialLoading = false }
+        compose.onNodeWithTag("content-skeleton").assertDoesNotExist()
         for(value in listOf("dark","light")) {
             compose.runOnIdle {theme=value}
             compose.onNodeWithText("Сервер доступен").assertIsDisplayed()

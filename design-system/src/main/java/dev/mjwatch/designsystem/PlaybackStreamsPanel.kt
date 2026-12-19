@@ -101,7 +101,8 @@ internal fun PlaybackStreamsPanel(config:Config,secrets:SecretStore,tv:Boolean) 
     }
 
     SettingsCard(appText(R.string.watch_active_streams_and_downloads),Icons.Outlined.People,tv) {
-        if((viewers==null&&loadError.isBlank())||stopping) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (viewers == null && loadError.isBlank()) ListSkeleton(appText(R.string.management_loading_streams), rows = 2)
+        if (stopping) LinearProgressIndicator(Modifier.fillMaxWidth())
         if(viewers?.isEmpty()==true&&loadError.isBlank()) Text(appText(R.string.watch_no_active_streams_or_downloads))
         viewers.orEmpty().forEachIndexed {index,viewer->
             key(viewer.id) {

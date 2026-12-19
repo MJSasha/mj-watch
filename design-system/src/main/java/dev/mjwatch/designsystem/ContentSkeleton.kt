@@ -33,6 +33,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val LocalSkeletonSweep = staticCompositionLocalOf<State<Float>?> { null }
+private val LocalSkeletonRenderer = staticCompositionLocalOf<WatchSkeletonRenderer?> { null }
+
+interface WatchSkeletonRenderer {
+    @Composable fun Animate(content: @Composable () -> Unit)
+    @Composable fun Block(modifier: Modifier, shape: Shape, highlight: Boolean)
+}
+
+@Composable
+fun ProvideWatchSkeletonRenderer(renderer: WatchSkeletonRenderer, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalSkeletonRenderer provides renderer, content = content)
+}
+
+@Composable
+private fun SkeletonMotion(content: @Composable () -> Unit) {
+    val renderer = LocalSkeletonRenderer.current
+    if (renderer != null) renderer.Animate(content)
+    else CompositionLocalProvider(LocalSkeletonSweep provides rememberSkeletonSweep(), content = content)
+}
 
 @Composable
 private fun rememberSkeletonSweep(): State<Float> =
@@ -50,7 +68,7 @@ internal fun ContentSkeleton(
     gap: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    CompositionLocalProvider(LocalSkeletonSweep provides rememberSkeletonSweep()) {
+    SkeletonMotion {
         Column(
             modifier.fillMaxWidth().testTag("content-skeleton").semantics {
                 contentDescription = label
@@ -68,6 +86,11 @@ internal fun SkeletonBlock(
     shape: Shape = MaterialTheme.shapes.small,
     highlight: Boolean = false,
 ) {
+    val renderer = LocalSkeletonRenderer.current
+    if (renderer != null) {
+        renderer.Block(modifier, shape, highlight)
+        return
+    }
     val colors = MaterialTheme.colorScheme
     val sweep = LocalSkeletonSweep.current
     val base = if (highlight) colors.onSurface.copy(alpha = .13f) else colors.surfaceContainerHighest
@@ -90,7 +113,7 @@ internal fun SkeletonBlock(
 
 @Composable
 internal fun ArtworkSkeleton(modifier: Modifier) {
-    CompositionLocalProvider(LocalSkeletonSweep provides rememberSkeletonSweep()) {
+    SkeletonMotion {
         SkeletonBlock(modifier.testTag("artwork-loading"), RectangleShape)
     }
 }

@@ -753,4 +753,8 @@
     <string name="prowlarr_secret_will_clear">The saved value will be cleared.</string>
     <string name="prowlarr_keep_secret">Keep saved value</string>
     <string name="prowlarr_clear_secret">Clear saved value</string>
+    <string name="management_loading_settings">"Loading settings…"</string>
+    <string name="management_loading_devices">"Loading devices…"</string>
+    <string name="management_loading_backups">"Loading backups…"</string>
+    <string name="management_loading_streams">"Loading active streams…"</string>
 </resources>

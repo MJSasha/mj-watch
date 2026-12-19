@@ -704,7 +704,7 @@ typealias WatchStartup = @Composable (
                                     "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus)
                                     "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes,handingOff,awaitingRemote)
                                     "preparing"->Unit
-                                    else->if(librarySection!=null) BoundedPane(!tv) {
+                                    else->if(librarySection!=null) BoundedPane(!tv, maxWidth = if (librarySection == LibrarySection.WatchLater) 1200.dp else 640.dp) {
                                         LibraryScreen(state,currentLibrary,model,tv,!railFocused,librarySection)
                                     }
                                 }
@@ -2510,9 +2510,9 @@ private fun DownloadConfirmation(
             }
         }
     }
-    Column(verticalArrangement=Arrangement.spacedBy(16.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val bookmarkOnly=tab==LibrarySection.WatchLater
-        val columns=if(tv) 4 else 2
+        val columns = if (tv) 4 else ((maxWidth + 12.dp) / 172.dp).toInt().coerceIn(2, 7)
         val cards=remember(filtered,bookmarkOnly,columns) {filtered.chunked(if(bookmarkOnly) columns else 1)}
         if(tab==LibrarySection.Top) {
             key(libraryState.config.titleRatingScope) {

@@ -146,6 +146,7 @@ private fun ClientDiagnosticsHistory(config: Config, secrets: SecretStore, tv: B
 internal fun ServerResourcesPanel(
     data: JSONObject?, history: List<Float>, error: String, loading: Boolean, tv: Boolean, onRefresh: () -> Unit,
 ) {
+    val initialLoading = data == null && error.isBlank()
     SettingsCard(appText(R.string.management_server_status), Icons.Outlined.Dns, tv) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -170,10 +171,10 @@ internal fun ServerResourcesPanel(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                if (loading && data == null && error.isBlank()) {
+                if (loading && !initialLoading) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    IconButton(onClick = onRefresh, enabled = !loading || data != null, modifier = Modifier.tvFocusRing(tv)) {
+                    IconButton(onClick = onRefresh, enabled = !loading, modifier = Modifier.tvFocusRing(tv)) {
                         Icon(Icons.Outlined.Refresh, appText(R.string.management_refresh_resources))
                     }
                 }
@@ -191,14 +192,16 @@ internal fun ServerResourcesPanel(
     val ramUsed = if (ramTotal != null && ramAvailable != null) ramTotal - ramAvailable else null
     val cpuCard: @Composable (Modifier) -> Unit = { modifier ->
         ResourceCard(modifier, appText(R.string.management_cpu), Icons.Outlined.Speed, cpuPercent, cpuPercent?.asPercent() ?: "—",
-            cores?.let { appText(R.string.management_logical_cores, it.toString()) } ?: appText(R.string.management_cpu_data_is_not_available_yet)) {
+            cores?.let { appText(R.string.management_logical_cores, it.toString()) } ?: appText(R.string.management_cpu_data_is_not_available_yet),
+            loading = initialLoading) {
             if (history.isNotEmpty()) CpuTrend(history)
         }
     }
     val ramCard: @Composable (Modifier) -> Unit = { modifier ->
         val value = if (ramUsed != null) "${sizeLabel(ramUsed)} / ${sizeLabel(ramTotal)}" else "—"
         ResourceCard(modifier, appText(R.string.management_memory), Icons.Outlined.Memory, usedPercent(ramUsed, ramTotal), value,
-            ramAvailable?.let { appText(R.string.management_available, (sizeLabel(it)).toString()) } ?: appText(R.string.management_memory_data_is_not_available_yet))
+            ramAvailable?.let { appText(R.string.management_available, (sizeLabel(it)).toString()) } ?: appText(R.string.management_memory_data_is_not_available_yet),
+            loading = initialLoading)
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= 570.dp) {
@@ -216,7 +219,8 @@ internal fun ServerResourcesPanel(
 
     val disks = data?.optJSONArray("disks")
     if (disks == null || disks.length() == 0) {
-        ResourceCard(Modifier.fillMaxWidth(), appText(R.string.management_disk), Icons.Outlined.Storage, null, "—", appText(R.string.management_disk_data_is_not_available_yet))
+        ResourceCard(Modifier.fillMaxWidth(), appText(R.string.management_disk), Icons.Outlined.Storage, null, "—",
+            appText(R.string.management_disk_data_is_not_available_yet), loading = initialLoading)
     } else {
         for (position in 0 until disks.length()) {
             val disk = disks.optJSONObject(position) ?: continue
@@ -236,7 +240,7 @@ internal fun ServerResourcesPanel(
 @Composable
 private fun ResourceCard(
     modifier: Modifier, title: String, icon: ImageVector, percent: Float?, value: String, caption: String,
-    valueDetail: @Composable () -> Unit = {},
+    loading: Boolean = false, valueDetail: @Composable () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (percent != null && percent >= 90f) colors.error else colors.primary
@@ -253,12 +257,20 @@ private fun ResourceCard(
                     Text(it, style = MaterialTheme.typography.labelLarge, color = accent)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(value, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                valueDetail()
+            if (loading) {
+                ContentSkeleton(appText(R.string.management_loading_statistics), gap = 10.dp) {
+                    SkeletonBlock(Modifier.fillMaxWidth(.45f).height(28.dp))
+                    SkeletonBlock(Modifier.fillMaxWidth().height(4.dp))
+                    SkeletonBlock(Modifier.fillMaxWidth(.68f).height(16.dp))
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(value, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    valueDetail()
+                }
+                LinearProgressIndicator(progress = { fill }, modifier = Modifier.fillMaxWidth(), color = accent)
+                Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
-            LinearProgressIndicator(progress = { fill }, modifier = Modifier.fillMaxWidth(), color = accent)
-            Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }

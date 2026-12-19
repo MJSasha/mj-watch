@@ -95,7 +95,7 @@ internal fun ProwlarrCatalog(api: ManagedApi, tv: Boolean, onSelect: (ProwlarrPa
             }
         }
         if (matches.size > limit) Action(appText(R.string.prowlarr_show_more), tv, secondary = true) { limit += 24 }
-    } ?: LinearProgressIndicator(Modifier.fillMaxWidth())
+    } ?: ListSkeleton(appText(R.string.management_loading_settings), thumbnail = true)
 }
 
 private fun trackerError(failure: Exception, missingMeansOldServer: Boolean = false): String {
@@ -170,8 +170,12 @@ internal fun ProwlarrTrackerEditor(
     if (data == null) {
         Text(appText(if (isNew) R.string.prowlarr_add_tracker else R.string.prowlarr_edit_tracker),
             style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-        if (busy || message.isBlank()) LinearProgressIndicator(Modifier.fillMaxWidth())
-        else {
+        if (busy || message.isBlank()) {
+            SettingsCard(appText(R.string.prowlarr_tracker_details), Icons.Outlined.Dns, tv) {
+                SettingsFormSkeleton(appText(R.string.management_loading_settings),
+                    SettingsLoadingRow.Field, SettingsLoadingRow.Switch, SettingsLoadingRow.Field)
+            }
+        } else {
             OperationMessage(message, error = true)
             Action(appText(R.string.prowlarr_retry), tv) { reload++ }
         }

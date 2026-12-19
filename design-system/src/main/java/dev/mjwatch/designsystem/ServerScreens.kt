@@ -74,10 +74,20 @@ import java.util.UUID
  LaunchedEffect(page,s.config.scope,managed.me,managed.reauthRequired){if(page=="managed-login"&&!managed.reauthRequired&&s.config.historyEnabled&&managed.me?.optString("userId")==s.config.userId){controller.cancelPairing();model.page("home")}}
  val load=when(page){"server-overview"->"admin/status";"server-users"->"admin/users";"server-tmdb"->"admin/tmdb";"server-history"->"admin/backups";"server-retention"->"admin/settings";"server-maintenance","server-update"->"admin/status";"managed-account"->"devices";else->null}
  LaunchedEffect(page,s.config.scope,s.config.managedUrl,managed.reauthRequired){if(load!=null&&s.config.historyEnabled&&!managed.reauthRequired) {
+  controller.state.first { !it.busy }
   do {controller.load(load);if(page=="server-overview")delay(15000)} while(page=="server-overview")
  }}
+ val pageHasData = when (page) {
+  "server-tmdb" -> managed.data?.optJSONObject("settings")?.has("language")
+  "server-retention" -> managed.data?.optJSONObject("settings")?.has("historyDays")
+  "server-history" -> managed.data?.has("backups")
+  else -> null
+ }
+ val firstLoad = page in setOf("server-tmdb", "server-retention", "server-history") &&
+  s.config.historyEnabled && !managed.reauthRequired && pageHasData != true &&
+  (managed.busy || managed.message.isBlank())
  val content:@Composable ()->Unit={Column(Modifier.fillMaxSize().verticalScroll(screenScroll).imePadding().padding(vertical=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-  if(managed.busy&&page !in setOf("server-overview","server-resources","server-prowlarr")) LinearProgressIndicator(Modifier.fillMaxWidth())
+  if(managed.busy&&!firstLoad&&page !in setOf("server-overview","server-resources","server-prowlarr","server-torr","server-update","server-migration","server-install")) LinearProgressIndicator(Modifier.fillMaxWidth())
   if(page in setOf("server-torr","server-maintenance","server-update","server-migration")&&managed.me?.optString("role")!="admin") {
    SettingsHint(if(managed.me==null)appText(R.string.management_checking_server_access_permissions) else appText(R.string.management_management_is_available_to_server_administrators))
   } else
@@ -170,8 +180,17 @@ import java.util.UUID
    }
    "server-tmdb"->{
     var enabled by remember {mutableStateOf(false)};var language by rememberSaveable {mutableStateOf("ru-RU")};var cache by rememberSaveable {mutableStateOf("256")};var credential by remember {mutableStateOf("")};var revision by remember {mutableStateOf("")}
-    LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.let {data->enabled=data.optBoolean("enabled");language=data.optString("language","ru-RU");cache=data.optLong("cacheMiB",256).toString();revision=managed.data!!.optString("revision");dirty=false}}
+    LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.takeIf { it.has("language") }?.let {data->enabled=data.optBoolean("enabled");language=data.optString("language","ru-RU");cache=data.optLong("cacheMiB",256).toString();revision=managed.data!!.optString("revision");dirty=false}}
     Text(appText(R.string.management_tmdb_and_catalog),fontSize=26.sp,fontWeight=FontWeight.Bold)
+    if (firstLoad && revision.isBlank()) {
+     SettingsCard(appText(R.string.management_metadata_and_artwork), Icons.Outlined.Movie, tv) {
+      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Switch,
+       SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+     }
+     SettingsCard(appText(R.string.management_catalog_cache), Icons.Outlined.Storage, tv) {
+      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+     }
+    } else {
     SettingsCard(appText(R.string.management_metadata_and_artwork),Icons.Outlined.Movie,tv){
      ServerToggle(appText(R.string.management_use_tmdb),enabled){enabled=it;dirty=true}
      Text(if(managed.data?.optJSONObject("settings")?.optBoolean("credentialConfigured")==true)appText(R.string.management_key_configured) else appText(R.string.management_key_not_configured),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
@@ -190,12 +209,23 @@ import java.util.UUID
      Action(appText(R.string.management_clear_cache),tv,secondary=true){confirm=appText(R.string.management_clear_the_metadata_and_image_cache) to {controller.action("admin/tmdb/cache","DELETE",reload="admin/tmdb")}}
      TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={confirm=appText(R.string.management_remove_the_server_s_tmdb_key) to {credential="";controller.action("admin/tmdb/credential","DELETE",reload="admin/tmdb")}}){Text(appText(R.string.management_remove_key_and_disable),color=MaterialTheme.colorScheme.error)}
     }
+    }
    }
    "server-retention"->{
     val fixedBackupKeep=managed.data?.optBoolean("backupKeepFixed")==true
     var days by remember{mutableStateOf("0")};var limit by remember{mutableStateOf("1024")};var keep by remember{mutableStateOf("7")};var hour by remember{mutableStateOf("3")};var enabled by remember{mutableStateOf(false)};var phrase by remember{mutableStateOf("")};var revision by remember{mutableStateOf("")}
-    LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.let {v->days=v.optInt("historyDays").toString();limit=v.optLong("databaseLimitMiB",1024).toString();keep=v.optInt("backupKeep",7).toString();hour=v.optInt("backupHourUTC",3).toString();enabled=v.optBoolean("backupEnabled");revision=managed.data!!.getString("revision");dirty=false}}
+    LaunchedEffect(managed.data){managed.data?.optJSONObject("settings")?.takeIf { it.has("historyDays") }?.let {v->days=v.optInt("historyDays").toString();limit=v.optLong("databaseLimitMiB",1024).toString();keep=v.optInt("backupKeep",7).toString();hour=v.optInt("backupHourUTC",3).toString();enabled=v.optBoolean("backupEnabled");revision=managed.data!!.getString("revision");dirty=false}}
     Text(appText(R.string.management_retention_and_backup_schedule),fontSize=26.sp,fontWeight=FontWeight.Bold)
+    if (firstLoad && revision.isBlank()) {
+     SettingsCard(appText(R.string.management_watch_history), Icons.Outlined.History, tv) {
+      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Field,
+       SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+     }
+     SettingsCard(appText(R.string.management_daily_backups), Icons.Outlined.Backup, tv) {
+      SettingsFormSkeleton(appText(R.string.management_loading_settings), SettingsLoadingRow.Switch,
+       SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Hint)
+     }
+    } else {
     SettingsCard(appText(R.string.management_watch_history),Icons.Outlined.History,tv){
      SettingsNumber(days,{days=it;dirty=true},appText(R.string.management_keep_history_for),appText(R.string.management_days),0,36500,tv,hint=appText(R.string.management_0_means_unlimited_retention_this_change))
      SettingsNumber(limit,{limit=it;dirty=true},appText(R.string.management_database_limit),appText(R.string.management_mib),32,1048576,tv,recommended=1024,hint=appText(R.string.management_this_limit_applies_to_the_setting))
@@ -210,6 +240,7 @@ import java.util.UUID
     }
     val valid=(days.toIntOrNull() ?: -1) in 0..36500&&(limit.toLongOrNull() ?: -1) in 32L..1048576L&&(keep.toIntOrNull() ?: -1) in 1..365&&(hour.toIntOrNull() ?: -1) in 0..23
     Action(appText(R.string.management_save),tv,Modifier.fillMaxWidth(),enabled=dirty&&!managed.busy&&revision.isNotBlank()&&valid){val body=JSONObject().put("historyDays",days.toIntOrNull() ?: -1).put("databaseLimitMiB",limit.toLongOrNull() ?: -1).put("backupKeep",keep.toIntOrNull() ?: -1).put("backupHourUTC",hour.toIntOrNull() ?: -1).put("backupEnabled",enabled).put("backupPassphrase",phrase);phrase="";controller.action("admin/settings","PATCH",body,revision,"admin/settings")}
+    }
    }
    "server-history"->{
     Text(appText(R.string.management_history_and_backups_2),fontSize=26.sp,fontWeight=FontWeight.Bold)
@@ -217,6 +248,8 @@ import java.util.UUID
     var downloadId by rememberSaveable{mutableStateOf("")};var downloadSize by rememberSaveable{mutableLongStateOf(0L)};var password by remember{mutableStateOf("")}
     val downloader=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->if(uri!=null)controller.downloadBackup(downloadId,password,downloadSize,uri);password=""}
     var passphrase by remember{mutableStateOf("")}
+    var backups by remember(s.config.scope, s.config.managedUrl) { mutableStateOf<org.json.JSONArray?>(null) }
+    LaunchedEffect(managed.data) { managed.data?.optJSONArray("backups")?.let { backups = it } }
     SettingsCard(appText(R.string.management_create_backup),Icons.Outlined.Backup,tv){
      ServerSecret(passphrase,{passphrase=it},appText(R.string.management_archive_passphrase_at_least_16_characters))
      SettingsHint(appText(R.string.management_the_archive_is_encrypted_with_this))
@@ -225,7 +258,8 @@ import java.util.UUID
     SettingsCard(appText(R.string.management_download_backup),Icons.Outlined.FileDownload,tv){
      ServerSecret(password,{password=it},appText(R.string.management_owner_password_for_download_re_authentication))
      Text(appText(R.string.management_if_the_owner_password_is_not),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-     managed.data?.optJSONArray("backups")?.let{rows->
+     if (firstLoad && backups == null) ListSkeleton(appText(R.string.management_loading_backups), rows = 2)
+     backups?.let{rows->
       if(rows.length()==0)Text(appText(R.string.management_no_backups_yet),style=MaterialTheme.typography.bodyMedium)
       for(index in 0 until rows.length()){val backup=rows.getJSONObject(index)
        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)

@@ -74,7 +74,7 @@ import org.json.JSONObject
     var confirm by remember(s.page) {mutableStateOf<Pair<String,()->Unit>?>(null)}
     var logout by remember {mutableStateOf(false)}
     var keepData by remember {mutableStateOf(true)}
-    LaunchedEffect(s.page,s.config.scope,s.config.managedUrl) {if(s.page=="managed-devices"){snapshotFlow {controller.state.value.busy}.first {!it};controller.load("devices")}}
+    LaunchedEffect(s.page,s.config.scope,s.config.managedUrl) {if(s.page=="managed-devices"){controller.state.first { !it.busy };controller.load("devices")}}
     confirm?.let {(text,action)->AlertDialog(onDismissRequest={confirm=null},title={Text(text)},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null;action()}){Text(appText(R.string.management_confirm))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null}){Text(appText(R.string.management_cancel))}})}
     if(logout)AlertDialog(onDismissRequest={logout=false},title={Text(appText(R.string.management_sign_out_of_your_account))},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
         Text(appText(R.string.management_changes_waiting_to_sync, (managed.pending.size).toString()))
@@ -92,17 +92,18 @@ import org.json.JSONObject
                 modifier=Modifier.size(48.dp)
             ) {Icon(Icons.Outlined.QrCodeScanner,appText(R.string.management_scan_qr_code))}
         }
-        if(managed.busy && (s.page != "managed-devices" || managed.data?.has("devices") == true))LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(managed.busy && s.page != "managed-devices")LinearProgressIndicator(Modifier.fillMaxWidth())
         OperationMessage(managed.message.takeUnless {s.page=="managed-account"&&it==managed.syncMessage}.orEmpty())
         when(s.page) {
             "managed-devices"->{
                 val devices=managed.data?.takeIf {it.has("devices")}?.let {managedDevices(it)}
-                if (devices == null && managed.busy) {
-                    ListSkeleton(appText(R.string.management_refresh_devices), rows = 2)
-                }
+                if (devices == null && !managed.reauthRequired && s.config.historyEnabled &&
+                    (managed.busy || managed.message.isBlank())
+                ) ListSkeleton(appText(R.string.management_loading_devices), rows = 2, thumbnail = true)
                 if(devices?.isEmpty()==true){Text(appText(R.string.management_no_devices_yet));Text(appText(R.string.management_devices_will_appear_after_the_first))}
                 devices?.forEach {device->key(device.id){DeviceRow(device,device.id==managed.me?.optString("deviceId"),s,model,tv){confirm=appText(R.string.management_remove_from_the_list_access_will, (device.name).toString()) to {controller.action("devices/${device.id}","DELETE",reload="devices")}}}}
-                Action(appText(R.string.management_refresh_devices),tv,secondary=true,enabled=!managed.busy){controller.load("devices")}
+                Action(appText(R.string.management_refresh_devices),tv,secondary=true,loading=managed.busy && devices != null,
+                    enabled=!managed.busy){controller.load("devices")}
             }
             "managed-pairing"->{
                 DisposableEffect(Unit){onDispose{controller.qr.cancelPhone()}}

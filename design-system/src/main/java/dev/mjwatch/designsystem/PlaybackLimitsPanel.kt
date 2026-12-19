@@ -27,10 +27,11 @@ import org.json.JSONObject
  }catch(e:CancellationException){throw e}catch(e:Exception){unsupported=e is HttpFailure&&e.status==404;message=if(unsupported)appText(R.string.watch_update_the_server_to_configure_simultaneous_streams) else safeError(e)}finally{busy=false}}}
  LaunchedEffect(s.config.scope){load()}
  if(snapshot==null)SettingsCard(appText(R.string.watch_simultaneous_streams),Icons.Outlined.PlayCircleOutline,tv){
-  if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+  if(busy || message.isBlank()) SettingsFormSkeleton(appText(R.string.management_loading_settings),
+   SettingsLoadingRow.Hint, SettingsLoadingRow.Field, SettingsLoadingRow.Field, SettingsLoadingRow.Action)
   if(message.isNotBlank())Text(message,style=MaterialTheme.typography.bodyMedium)
   if(unsupported)TextButton(onClick={model.page("server-update")},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_update_server))}
-  else if(!busy)TextButton(onClick={load()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_retry_loading))}
+  else if(!busy && message.isNotBlank())TextButton(onClick={load()},modifier=Modifier.tvFocusRing(tv)){Text(appText(R.string.watch_retry_loading))}
  }else{
   PlaybackLimitsEditor(snapshot!!,draft,tv,busy,{draft=it}){
    if(!busy){busy=true;scope.launch{try{
@@ -69,7 +70,7 @@ import org.json.JSONObject
    Surface(color=MaterialTheme.colorScheme.surfaceContainerHigh,shape=MaterialTheme.shapes.small,modifier=Modifier.weight(1f).fillMaxHeight()){Column(Modifier.padding(12.dp)){Text(appText(R.string.watch_server_maximum),style=MaterialTheme.typography.labelSmall);Text(appText(R.string.watch_1_streams, total),style=MaterialTheme.typography.labelLarge)}}
   }
   Text(appText(R.string.watch_lowering_the_limit_does_not_stop_active),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-  Action(appText(R.string.watch_save_limits),tv,Modifier.fillMaxWidth(),enabled=dirty&&!busy,icon=Icons.Outlined.Check,onClick=onSave)
+  Action(appText(R.string.watch_save_limits),tv,Modifier.fillMaxWidth(),enabled=dirty&&!busy,loading=busy,icon=Icons.Outlined.Check,onClick=onSave)
  }
 }
 

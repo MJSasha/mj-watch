@@ -99,7 +99,7 @@ class AdaptiveLayoutTest {
   val continuing=listOf("Ателье колдовских колпаков","Ходячие мертвецы","Медведь").mapIndexed { i,title ->
    LibraryEntry("resume-$i",title,"Тестовый каталог",openedAt=100L-i)
   }
-  val watchLater=(1..3).map { LibraryEntry("favorite-$it","Будущий сериал $it","Тестовый каталог",bookmarked=true) }
+  val watchLater=(1..5).map { LibraryEntry("favorite-$it","Будущий сериал $it","Тестовый каталог",bookmarked=true) }
   val rated=(1..2).map { Metadata("tmdb:movie:99000001$it","Фильм из топа $it",null,null,year=2026) }
   val ratings=TitleRatings(context)
   val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db")
@@ -137,6 +137,11 @@ class AdaptiveLayoutTest {
    val top=rated.map {bounds("rated-${it.id}")}.sortedBy {it.left}
    Assert.assertTrue(top[0].right<top[1].left && top[0].top==top[1].top)
    if(InstrumentationRegistry.getArguments().getString("captureWideShelves")=="true") capture("wide-library")
+   ui.runOnIdle {model.page("library-watch-later")}
+   val grid = watchLater.take(3).map { bounds("library-${it.id}") }
+   Assert.assertTrue("Tablet bookmarks should fit at least three posters in the first row",
+    grid.zipWithNext().all { (left, right) -> left.right < right.left && left.top == right.top })
+   if(InstrumentationRegistry.getArguments().getString("captureWideShelves")=="true") capture("wide-bookmarks")
   } finally {
    runBlocking {
     rated.forEach { ratings.setRating(config,it,null) }

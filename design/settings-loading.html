@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MJWatch — состояния загрузки настроек и закладки</title>
+<style>
+  @font-face{font-family:Roboto;src:url(assets/Roboto-Regular.ttf)}@font-face{font-family:Roboto;src:url(assets/Roboto-Medium.ttf);font-weight:600}
+  :root{color-scheme:dark light;--bg:#161622;--surface:#202130;--block:#2b2c40;--text:#ebeaf8;--mint:#31f5c8}
+  @media(prefers-color-scheme:light){:root{--bg:#f8faf8;--surface:#e9eeeb;--block:#d9e3df;--text:#17221e;--mint:#006b56}}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px Roboto,system-ui,sans-serif}
+  main{width:min(1200px,100% - 40px);margin:40px auto 64px}h1,h2,h3{font-weight:600;margin:0}
+  h1{font-size:clamp(25px,4vw,40px)}h2{font-size:22px}h3{font-size:16px}
+  p{max-width:65ch;line-height:1.45;margin:10px 0 0}section{margin:32px 0}
+  .boards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px}
+  .board{display:grid;align-content:start;gap:12px}.panel{padding:16px;background:var(--surface);border-radius:20px;display:grid;gap:12px}
+  .metrics,.row{display:grid;gap:12px}.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .row{grid-template-columns:40px minmax(0,1fr);align-items:center;min-height:48px}.row header{display:grid;gap:8px}
+  .switch{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px}
+  .s{display:block;height:14px;width:var(--w,100%);background:var(--block);border-radius:8px;overflow:hidden;position:relative}
+  .s::before{content:"";position:absolute;inset:0 auto 0 0;width:72%;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--text) 23%,transparent),transparent);animation:sweep 1.55s linear infinite}
+  @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(139%)}}
+  @media(prefers-reduced-motion:reduce){.s::before{animation:none;display:none}}
+  .field{height:56px;border-radius:12px}.button{height:52px;border-radius:12px}.icon{height:40px;border-radius:12px}.toggle{height:28px;border-radius:99px}
+  .rule{height:4px}.amount{height:28px}.number{height:44px}.labels{color:var(--mint)}
+  .posters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(40%,160px),1fr));gap:12px;margin-top:14px}
+  .posters figure{margin:0;aspect-ratio:2/3;border-radius:16px;overflow:hidden;background:var(--surface);position:relative}
+  .posters img{width:100%;height:100%;object-fit:cover}.posters figcaption{position:absolute;inset:auto 0 0;padding:24px 10px 10px;background:linear-gradient(transparent,#161622);color:#fff}
+</style>
+<main>
+  <h1>Загрузка настроек</h1>
+  <p>Заголовки и доступные действия остаются на месте. Подставляются только значения, формы и строки, которые ещё загружаются. При повторном запросе уже показанные данные остаются на экране.</p>
+  <section class="boards" aria-label="Макеты начальной загрузки">
+    <div class="board">
+      <h2>Мой сервер и ресурсы</h2>
+      <div class="panel"><h3>Мой сервер</h3><div class="metrics">
+        <div><p>TorrServer</p><i class="s" style="--w:75%"></i></div><div><p>База данных</p><i class="s" style="--w:72%"></i></div><div><p>Потоки</p><i class="s" style="--w:56%"></i></div>
+      </div></div>
+      <div class="panel"><h3>Процессор, память и диск</h3><i class="s amount" style="--w:45%"></i><i class="s rule"></i><i class="s" style="--w:68%"></i></div>
+    </div>
+    <div class="board">
+      <h2>TMDB, хранение и расписание</h2>
+      <div class="panel"><h3>Метаданные и обложки</h3><div class="switch"><i class="s" style="--w:60%"></i><i class="s toggle" style="--w:48px"></i></div><i class="s" style="--w:80%"></i><i class="s field"></i><i class="s field"></i></div>
+      <div class="panel"><h3>Кеш каталога и срок хранения</h3><i class="s field"></i><i class="s" style="--w:80%"></i></div>
+    </div>
+    <div class="board">
+      <h2>Пользователи, устройства и копии</h2>
+      <div class="panel"><h3>Список</h3>
+        <div class="row"><i class="s icon"></i><header><i class="s" style="--w:86%"></i><i class="s" style="--w:42%"></i></header></div>
+        <div class="row"><i class="s icon"></i><header><i class="s" style="--w:72%"></i><i class="s" style="--w:38%"></i></header></div>
+      </div>
+    </div>
+    <div class="board">
+      <h2>TorrServer и Prowlarr</h2>
+      <div class="panel"><h3>Параметры, лимиты и редактор трекера</h3><i class="s field"></i><div class="switch"><i class="s" style="--w:60%"></i><i class="s toggle" style="--w:48px"></i></div><i class="s field"></i><i class="s button"></i></div>
+      <div class="panel"><h3>Активные потоки, трекеры и шаблоны</h3><i class="s" style="--w:84%"></i><i class="s" style="--w:52%"></i></div>
+    </div>
+    <div class="board">
+      <h2>Хранилище устройства</h2>
+      <div class="panel"><h3>Кеш на устройстве</h3><i class="s number" style="--w:36%"></i><i class="s rule" style="height:12px"></i><i class="s" style="--w:73%"></i><i class="s" style="--w:69%"></i><i class="s" style="--w:77%"></i><i class="s button"></i></div>
+    </div>
+  </section>
+  <section>
+    <h2>Закладки</h2>
+    <p>На узком экране две колонки. На планшете число колонок зависит от доступной ширины, а сетка может занимать до 1200 dp. Между постерами 12 dp.</p>
+    <div class="posters">
+      <figure><img src="assets/orbit.png" alt=""><figcaption>Тихая орбита</figcaption></figure>
+      <figure><img src="assets/apothecary.jpg" alt=""><figcaption>Монолог фармацевта</figcaption></figure>
+      <figure><img src="assets/frieren.jpg" alt=""><figcaption>Провожающая в последний путь Фрирен</figcaption></figure>
+      <figure><img src="assets/titan.jpg" alt=""><figcaption>Атака титанов</figcaption></figure>
+    </div>
+  </section>
+</main>
+</html>

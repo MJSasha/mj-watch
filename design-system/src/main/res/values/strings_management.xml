@@ -753,4 +753,8 @@
     <string name="prowlarr_secret_will_clear">Значение будет удалено при сохранении.</string>
     <string name="prowlarr_keep_secret">Оставить значение</string>
     <string name="prowlarr_clear_secret">Очистить значение</string>
+    <string name="management_loading_settings">"Загружаем настройки…"</string>
+    <string name="management_loading_devices">"Загружаем устройства…"</string>
+    <string name="management_loading_backups">"Загружаем резервные копии…"</string>
+    <string name="management_loading_streams">"Загружаем активные потоки…"</string>
 </resources>

@@ -106,7 +106,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
     }
 
     LaunchedEffect(api, kind, limitsRevision) { perform { refresh() } }
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (busy && (snapshot != null || pending.isNotBlank())) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (message.isNotBlank()) OperationMessage(message, error = failed)
     confirmation?.let { (text, action) ->
         AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(appText(R.string.management_confirm_the_action)) },
@@ -127,7 +127,16 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
         }
     }
     if (current == null) {
-        if (!busy) Action(appText(R.string.management_load_settings), tv, secondary = true) { perform { refresh() } }
+        if (pending.isBlank() && (busy || message.isBlank())) {
+            val label = appText(R.string.management_loading_settings)
+            when (kind) {
+                HostPanelKind.TorrServer -> SettingsCard("TorrServer", Icons.Outlined.Dns, tv) {
+                    SettingsFormSkeleton(label, SettingsLoadingRow.Hint, SettingsLoadingRow.Switch, SettingsLoadingRow.Field)
+                }
+                HostPanelKind.Prowlarr -> ListSkeleton(label, rows = 3, thumbnail = true)
+                HostPanelKind.Maintenance -> ListSkeleton(label, rows = 2)
+            }
+        } else if (!busy) Action(appText(R.string.management_load_settings), tv, secondary = true) { perform { refresh() } }
         return
     }
     when (kind) {

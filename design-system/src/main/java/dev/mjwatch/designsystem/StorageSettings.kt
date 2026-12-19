@@ -125,7 +125,17 @@ internal fun StorageSettings(model: WatchModel) {
     ) {
         SettingsCard(appText(R.string.management_device_cache), Icons.Outlined.Storage, false) {
             if (current == null) {
-                Text(appText(R.string.management_calculating_storage_usage), style = MaterialTheme.typography.bodyMedium)
+                ContentSkeleton(appText(R.string.management_calculating_storage_usage), gap = 10.dp) {
+                    SkeletonBlock(Modifier.fillMaxWidth(.36f).height(44.dp))
+                    SkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
+                    repeat(3) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            SkeletonBlock(Modifier.fillMaxWidth(.4f).height(16.dp))
+                            SkeletonBlock(Modifier.width(58.dp).height(16.dp))
+                        }
+                    }
+                    SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), MaterialTheme.shapes.medium)
+                }
             } else {
                 val colors = MaterialTheme.colorScheme
                 val cacheBytes by animateFloatAsState(current.cache.toFloat(), tween(650), label = "Cache size")

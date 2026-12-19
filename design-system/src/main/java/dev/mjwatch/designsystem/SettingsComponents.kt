@@ -3,6 +3,7 @@ package dev.mjwatch.designsystem
 import dev.mjwatch.core.AppLanguage
 import dev.mjwatch.core.appText
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
@@ -25,6 +26,31 @@ interface WatchPreferences {
 }
 
 internal val LocalWatchPreferences = staticCompositionLocalOf<WatchPreferences?> { null }
+
+internal enum class SettingsLoadingRow { Field, Switch, Hint, Action }
+
+@Composable
+internal fun SettingsFormSkeleton(label: String, vararg rows: SettingsLoadingRow) {
+    ContentSkeleton(label, gap = 16.dp) {
+        rows.forEach { row ->
+            when (row) {
+                SettingsLoadingRow.Field -> SkeletonBlock(Modifier.fillMaxWidth().height(56.dp), MaterialTheme.shapes.medium)
+                SettingsLoadingRow.Switch -> Row(
+                    Modifier.fillMaxWidth().height(48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) { SkeletonBlock(Modifier.fillMaxWidth(.65f).height(16.dp)) }
+                    SkeletonBlock(Modifier.size(48.dp, 28.dp), CircleShape)
+                }
+                SettingsLoadingRow.Hint -> {
+                    SkeletonBlock(Modifier.fillMaxWidth(.8f).height(12.dp))
+                }
+                SettingsLoadingRow.Action -> SkeletonBlock(Modifier.fillMaxWidth().height(52.dp), MaterialTheme.shapes.medium)
+            }
+        }
+    }
+}
 
 @Composable internal fun SettingsCard(title:String,icon:ImageVector,tv:Boolean,content:@Composable ColumnScope.()->Unit){
  val preferences=LocalWatchPreferences.current
