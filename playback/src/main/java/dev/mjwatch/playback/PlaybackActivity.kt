@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Rational
 import android.view.KeyEvent
 import android.view.SurfaceView
@@ -48,6 +49,8 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
 private const val INITIAL_BUFFER_MS = 1500
+// The managed server can close a request after 90 seconds without writing data.
+private const val STREAM_PAUSE_TIMEOUT_MS = 90_000L
 
 private fun formatPlaybackSpeed(speed: Float): String = "${speed.toString().removeSuffix(".0")}×"
 
@@ -155,6 +158,7 @@ class PlaybackActivity : ComponentActivity() {
     private var startupPosition=0L
     private var recoveryJob:Job?=null
     private var stablePlayback:Job?=null
+    private var pausedAt: Long? = null
     private var retries=0
     private var panel: android.app.AlertDialog?=null
     private var panelBack: (() -> Unit)? = null
@@ -349,6 +353,16 @@ class PlaybackActivity : ComponentActivity() {
                 }
                 override fun onEvents(player:Player,events:Player.Events) {
                     view.keepScreenOn=player.isPlaying||(player.playWhenReady&&player.playbackState==Player.STATE_BUFFERING)
+                }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (!playWhenReady) {
+                        if (pausedAt == null) pausedAt = now
+                        return
+                    }
+                    val pauseStart = pausedAt
+                    pausedAt = null
+                    if (pauseStart != null && now - pauseStart >= STREAM_PAUSE_TIMEOUT_MS) reopenPausedStream()
                 }
                 override fun onRenderedFirstFrame() {
                     decoderRecoveryPending?.let { recovery ->
@@ -736,8 +750,26 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun setMedia(uri:String,position:Long) {
+        pausedAt = if (player.playWhenReady) null else SystemClock.elapsedRealtime()
         startupPosition=position.coerceAtLeast(0)
         player.setMediaItem(mediaItem(uri),startupPosition)
+    }
+
+    private fun reopenPausedStream() {
+        val item = player.currentMediaItem ?: return
+        val scheme = item.localConfiguration?.uri?.scheme
+        if (offline || (scheme != "http" && scheme != "https")) return
+        handler.post {
+            if (released || isFinishing || terminalError || recoveryJob?.isActive == true ||
+                player.currentMediaItem !== item || !player.playWhenReady || !firstFrame ||
+                !player.isCurrentMediaItemSeekable ||
+                (player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_BUFFERING)
+            ) return@post
+            frozenFrame.hold(waitForFirstFrame = true)
+            // Stop releases the old request and retains the media item and playback position.
+            player.stop()
+            player.prepare()
+        }
     }
 
     private fun restartStartup() {
@@ -855,7 +887,6 @@ class PlaybackActivity : ComponentActivity() {
             streamView=java.util.UUID.randomUUID().toString()
         }
         val position=if(restartFromBeginning) 0L else player.currentPosition.coerceAtLeast(0)
-        val playing=player.playWhenReady
         terminalError=false;startedAt=System.currentTimeMillis()
         resetLoadingProgress()
         recoveryJob=scope.launch {
@@ -904,7 +935,7 @@ class PlaybackActivity : ComponentActivity() {
                     val room = party
                     if (room == null) {
                         setMedia(intent.getStringExtra("uri")!!,position)
-                        player.prepare();player.playWhenReady=playing
+                        player.prepare()
                     } else room.applyLocally {
                         setMedia(intent.getStringExtra("uri")!!, room.targetPosition())
                         player.prepare()
