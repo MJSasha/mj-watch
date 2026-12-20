@@ -29,6 +29,7 @@ internal fun streamWasStopped(error:Throwable?):Boolean =
     }
 
 internal class StreamLoadErrorPolicy:DefaultLoadErrorHandlingPolicy(3) {
+    // Media3 can retry an interrupted byte range while playing samples already in its buffer.
     override fun getRetryDelayMsFor(info:LoadErrorHandlingPolicy.LoadErrorInfo):Long =
         if ((info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode == 403 ||
             streamLimitScope(info.exception) != null || streamWasStopped(info.exception)) C.TIME_UNSET

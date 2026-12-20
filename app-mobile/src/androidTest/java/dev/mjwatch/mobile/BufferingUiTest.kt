@@ -3,6 +3,8 @@ package dev.mjwatch.mobile
 import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.media3.common.Player
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -11,8 +13,11 @@ import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.*
 import org.junit.runner.RunWith
 import java.io.File
@@ -60,6 +65,79 @@ class BufferingUiTest {
         compose.onNodeWithTag("playback-splash").assertDoesNotExist()
         i.runOnMainSync {player!!.finish()}
     }
+
+    @Test fun pauseKeepsBufferedVideoWhenTheHttpConnectionCloses() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val video = context.assets.open("demo.mp4").use { it.readBytes() }
+        val rangeRequested = CountDownLatch(1)
+        val deliverRemainingVideo = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path != "/movie.mp4") return MockResponse().setResponseCode(404)
+                val offset = request.getHeader("Range")?.substringAfter("bytes=")
+                    ?.substringBefore('-')?.toIntOrNull() ?: 0
+                val response = MockResponse()
+                    .setHeader("Content-Type", "video/mp4")
+                    .setHeader("Accept-Ranges", "bytes")
+                    .setBody(okio.Buffer().write(video, offset, video.size - offset))
+                if (offset == 0) {
+                    return response.throttleBody(64 * 1024L, 150, TimeUnit.MILLISECONDS)
+                        .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                }
+                rangeRequested.countDown()
+                if (!deliverRemainingVideo.await(12, TimeUnit.SECONDS)) return MockResponse().setResponseCode(503)
+                return response.setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $offset-${video.lastIndex}/${video.size}")
+            }
+        }
+        val intent = Intent(context, PlaybackActivity::class.java)
+            .putExtra("uri", server.url("/movie.mp4").toString())
+            .putExtra("path", "movie.mp4")
+        ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
+            val field = PlaybackActivity::class.java.getDeclaredField("player").apply { isAccessible = true }
+            fun awaitPlayer(condition: (Player) -> Boolean) = compose.waitUntil(15_000) {
+                var ready = false
+                scenario.onActivity { activity ->
+                    if (activity.firstFrameSeen) ready = condition(field.get(activity) as Player)
+                }
+                ready
+            }
+            val transitions = mutableListOf<Int>()
+            var pausedAt = 0L
+            var bufferedUntil = 0L
+            try {
+                awaitPlayer { it.isPlaying }
+                scenario.onActivity { activity ->
+                    val player = field.get(activity) as Player
+                    player.pause()
+                    pausedAt = player.currentPosition
+                }
+                Assert.assertTrue("Media3 requests a new byte range after the connection closes",
+                    rangeRequested.await(10, TimeUnit.SECONDS))
+                scenario.onActivity { activity ->
+                    val player = field.get(activity) as Player
+                    bufferedUntil = player.bufferedPosition
+                    Assert.assertTrue("Paused player still has video buffered", bufferedUntil - pausedAt > 1_000)
+                    player.addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            transitions += playbackState
+                        }
+                    })
+                    player.play()
+                }
+                awaitPlayer { it.isPlaying && it.currentPosition >= pausedAt + 300 }
+                deliverRemainingVideo.countDown()
+                awaitPlayer { it.isPlaying && it.currentPosition > bufferedUntil }
+                scenario.onActivity {
+                    Assert.assertTrue("Playback must stay ready while the pending range is loaded: $transitions",
+                        transitions.all { state -> state == Player.STATE_READY })
+                }
+            } finally {
+                deliverRemainingVideo.countDown()
+            }
+        }
+    }
+
     @Test fun temporaryHttpFailureAndManualRetryRetainActivityPositionAndPause() {
         val i=InstrumentationRegistry.getInstrumentation();val context=i.targetContext
         val data=context.assets.open("demo.mp4").use {it.readBytes()}
