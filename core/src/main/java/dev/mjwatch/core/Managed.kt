@@ -11,6 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,6 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import org.json.*
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.util.UUID
 import javax.net.ssl.*
@@ -241,6 +243,28 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
    .callTimeout(38, java.util.concurrent.TimeUnit.SECONDS).build()
  }
  val base=endpoint(config.managedUrl)
+ fun playbackClient(): OkHttpClient {
+  val streamPrefix = base.child("api/v1/playback/").encodedPath
+  return client.newBuilder().authenticator { _, response ->
+   val request = response.request
+   val url = request.url
+   val previous = request.header("Authorization").orEmpty().substringAfter("Bearer ", "")
+   if (url.origin() != base.origin() || !url.encodedPath.startsWith(streamPrefix) ||
+       !url.encodedPath.endsWith("/stream") || response.priorResponse?.code == 401 || previous.isBlank()) {
+    return@authenticator null
+   }
+   try {
+    runBlocking { refreshIfCurrent(previous) }
+   } catch (_: IOException) {
+    return@authenticator null
+   } catch (e: InterruptedException) {
+    throw InterruptedIOException().apply { initCause(e) }
+   }
+   val token = access()
+   if (token.isBlank() || token == previous) null
+   else request.newBuilder().header("Authorization", "Bearer $token").build()
+  }.build()
+ }
  suspend fun request(path:String,method:String="GET",body:JSONObject?=null,revision:String?=null,headers:Map<String,String> = emptyMap()):JSONObject {
   require(!path.startsWith('/')&&!path.contains(".."))
   val url=base.newBuilder().addPathSegments("api/v1/"+path.substringBefore('?')).apply {path.substringAfter('?',"").takeIf {it.isNotEmpty()}?.let {encodedQuery(it)}}.build()

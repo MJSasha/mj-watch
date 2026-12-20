@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Rational
 import android.view.KeyEvent
 import android.view.SurfaceView
@@ -48,6 +49,7 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 
 private const val INITIAL_BUFFER_MS = 1500
+private const val STREAM_IDLE_TIMEOUT_MS = 90_000L
 
 private fun formatPlaybackSpeed(speed: Float): String = "${speed.toString().removeSuffix(".0")}×"
 
@@ -289,7 +291,7 @@ class PlaybackActivity : ComponentActivity() {
                 }
                 val http=withContext(Dispatchers.IO) {
                     val auth=if(!config.managed&&!uri.startsWith("asset:"))SecretStore(applicationContext).get("torrAuth:${config.torrServer}") else ""
-                    val client=managedApi?.client ?: guardedClient(config.copy(jackett="",indexers="",metadataProvider="none",torznabPaths=emptyMap()))
+                    val client=managedApi?.playbackClient() ?: guardedClient(config.copy(jackett="",indexers="",metadataProvider="none",torznabPaths=emptyMap()))
                     OkHttpDataSource.Factory(client.newBuilder().callTimeout(0,java.util.concurrent.TimeUnit.MILLISECONDS).build())
                         .setDefaultRequestProperties(if(auth.isNotBlank())mapOf("Authorization" to auth) else emptyMap())
                         .setTransferListener(streamTransferListener)
@@ -305,9 +307,9 @@ class PlaybackActivity : ComponentActivity() {
             bufferPlan=playbackBuffer(runtime.maxMemory(),runtime.totalMemory()-runtime.freeMemory(),memory.availMem,manager.isLowRamDevice)
             val requested=getSharedPreferences("playback-preferences",MODE_PRIVATE).getInt("buffer-mib",0)
             bufferTargetBytes=if(requested<=0)bufferPlan.recommendedBytes else (requested.toLong()*1048576).coerceIn(4L*1048576,bufferPlan.maximumBytes.toLong()).toInt()
-            val loadControl=androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            val loadControl=ResumeLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(15000,120000,INITIAL_BUFFER_MS,3000)
-                .setTargetBufferBytes(bufferTargetBytes).setPrioritizeTimeOverSizeThresholds(false).build()
+                .setTargetBufferBytes(bufferTargetBytes).setPrioritizeTimeOverSizeThresholds(false).build())
             player=ExoPlayer.Builder(this@PlaybackActivity,decoderFallback.renderers(this@PlaybackActivity)).setLoadControl(loadControl).setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(StreamLoadErrorPolicy()))
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true)
@@ -347,6 +349,30 @@ class PlaybackActivity : ComponentActivity() {
                     if (!tracks.isEmpty) lastKnownTracks = tracks
                     restoreAudio(tracks)
                 }
+                private var pausedAt: Long? = null
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    pausedAt = if (player.playWhenReady) null else SystemClock.elapsedRealtime()
+                    loadControl.resumeLoading.set(false)
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (!playWhenReady) {
+                        if (pausedAt == null) pausedAt = now
+                        loadControl.resumeLoading.set(false)
+                        return
+                    }
+                    val start = pausedAt
+                    pausedAt = null
+                    val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme
+                    if (start != null && now - start >= STREAM_IDLE_TIMEOUT_MS && firstFrame &&
+                        player.playbackState == Player.STATE_READY && !terminalError &&
+                        (scheme == "https" || scheme == "http")) {
+                        loadControl.resumeLoading.set(true)
+                    }
+                }
+
                 override fun onEvents(player:Player,events:Player.Events) {
                     view.keepScreenOn=player.isPlaying||(player.playWhenReady&&player.playbackState==Player.STATE_BUFFERING)
                 }
