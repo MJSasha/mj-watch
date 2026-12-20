@@ -1,8 +1,9 @@
 package dev.mjwatch.designsystem
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.EaseInOutSine
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -21,14 +22,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -63,33 +59,23 @@ internal fun LoadingLayout(
     )
 }
 
-private val LocalSkeletonSweep = staticCompositionLocalOf<State<Float>?> { null }
-private val LocalSkeletonRenderer = staticCompositionLocalOf<WatchSkeletonRenderer?> { null }
-
-interface WatchSkeletonRenderer {
-    @Composable fun Animate(content: @Composable () -> Unit)
-    @Composable fun Block(modifier: Modifier, shape: Shape, highlight: Boolean)
-}
-
-@Composable
-fun ProvideWatchSkeletonRenderer(renderer: WatchSkeletonRenderer, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalSkeletonRenderer provides renderer, content = content)
-}
+private val LocalSkeletonPulse = staticCompositionLocalOf<State<Float>?> { null }
 
 @Composable
 private fun SkeletonMotion(content: @Composable () -> Unit) {
-    val renderer = LocalSkeletonRenderer.current
-    if (renderer != null) renderer.Animate(content)
-    else CompositionLocalProvider(LocalSkeletonSweep provides rememberSkeletonSweep(), content = content)
+    CompositionLocalProvider(LocalSkeletonPulse provides rememberSkeletonPulse(), content = content)
 }
 
 @Composable
-private fun rememberSkeletonSweep(): State<Float> =
+private fun rememberSkeletonPulse(): State<Float> =
     rememberInfiniteTransition(label = "Content loading").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1550, easing = LinearEasing)),
-        label = "Placeholder highlight",
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100, easing = EaseInOutSine),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "Placeholder pulse",
     )
 
 @Composable
@@ -117,28 +103,14 @@ internal fun SkeletonBlock(
     shape: Shape = MaterialTheme.shapes.small,
     highlight: Boolean = false,
 ) {
-    val renderer = LocalSkeletonRenderer.current
-    if (renderer != null) {
-        renderer.Block(modifier, shape, highlight)
-        return
-    }
     val colors = MaterialTheme.colorScheme
-    val sweep = LocalSkeletonSweep.current
+    val pulse = LocalSkeletonPulse.current
     val base = if (highlight) colors.onSurface.copy(alpha = .13f) else colors.surfaceContainerHighest
-    val sweepColor = colors.onSurface.copy(alpha = .23f)
-    Box(modifier.clip(shape).drawWithCache {
-        val bandWidth = (size.width * .72f).coerceAtLeast(1f)
-        val brush = Brush.horizontalGradient(
-            listOf(Color.Transparent, sweepColor, Color.Transparent),
-            endX = bandWidth,
-        )
-        onDrawBehind {
-            drawRect(base)
-            if (sweep != null) clipRect {
-                val x = (size.width + bandWidth) * sweep.value - bandWidth
-                translate(left = x) { drawRect(brush, size = Size(bandWidth, size.height)) }
-            }
-        }
+    val pulseStrength = if (highlight) .05f else .08f
+    Box(modifier.clip(shape).drawBehind {
+        drawRect(base)
+        val intensity = pulse?.value ?: 0f
+        if (intensity > 0f) drawRect(colors.onSurface, alpha = pulseStrength * intensity)
     })
 }
 
