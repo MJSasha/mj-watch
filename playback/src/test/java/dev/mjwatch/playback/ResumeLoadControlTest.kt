@@ -3,23 +3,26 @@
 package dev.mjwatch.playback
 
 import androidx.media3.common.C
-import androidx.media3.common.Timeline
-import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
+import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ResumeLoadControlTest {
     @Test fun resumeAllowsOneLoadWhileTheBufferIsStillFull() {
-        val delegate = object : DefaultLoadControl() {
-            override fun shouldContinueLoading(parameters: LoadControl.Parameters) = false
-        }
-        val loadControl = ResumeLoadControl(delegate)
+        val loadControl = ResumeLoadControl(4 * 1024 * 1024)
+        val playerId = PlayerId.UNSET
+        loadControl.onPrepared(playerId)
+        assertEquals(0L, loadControl.getBackBufferDurationUs(playerId))
+        val timeline = SinglePeriodTimeline(180_000_000L, true, false, false, null, MediaItem.EMPTY)
+        val period = MediaPeriodId(timeline.getUidOfPeriod(0))
         fun parameters(playing: Boolean) = LoadControl.Parameters(
-            PlayerId.UNSET, Timeline.EMPTY, MediaPeriodId(Any()), 0L, 30_000_000L,
+            playerId, timeline, period, 0L, 120_000_000L,
             1f, playing, false, C.TIME_UNSET, C.TIME_UNSET,
         )
 
