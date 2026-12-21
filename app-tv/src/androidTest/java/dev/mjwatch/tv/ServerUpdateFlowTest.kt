@@ -30,8 +30,10 @@ class ServerUpdateFlowTest {
         override fun before() = runBlocking {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
-            Settings(context).save(Config(demo=true, theme="dark"))
-            Settings(context).destination("settings")
+            val settings = Settings(context)
+            settings.handleLegacyHistory()
+            settings.save(Config(demo=true, theme="dark"))
+            settings.destination("settings")
         }
     }
     @get:Rule(order=1) val compose = createAndroidComposeRule<MainActivity>()
@@ -71,7 +73,10 @@ class ServerUpdateFlowTest {
 
     @Test fun hidesUpdateFromANonAdminDestination() {
         val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
-        compose.waitUntil(10000) { model.state.value.configured }
+        compose.waitUntil(10_000) {
+            model.state.value.let { !it.initializing && it.configured && it.page == "settings" }
+        }
+        compose.waitUntilAtLeastOneExists(hasTestTag("app-content"), 10_000)
         compose.runOnIdle { model.page("server-update") }
         compose.waitUntilAtLeastOneExists(hasText("Проверяем права доступа к серверу."), 5000)
         compose.onNodeWithText("Начать обновление").assertDoesNotExist()

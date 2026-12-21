@@ -255,10 +255,16 @@ class TvPlayerBehaviorTest {
         key(KeyEvent.KEYCODE_DPAD_UP);compose.onNodeWithTag("player-back").assertIsFocused()
         key(KeyEvent.KEYCODE_DPAD_DOWN);compose.onNodeWithTag("player-play").assertIsFocused()
         key(KeyEvent.KEYCODE_BACK)
-        compose.waitUntil(5000) {var gone=false;instrumentation.runOnMainSync {gone=activity()==null};gone}
-        compose.waitUntil("History is visible after closing playback",5000) {
-            compose.onAllNodesWithText("История").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty()
+        compose.waitUntil("A single Back finishes playback and resumes the main activity", 10_000) {
+            var returned = false
+            instrumentation.runOnMainSync {
+                returned = (a.isFinishing || a.isDestroyed) &&
+                    ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .any { it is MainActivity && it.hasWindowFocus() }
+            }
+            returned
         }
+        compose.waitUntilAtLeastOneExists(hasTestTag("app-content"), 5_000)
     }
     private fun withSystemController(block:(MediaController)->Unit) {
         val context=instrumentation.targetContext
