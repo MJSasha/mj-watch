@@ -24,6 +24,7 @@ class DailyUpdateOfferUiTest {
     private val target = InstrumentationRegistry.getInstrumentation().targetContext
     private val prefs = target.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val title = "Обновить MJ Watch?"
+    private val offeredVersionName = "9.9.9"
 
     @get:Rule(order = 0) val seed = object : org.junit.rules.ExternalResource() {
         override fun before() = runBlocking {
@@ -54,7 +55,7 @@ class DailyUpdateOfferUiTest {
         ui.runOnIdle {
             val edit = prefs.edit().putLong("lastAttempt", System.currentTimeMillis())
             if (version == null) edit.remove("manifest") else edit.putString("manifest", """
-                {"schemaVersion":1,"channel":"testing","versionCode":$version,"versionName":"9.9.9",
+                {"schemaVersion":1,"channel":"testing","versionCode":$version,"versionName":"$offeredVersionName",
                 "releaseUrl":"https://github.com/MJSasha/mj-watch/releases/tag/test-999999",
                 "packages":{"mobile":{"packageName":"dev.mjwatch.mobile","size":1048576,
                 "sha256":"${"0".repeat(64)}","url":"https://github.com/MJSasha/mj-watch/releases/download/test-999999/MJWatch-mobile.apk"}}}
@@ -67,7 +68,8 @@ class DailyUpdateOfferUiTest {
 
     private fun awaitOffer() {
         ui.waitUntil("Daily update offer", 8_000) {
-            ui.onAllNodesWithText(title).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            ui.onAllNodes(hasText(offeredVersionName, substring = true) and hasAnyAncestor(isDialog()))
+                .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
     }
 
@@ -149,18 +151,19 @@ class DailyUpdateOfferUiTest {
 
     @Test fun foregroundPlayerDoesNotConsumeTheOffer() {
         awaitHome()
-        exposeUpdate(1_000_999)
         ui.runOnIdle {
             ui.activity.startActivity(Intent(ui.activity, PlaybackActivity::class.java)
                 .putExtra("uri", "asset:///demo.mp4").putExtra("title", "Daily offer test"))
         }
         ui.waitUntil(10_000) { PlaybackActivity.hasActivePlayback() }
+        exposeUpdate(1_000_999)
         Thread.sleep(3_400)
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         Assert.assertFalse(device.hasObject(By.text(title)))
         Assert.assertEquals(0L, prefs.getLong("lastDailyOffer", 0))
         ui.runOnIdle { PlaybackActivity.stopActivePlayback() }
         awaitHome()
+        ui.waitUntil("Update offer claimed after playback", 8_000) { prefs.getLong("lastDailyOffer", 0) > 0 }
         awaitOffer()
     }
 }
