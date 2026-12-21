@@ -21,6 +21,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.ManagedDevice
 import dev.mjwatch.playback.RemotePlaybackState
+import dev.mjwatch.playback.RemoteTarget
+import dev.mjwatch.playback.RemoteVideo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,6 +62,40 @@ class RemoteTvControlsTest {
         }
     }
 
+    @Test fun closingPlaybackKeepsTheMiniPlayerVisibleUntilTheExitFinishes() {
+        var menu by mutableStateOf<TvHeaderMenu?>(TvHeaderMenu.Playback)
+        val remote = RemotePlaybackState(
+            target = RemoteTarget("tv", "Living Room", "instance",
+                RemoteVideo(session = "session", title = "Movie", status = "playing")),
+            connected = true,
+        )
+        compose.setContent {
+            WatchTheme("dark") {
+                TvHeaderButton(
+                    remote = remote, devices = emptyList(), offer = false,
+                    detail = false, onArtwork = false, menu = menu, onMenu = { menu = it },
+                    onConnect = {}, onRetry = {}, onDisconnect = {}, canDiscover = true,
+                    maxButtonWidth = 174.dp,
+                )
+            }
+        }
+        val controls = compose.onNodeWithTag("remote-tv-controls")
+        val devices = compose.onNodeWithTag("remote-tv-devices-menu")
+        controls.assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("tv-header-button").performClick()
+            compose.mainClock.advanceTimeBy(64)
+            controls.assertIsDisplayed()
+            devices.assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        controls.assertDoesNotExist()
+        devices.assertDoesNotExist()
+    }
+
     @Test fun outsideTapClosesThePopupWithoutTogglingTheAnchorOrConsumingTheTap() {
         var outsideClicks = 0
         var insideClicks = 0
@@ -83,7 +119,7 @@ class RemoteTvControlsTest {
                             onClick = { expanded = !expanded },
                             modifier = Modifier.onGloballyPositioned { anchor = it }.testTag("tv-button"),
                         ) { Text("TV") }
-                        TvHeaderPopup(expanded, motion = false) {
+                        TvHeaderPopup(Unit.takeIf { expanded }, motion = false) {
                             Button(onClick = { insideClicks++ }, modifier = Modifier.testTag("inside-button")) {
                                 Text("Inside")
                             }

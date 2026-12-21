@@ -66,6 +66,12 @@ import kotlinx.coroutines.*
 
 internal enum class TvHeaderMenu { Playback, Devices, Picker }
 
+private sealed interface TvHeaderPanel {
+    data class Playback(val video: RemoteVideo, val busy: Boolean) : TvHeaderPanel
+    data class Devices(val name: String, val status: String) : TvHeaderPanel
+    data class Picker(val devices: List<ManagedDevice>, val canDiscover: Boolean) : TvHeaderPanel
+}
+
 private fun ManagedDevice.canReceiveVideo() = type == "tv" && remoteVideo && !revoked
 
 @Composable
@@ -168,7 +174,14 @@ internal fun TvHeaderButton(
     }
     val largeText = LocalDensity.current.fontScale >= 1.3f
     val motion = android.animation.ValueAnimator.areAnimatorsEnabled()
-    val expanded = shown && (if (connected) menu != null else target == null && menu == TvHeaderMenu.Picker)
+    val panel = when {
+        !shown || menu == null -> null
+        connected && video != null && menu == TvHeaderMenu.Playback -> TvHeaderPanel.Playback(video, remote.busy)
+        connected -> TvHeaderPanel.Devices(target.name, status)
+        target == null && menu == TvHeaderMenu.Picker -> TvHeaderPanel.Picker(devices, canDiscover)
+        else -> null
+    }
+    val expanded = panel != null
     val arrow by animateFloatAsState(if (expanded && motion) 180f else 0f,
         if (motion) tween(200) else snap(), label = "TV menu arrow")
     val focus = remember { FocusRequester() }
@@ -238,12 +251,12 @@ internal fun TvHeaderButton(
                     }
                 }
             }
-            TvHeaderPopup(expanded, motion) {
-                when {
-                    connected && video != null && menu == TvHeaderMenu.Playback ->
-                        TvPlaybackMenu(video, remote.busy) { onMenu(TvHeaderMenu.Devices) }
-                    connected -> TvDevicesMenu(target.name, status, onDisconnect)
-                    else -> TvPickerMenu(devices, canDiscover, onConnect)
+            TvHeaderPopup(panel, motion) { displayedPanel ->
+                when (displayedPanel) {
+                    is TvHeaderPanel.Playback ->
+                        TvPlaybackMenu(displayedPanel.video, displayedPanel.busy) { onMenu(TvHeaderMenu.Devices) }
+                    is TvHeaderPanel.Devices -> TvDevicesMenu(displayedPanel.name, displayedPanel.status, onDisconnect)
+                    is TvHeaderPanel.Picker -> TvPickerMenu(displayedPanel.devices, displayedPanel.canDiscover, onConnect)
                 }
             }
         }
@@ -251,16 +264,18 @@ internal fun TvHeaderButton(
 }
 
 @Composable
-internal fun TvHeaderPopup(
-    expanded: Boolean,
+internal fun <Panel : Any> TvHeaderPopup(
+    panel: Panel?,
     motion: Boolean,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.(Panel) -> Unit,
 ) {
-    var exitContent by remember { mutableStateOf(content, referentialEqualityPolicy()) }
-    if (expanded) SideEffect { exitContent = content }
+    var lastPanel by remember { mutableStateOf<Panel?>(null) }
+    if (panel != null) SideEffect { lastPanel = panel }
+    // Keep the panel that was on screen while the popup animates out.
+    val displayedPanel = panel ?: lastPanel ?: return
     val visible = remember { MutableTransitionState(false) }
-    visible.targetState = expanded
-    if (!expanded && !visible.currentState && visible.isIdle) return
+    visible.targetState = panel != null
+    if (panel == null && !visible.currentState && visible.isIdle) return
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.roundToPx() }
     val position = remember(gap) {
@@ -291,7 +306,9 @@ internal fun TvHeaderPopup(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shadowElevation = 6.dp,
             ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), content = if (expanded) content else exitContent)
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    content(displayedPanel)
+                }
             }
         }
     }
