@@ -115,6 +115,14 @@ func TestRemoteTargetSessionAndReceiverTruth(t *testing.T) {
 	}
 	playing := RemoteState{Session: c.ID, ContentID: "content-hash:1", Title: "Movie", Status: "playing", Position: 36000, Duration: 120000, Seek: true, Volume: 5, VolumeMax: 15}
 	report(tv, instance, c.ID, playing)
+	_, devices := call(t, s, phone, "GET", "devices", nil)
+	for _, item := range devices["devices"].([]any) {
+		d := item.(map[string]any)
+		if (d["id"] == id && d["remotePlaybackActive"] != true) ||
+			(d["id"] == id2 && d["remotePlaybackActive"] != false) {
+			t.Fatal(d)
+		}
+	}
 	_, acknowledged := call(t, s, phone, "GET", "remote/"+id+"?instance="+instance, nil)
 	if acknowledged["pendingId"] != "" {
 		t.Fatal("receiver did not acknowledge command", acknowledged)

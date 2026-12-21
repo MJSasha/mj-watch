@@ -99,8 +99,13 @@ import kotlin.math.roundToInt
     }
 }
 @Composable internal fun tvUnit(value:Float):Dp=(value*LocalConfiguration.current.screenWidthDp/1280f).dp
-@Composable internal fun Wordmark() {
-    Text(buildAnnotatedString {withStyle(SpanStyle(color=MaterialTheme.colorScheme.primary)) {append("MJ")};append("Watch")},fontSize=23.sp,fontWeight=FontWeight.Bold,letterSpacing=(-0.8).sp)
+@Composable internal fun Wordmark(scaleWithFont: Boolean = true) {
+    val size = if (scaleWithFont) 23.sp else with(LocalDensity.current) { 23.dp.toSp() }
+    val brand = buildAnnotatedString {
+        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append("MJ") }
+        append("Watch")
+    }
+    Text(brand, fontSize = size, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, maxLines = 1)
 }
 @Composable internal fun Badge(
     text:String,accent:Boolean=false,warning:Boolean=false,onCard:Boolean=false,

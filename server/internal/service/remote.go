@@ -23,6 +23,8 @@ type RemoteState struct {
 	VolumeMax       int    `json:"volumeMax"`
 	PreviousEpisode bool   `json:"previousEpisode,omitempty"`
 	NextEpisode     bool   `json:"nextEpisode,omitempty"`
+	Season          *int   `json:"season,omitempty"`
+	Episode         *int   `json:"episode,omitempty"`
 }
 type RemoteCommand struct {
 	ID         string `json:"id"`
@@ -241,6 +243,9 @@ func (s *Server) remote(w http.ResponseWriter, r *http.Request, path string, i i
 	respond(w, 200, map[string]any{"accepted": true})
 }
 func validRemoteState(v RemoteState) bool {
+	if (v.Season != nil && *v.Season < 0) || (v.Episode != nil && *v.Episode < 0) {
+		return false
+	}
 	if len(v.Session) > 128 || len(v.ContentID) > 2048 || len(v.Title) > 1024 || len(v.ReleaseID) > 2048 || len(v.MetadataID) > 128 || v.Position < 0 || v.Duration < 0 || v.Volume < 0 || v.VolumeMax < 0 || v.Volume > v.VolumeMax {
 		return false
 	}

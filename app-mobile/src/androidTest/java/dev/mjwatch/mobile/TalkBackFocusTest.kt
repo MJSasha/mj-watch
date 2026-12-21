@@ -1,5 +1,6 @@
 package dev.mjwatch.mobile
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.content.Intent
 import android.os.SystemClock
@@ -17,6 +18,9 @@ class TalkBackFocusTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedRemote")=="true")
         Assert.assertTrue("TalkBack must be installed on the isolated phone",context.getSystemService(AccessibilityManager::class.java).installedAccessibilityServiceList.any {it.id.contains("talkback",ignoreCase=true)})
         val automation=instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        val serviceInfo = automation.serviceInfo
+        serviceInfo.flags = serviceInfo.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        automation.serviceInfo = serviceInfo
         fun find(root:AccessibilityNodeInfo?,predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo? {
             if(root==null)return null
             if(predicate(root))return root
@@ -28,6 +32,11 @@ class TalkBackFocusTest {
             val until=SystemClock.uptimeMillis()+15000
             while(SystemClock.uptimeMillis()<until) {
                 find(automation.rootInActiveWindow,predicate)?.let {return it}
+                // The anchored chooser shares the activity's input focus while its
+                // accessibility nodes are exposed through a separate popup window.
+                for (window in automation.windows) {
+                    find(window.root, predicate)?.let { return it }
+                }
                 SystemClock.sleep(100)
             }
             fun dump(node:AccessibilityNodeInfo?,depth:Int=0) {
@@ -45,7 +54,10 @@ class TalkBackFocusTest {
             if(!cast.isAccessibilityFocused)Assert.assertTrue(cast.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
             val action=await("TalkBack focused cast"){it.isAccessibilityFocused&&isCast(it)}
             Assert.assertTrue(action.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-            await("Accessible chooser title"){it.text?.toString()=="Где смотреть?"}
+            val heading = await("Accessible chooser title") { it.text?.toString() == "Где смотреть?" }
+            Assert.assertTrue("TalkBack can focus the chooser",
+                heading.isAccessibilityFocused || heading.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
+            await("TalkBack focused the chooser") { it.isAccessibilityFocused && it.text?.toString() == "Где смотреть?" }
             SystemClock.sleep(400)
             automation.executeShellCommand("input keyevent KEYCODE_BACK").use {command->java.io.FileInputStream(command.fileDescriptor).readBytes()}
             await("Back restores TalkBack focus to cast"){it.isAccessibilityFocused&&isCast(it)}

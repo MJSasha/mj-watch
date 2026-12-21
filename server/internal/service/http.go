@@ -47,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.39"
+var Version = "0.1.40"
 
 type Server struct {
 	maxStreams         int
@@ -467,7 +467,7 @@ func (s *Server) auth(w http.ResponseWriter, r *http.Request, path string) bool 
 }
 func (s *Server) devices(w http.ResponseWriter, uid string, includeVersion bool) {
 	rows, e := s.DB.Query(`SELECT d.id,d.name,d.last_seen,d.revoked,COALESCE(p.type,'unknown'),
-		COALESCE(r.heartbeat,0),COALESCE(r.instance,''),COALESCE(v.name,''),COALESCE(v.code,0)
+		COALESCE(r.heartbeat,0),COALESCE(r.instance,''),COALESCE(v.name,''),COALESCE(v.code,0),COALESCE(r.state,'')
 		FROM devices d LEFT JOIN device_profiles p ON p.device_id=d.id
 		LEFT JOIN remote_receivers r ON r.device_id=d.id
 		LEFT JOIN device_app_versions v ON v.device_id=d.id
@@ -479,13 +479,21 @@ func (s *Server) devices(w http.ResponseWriter, uid string, includeVersion bool)
 	defer rows.Close()
 	out := []any{}
 	for rows.Next() {
-		var id, name, kind, instance, versionName string
+		var id, name, kind, instance, versionName, receiverState string
 		var seen, revoked, heartbeat, versionCode int64
-		if rows.Scan(&id, &name, &seen, &revoked, &kind, &heartbeat, &instance, &versionName, &versionCode) != nil {
+		if rows.Scan(&id, &name, &seen, &revoked, &kind, &heartbeat, &instance, &versionName, &versionCode, &receiverState) != nil {
 			fail(w, 503, "database_unavailable")
 			return
 		}
-		device := map[string]any{"id": id, "name": name, "lastSeen": seen, "revoked": revoked != 0, "type": kind, "remoteVideo": kind == "tv" && instance != "", "available": revoked == 0 && heartbeat > time.Now().Unix()-8}
+		available := revoked == 0 && heartbeat > time.Now().Unix()-8
+		device := map[string]any{"id": id, "name": name, "lastSeen": seen, "revoked": revoked != 0, "type": kind, "remoteVideo": kind == "tv" && instance != "", "available": available}
+		if kind == "tv" && available {
+			var state RemoteState
+			if json.Unmarshal([]byte(receiverState), &state) == nil {
+				device["remotePlaybackActive"] = state.Session != "" &&
+					(state.Status == "playing" || state.Status == "paused" || state.Status == "loading")
+			}
+		}
 		if includeVersion && versionCode > 0 {
 			device["appVersionName"] = versionName
 			device["appVersionCode"] = versionCode

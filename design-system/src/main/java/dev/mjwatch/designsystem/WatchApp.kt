@@ -78,13 +78,12 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.mjwatch.core.*
 import dev.mjwatch.playback.PlaybackActivity
 import dev.mjwatch.playback.PlaybackEpisode
 import dev.mjwatch.playback.PlaybackQueue
 import dev.mjwatch.playback.RemotePlaybackState
+import dev.mjwatch.playback.RemotePlaybackService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -163,6 +162,9 @@ typealias WatchStartup = @Composable (
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val online = tv || rememberNetworkAvailable()
+    val remoteState by model.remote.collectAsStateWithLifecycle()
+    val keepTvHeader = state.config.historyEnabled && remoteState.target != null &&
+        remoteState.profileKey == state.config.profileKey && state.page in setOf("home", "search", "detail")
     val onlineState = rememberSaveableStateHolder()
     var darkStartupBackdrop by remember(animateStartup) { mutableStateOf(animateStartup) }
     val window = androidx.activity.compose.LocalActivity.current?.window
@@ -182,8 +184,8 @@ typealias WatchStartup = @Composable (
     Box(Modifier.fillMaxSize()) {
         if (state.initializing) BackHandler {}
         else Box(Modifier.fillMaxSize().testTag("app-content")) {
-            if (online) onlineState.SaveableStateProvider("online") {
-                WatchAppContent(model, tv, scanQr, !darkStartupBackdrop, bottomNavigation, preferences)
+            if (online || keepTvHeader) onlineState.SaveableStateProvider("online") {
+                WatchAppContent(model, tv, scanQr, !darkStartupBackdrop, bottomNavigation, preferences, remoteState)
             }
             else if (state.page == "detail" && state.originPage == LibrarySection.Downloads.route) {
                 val library by model.scopedLibrary.collectAsStateWithLifecycle()
@@ -209,18 +211,11 @@ typealias WatchStartup = @Composable (
 @Composable private fun WatchAppContent(
     model:WatchModel,tv:Boolean,scanQr:(()->Unit)?,startupSettled:Boolean,bottomNavigation:WatchBottomNavigation?,
     preferences:WatchPreferences?,
+    remoteState: RemotePlaybackState,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val remoteState by model.remote.collectAsStateWithLifecycle()
     val tvSuggestions by model.tvSuggestions.collectAsStateWithLifecycle()
-    var tvSuggestionDismissed by rememberSaveable(state.config.profileKey) { mutableStateOf(false) }
-    var tvPickerOpen by remember(state.config.profileKey) { mutableStateOf(false) }
-    var tvControlsMinimized by rememberSaveable(state.config.profileKey, remoteState.target?.id) { mutableStateOf(false) }
-    var suggestedConnection by remember(state.config.profileKey) {
-        mutableStateOf<Pair<String, RemotePlaybackState>?>(null)
-    }
-    var tvSuggestionFailed by remember(state.config.profileKey) { mutableStateOf(false) }
-    if (!tv) LifecycleEventEffect(Lifecycle.Event.ON_STOP) { tvSuggestionDismissed = false }
+    var tvMenu by rememberSaveable(state.config.profileKey) { mutableStateOf<TvHeaderMenu?>(null) }
     val reauthRequired by remember(model,state.config.scope) {
         model.managed.state.map {it.scope==state.config.scope&&it.reauthRequired}
     }.collectAsStateWithLifecycle(initialValue=false)
@@ -264,21 +259,6 @@ typealias WatchStartup = @Composable (
         }
         if (error != null) snackbar.showSnackbar(appText(error), duration = SnackbarDuration.Long)
         model.consumePartyLink(link)
-    }
-    LaunchedEffect(suggestedConnection, remoteState) {
-        val (id, before) = suggestedConnection ?: return@LaunchedEffect
-        if (remoteState === before || remoteState.target?.id != id || remoteState.busy) return@LaunchedEffect
-        suggestedConnection = null
-        if (!remoteState.connected) {
-            tvSuggestionFailed = true
-            tvSuggestionDismissed = false
-        }
-    }
-    LaunchedEffect(tvSuggestionFailed, tvSuggestions) {
-        if (tvSuggestionFailed && tvSuggestions) {
-            snackbar.showSnackbar(appText(R.string.watch_could_not_connect_to_the_tv_try))
-        }
-        tvSuggestionFailed = false
     }
     LaunchedEffect(state.page,state.message) {
         if((state.page in setOf("detail","home","library","history")||LibrarySection.fromRoute(state.page)!=null)&&state.message.isNotBlank()) snackbar.showSnackbar(state.message,duration=SnackbarDuration.Long)
@@ -453,16 +433,47 @@ typealias WatchStartup = @Composable (
             }
             val showBottomBar=bottomNavigation!=null&&!rail&&top&&state.configured
             val floatingNavigation=showBottomBar&&!imeVisible
-            val showTvFeatures = !tv && tvSuggestions && state.config.historyEnabled && !reauthRequired
-            val connectedTv = remoteState.target?.takeIf {
-                remoteState.connected && remoteState.profileKey == state.config.profileKey
+            val canDiscoverTv = !tv && state.config.historyEnabled && !reauthRequired
+            val headerRemote = remoteState.takeIf {
+                canDiscoverTv && (it.profileKey == state.config.profileKey || it.profileKey.isEmpty())
+            } ?: RemotePlaybackState()
+            val availableTvs = rememberAvailableTvs(state.config, model.secrets,
+                canDiscoverTv && startupSettled && (tvSuggestions || page == "detail"))
+            val remoteUiScope = rememberCoroutineScope()
+            val lostTv = headerRemote.target?.takeIf { !headerRemote.connected && !headerRemote.busy }
+            val showTvHeader = !tv && page in setOf("home", "search", "detail")
+            val disconnectedMessage = appText(R.string.watch_tv_header_disconnected)
+            fun dismissTvDisconnectMessage() {
+                snackbar.currentSnackbarData?.takeIf { it.visuals.message == disconnectedMessage }?.dismiss()
             }
-            fun openTvPicker() {
-                tvSuggestionDismissed = true
-                tvPickerOpen = true
+            fun retryTv() {
+                val target = lostTv ?: return
+                tvMenu = null
+                dismissTvDisconnectMessage()
+                RemotePlaybackService.connect(context, target.id, target.name, state.config.profileKey)
             }
-            if (showTvFeatures && tvPickerOpen) {
-                TargetSheet(state, model, onDismiss = { tvPickerOpen = false })
+            LaunchedEffect(lostTv?.id) { if (lostTv != null) tvMenu = null }
+            val tvHeader: @Composable (Boolean) -> Unit = { onArtwork ->
+                TvHeaderButton(
+                    remote = headerRemote, devices = availableTvs, detail = page == "detail",
+                    offer = page == "home" && tvSuggestions && startupSettled && !exitRequested && !updateDialogVisible,
+                    onArtwork = onArtwork, menu = tvMenu, onMenu = { tvMenu = it }, canDiscover = canDiscoverTv,
+                    maxButtonWidth = (width - if (page == "home") 192 else 150).dp,
+                    onConnect = { target ->
+                        tvMenu = null
+                        dismissTvDisconnectMessage()
+                        RemotePlaybackService.connect(context, target.id, target.name, state.config.profileKey)
+                    },
+                    onRetry = ::retryTv,
+                    onDisconnect = {
+                        tvMenu = null
+                        RemotePlaybackService.disconnect(context)
+                        remoteUiScope.launch {
+                            snackbar.currentSnackbarData?.dismiss()
+                            snackbar.showSnackbar(disconnectedMessage)
+                        }
+                    },
+                )
             }
             val activeDestination=page.let {
                 if(it=="history"||LibrarySection.fromRoute(it)!=null) "library" else it
@@ -485,20 +496,20 @@ typealias WatchStartup = @Composable (
                     }
                 }
             }
-            Scaffold(modifier=updateOfferInput,containerColor=colors.background,snackbarHost={SnackbarHost(snackbar)},bottomBar={
-                if(!imeVisible) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (showTvFeatures && connectedTv?.video?.active == true && top && page != "settings" &&
-                        LocalConfiguration.current.screenHeightDp >= 400) {
-                        RemoteTvControls(
-                            remoteState, tvControlsMinimized,
-                            onMinimize = { tvControlsMinimized = it },
-                            onChoose = ::openTvPicker,
-                            onDisconnect = {
-                                tvSuggestionDismissed = true
-                                dev.mjwatch.playback.RemotePlaybackService.disconnect(context)
-                            },
-                        )
+            Scaffold(modifier=updateOfferInput,containerColor=colors.background,snackbarHost={
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    SnackbarHost(snackbar) { data ->
+                        if (data.visuals.message == disconnectedMessage) {
+                            Snackbar(data, Modifier.padding(horizontal = 8.dp), containerColor = colors.surfaceContainerHigh,
+                                contentColor = colors.onSurface)
+                        } else Snackbar(data)
                     }
+                    if (showTvHeader && lostTv != null && !imeVisible) {
+                        TvConnectionLost(lostTv.name, ::retryTv)
+                    }
+                }
+            },bottomBar={
+                if(!imeVisible) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box {
                         val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
                         if(!showBottomBar) Spacer(Modifier.windowInsetsBottomHeight(bottomInset))
@@ -597,13 +608,13 @@ typealias WatchStartup = @Composable (
                             .focusRequester(nestedContentFocus).focusRestorer().focusGroup() else Modifier)
                         .then(screenMotion)) {
                         if(!(tv&&(cinematic||page=="search"))&&page!="detail"&&page!="preparing"&&!(tv&&page=="settings"&&!state.configured)) {
-                            Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(showTvHeader) 8.dp else 12.dp)) {
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back))}
                                 val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"connections"->appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-server"->"TorrServer";"settings-catalog"->appText(R.string.watch_catalog);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
                                 val libraryOverview=page=="library"
-                                if(page=="home") Box(Modifier.weight(1f)) {Wordmark()} else Text(title,
+                                if(page=="home") Box(Modifier.weight(1f)) {Wordmark(scaleWithFont = tv)} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
                                     fontSize=when {tv->30.sp;libraryOverview->34.sp;else->24.sp},
                                     fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
@@ -612,39 +623,10 @@ typealias WatchStartup = @Composable (
                                     backFocused=it
                                 }
                                 else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge(appText(R.string.watch_demo),accent=true)
+                                if(showTvHeader) tvHeader(false)
                             }
                         }
                         val inset=if(tv) tvUnit(40f) else 20.dp
-                        if (showTvFeatures && page == "home") {
-                            RemoteTvSuggestion(
-                                state.config, model.secrets,
-                                active = startupSettled && windowFocused && !imeVisible && !exitRequested &&
-                                    !updateDialogVisible && state.legacyHistoryRecords == 0 &&
-                                    remoteState.conflict == null && snackbar.currentSnackbarData == null &&
-                                    suggestedConnection == null && connectedTv == null && !remoteState.busy && !tvSuggestionFailed &&
-                                    !tvSuggestionDismissed,
-                                onConnect = { device ->
-                                    tvSuggestionDismissed = true
-                                    suggestedConnection = device.id to remoteState
-                                    dev.mjwatch.playback.RemotePlaybackService.connect(context, device.id, device.name)
-                                },
-                                onChoose = ::openTvPicker,
-                                onDismiss = { tvSuggestionDismissed = true },
-                            )
-                            if (suggestedConnection != null || remoteState.busy && !remoteState.connected) {
-                                Text(
-                                    appText(R.string.watch_connecting_to_tv),
-                                    modifier = Modifier.padding(horizontal = inset, vertical = 8.dp)
-                                        .semantics { liveRegion = LiveRegionMode.Polite },
-                                )
-                            } else if (connectedTv != null && !connectedTv.video.active) {
-                                TextButton(onClick = ::openTvPicker, modifier = Modifier.padding(horizontal = inset)) {
-                                    Icon(Icons.Outlined.Tv, null, Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(appText(R.string.watch_connected_to_1, connectedTv.name))
-                                }
-                            }
-                        }
                         if(state.config.historyEnabled&&reauthRequired&&
                             (top||page in setOf("settings-server","server-overview","managed-account"))) {
                             Surface(
@@ -700,7 +682,7 @@ typealias WatchStartup = @Composable (
                                     "library"->LibraryOverview(state,currentLibrary,model,tv,!railFocused)
                                     "history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused,
                                         tab=LibrarySection.History)
-                                    "detail"->DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus)
+                                    "detail"->DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus, tvHeader=if(showTvHeader) tvHeader else null)
                                     "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus)
                                     "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes,handingOff,awaitingRemote)
                                     "preparing"->Unit

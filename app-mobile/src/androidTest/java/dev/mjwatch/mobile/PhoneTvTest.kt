@@ -92,7 +92,7 @@ class PhoneTvTest {
             }
             compose.onNodeWithTag("target-${tv.id}").performClick()
         } else {
-            compose.onNodeWithText("Подключить").performClick()
+            compose.onNodeWithTag("tv-header-button").performClick()
         }
         waitFor("TV connected"){RemotePlaybackService.state.value.canLaunch}
         Assert.assertEquals("Connecting does not start playback", "idle", snapshot(tv.id, RemotePlaybackService.state.value.target!!.instance).video.status)
@@ -125,41 +125,17 @@ class PhoneTvTest {
         }
         try {
             compose.runOnIdle { model.page("home") }
+            val header = compose.onNodeWithTag("tv-header-button")
+            header.performClick()
             compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
-            proof("17-tv-mini-controls")
-            fun panelWidth() = compose.onNodeWithTag("remote-tv-panel").fetchSemanticsNode().boundsInRoot.width
-            fun changePanel(action: () -> Unit): Float? {
-                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                    action()
-                    return null
-                }
-                compose.mainClock.autoAdvance = false
-                try {
-                    action()
-                    compose.mainClock.advanceTimeBy(160)
-                    val midWidth = panelWidth()
-                    compose.mainClock.advanceTimeBy(400)
-                    return midWidth
-                } finally {
-                    compose.mainClock.autoAdvance = true
-                }
-            }
-            val expandedWidth = panelWidth()
-            val collapsingWidth = changePanel { compose.onNodeWithContentDescription("Свернуть мини-пульт").performClick() }
-            compose.onNodeWithTag("remote-tv-collapsed").assertIsDisplayed()
+            proof("17-tv-header-controls")
+            header.performClick()
             compose.onNodeWithTag("remote-tv-controls").assertDoesNotExist()
-            Assert.assertEquals("Minimizing leaves the current episode playing", "playing", actual().status)
-            val collapsedWidth = panelWidth()
-            val expandingWidth = changePanel { compose.onNodeWithTag("remote-tv-collapsed").performClick() }
-            compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
-            for (midWidth in listOfNotNull(collapsingWidth, expandingWidth)) {
-                Assert.assertTrue("Expected an intermediate panel width, got $midWidth", midWidth > collapsedWidth && midWidth < expandedWidth)
-            }
+            Assert.assertEquals("Closing the menu leaves the current episode playing", "playing", actual().status)
             setSuggestions(false)
-            compose.onNodeWithTag("remote-tv-controls").assertDoesNotExist()
+            header.assertIsDisplayed()
             Assert.assertEquals("Disabling suggestions leaves the current episode playing", "playing", actual().status)
             setSuggestions(true)
-            compose.onNodeWithTag("remote-tv-controls").assertIsDisplayed()
             device.pressHome()
             Assert.assertNotEquals(context.packageName,device.currentPackageName)
             device.openNotification()
@@ -209,6 +185,154 @@ class PhoneTvTest {
             RemotePlaybackService.disconnect(context)
         }
     }
+    @Test fun headerRemoteKeepsTheCurrentTvSession() {
+        lateinit var model: WatchModel
+        compose.runOnIdle { model = ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        val header = compose.onNodeWithTag("tv-header-button")
+        val panel = compose.onNodeWithTag("remote-tv-controls")
+        val nav = compose.onNodeWithTag("bottom-navigation")
+        val args = InstrumentationRegistry.getArguments()
+        val largeFont = args.getString("largeFont") == "true"
+        if (largeFont) {
+            Assert.assertTrue(compose.activity.resources.configuration.fontScale >= 1.9f)
+            Assert.assertFalse(android.animation.ValueAnimator.areAnimatorsEnabled())
+        }
+        val proofPrefix = if (largeFont) "large-font-" else "header-"
+        fun capture(step: String) = proof(proofPrefix + step)
+        val release = Release("demo:remote", "Тихая орбита", "fixture",
+            magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789")
+
+        fun waitForText(text: String) {
+            compose.waitUntil(20000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+        val room = args.getString("receiverName") ?: "Гостиная"
+        val tv = runBlocking(Dispatchers.IO) {
+            withTimeout(25000) {
+                var result: ManagedDevice?
+                do {
+                    result = managedDevices(api().authorized("devices")).firstOrNull { it.name == room && it.available }
+                    if (result == null) delay(200)
+                } while (result == null)
+                result
+            }
+        }
+        compose.waitUntil(20000) { compose.onAllNodesWithTag("remote-tv-suggestion").fetchSemanticsNodes().isNotEmpty() }
+        capture("01-offer")
+        if (args.getString("recordHeader") == "true") Thread.sleep(1800)
+        val rightEdge = header.fetchSemanticsNode().boundsInRoot.right
+        if (compose.onAllNodesWithText("Выбрать экран").fetchSemanticsNodes().isNotEmpty()) {
+            header.performClick()
+            compose.onNodeWithTag("target-${tv.id}").performClick()
+        } else {
+            header.performTouchInput {
+                repeat(3) { click(); advanceEventTime(35) }
+            }
+        }
+        waitFor("The idle TV connects") { RemotePlaybackService.state.value.canLaunch }
+        val target = RemotePlaybackService.state.value.target!!
+        fun actual() = snapshot(tv.id, target.instance).video
+        Assert.assertEquals("idle", actual().status)
+        Assert.assertEquals(rightEdge, header.fetchSemanticsNode().boundsInRoot.right, 1f)
+        compose.onNodeWithTag("remote-tv-devices-menu").assertDoesNotExist()
+        header.performClick()
+        compose.onNodeWithTag("remote-tv-devices-menu").assertIsDisplayed()
+        capture("02-connected-devices")
+        device.pressBack()
+        header.assertIsFocused()
+        compose.onNodeWithTag("remote-tv-devices-menu").assertDoesNotExist()
+        if (args.getString("recordHeader") == "true") Thread.sleep(3200)
+
+        try {
+            compose.runOnIdle { model.open(release) }
+            compose.onNodeWithTag("watch-on-tv").performClick()
+            val files = compose.onAllNodesWithTag("file-17")
+            compose.waitUntil(25000) {
+                RemotePlaybackService.state.value.target?.video?.active == true || files.fetchSemanticsNodes().isNotEmpty()
+            }
+            if (RemotePlaybackService.state.value.target?.video?.active != true) {
+                compose.onNodeWithTag("file-17").performClick()
+                compose.onNodeWithTag("file-continue").performClick()
+            }
+            waitFor("The actual TV plays the first episode") { actual().status == "playing" && !RemotePlaybackService.state.value.busy }
+            val original = actual()
+            Assert.assertEquals(1, original.season)
+            Assert.assertEquals(1, original.episode)
+            compose.runOnIdle { model.page("home") }
+            val navBefore = nav.fetchSemanticsNode().boundsInRoot
+            header.performClick()
+            panel.assertIsDisplayed()
+            header.performClick()
+            panel.assertDoesNotExist()
+            header.performClick()
+            Assert.assertEquals(navBefore, nav.fetchSemanticsNode().boundsInRoot)
+            compose.onNodeWithContentDescription("Предыдущая серия").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("Следующая серия").assertIsEnabled()
+            compose.onNodeWithContentDescription("Пауза").performClick()
+            waitFor("Play/pause sends a command to the TV") { actual().status == "paused" && !RemotePlaybackService.state.value.busy }
+            compose.onNodeWithContentDescription("Воспроизвести").performClick()
+            waitFor("The remote resumes the same episode") { actual().status == "playing" && !RemotePlaybackService.state.value.busy }
+            capture("03-home")
+            compose.runOnIdle { model.page("search") }
+            panel.assertIsDisplayed()
+            capture("04-search")
+            val series = Metadata("demo:series", release.title, null, "Демонстрационный сериал MJWatch.", kind = "tv")
+            compose.runOnIdle { model.open(release, metadata = series) }
+            panel.assertIsDisplayed()
+            compose.onNodeWithText("О сериале").performClick()
+            panel.assertIsDisplayed()
+            capture("05-detail")
+            device.pressBack()
+            compose.onNodeWithTag("detail-cast").assertIsFocused()
+            panel.assertDoesNotExist()
+            compose.onNodeWithTag("detail-cast").performClick()
+            compose.onNodeWithTag("remote-tv-devices").performClick()
+            compose.onNodeWithTag("remote-tv-devices-menu").assertIsDisplayed()
+            capture("06-devices")
+            compose.onNodeWithTag("remote-tv-disconnect").performClick()
+            compose.onNodeWithText("Телефон отключён от ТВ").assertIsDisplayed()
+            capture("07-disconnected")
+            val beforeJoin = actual()
+            Assert.assertEquals(original.session, beforeJoin.session)
+            Assert.assertEquals("playing", beforeJoin.status)
+            compose.runOnIdle { model.page("home") }
+            waitForText("· играет")
+            capture("08-join")
+            header.performClick()
+            waitFor("One tap rejoins without restarting TV playback") {
+                RemotePlaybackService.state.value.target?.video?.session == original.session &&
+                    RemotePlaybackService.state.value.canLaunch
+            }
+            Assert.assertTrue(actual().position >= beforeJoin.position)
+            panel.assertDoesNotExist()
+
+            java.net.URL("http://127.0.0.1:18445/cut").readText()
+            try {
+                lateinit var transport: okhttp3.OkHttpClient
+                compose.runOnIdle {
+                    val service = RemotePlaybackService::class.java.getDeclaredField("current").apply { isAccessible = true }.get(null)
+                    transport = (RemotePlaybackService::class.java.getDeclaredField("api").apply { isAccessible = true }.get(service) as ManagedApi).client
+                }
+                transport.dispatcher.cancelAll()
+                transport.connectionPool.evictAll()
+                waitFor("Phone loses the receiver connection") { !RemotePlaybackService.state.value.connected }
+                compose.onNodeWithTag("remote-tv-lost").assertIsDisplayed()
+                capture("09-lost")
+            } finally {
+                java.net.URL("http://127.0.0.1:18445/restore").readText()
+            }
+            compose.onNodeWithText("Повторить").performClick()
+            waitFor("Retry reconnects to the original session") {
+                RemotePlaybackService.state.value.canLaunch &&
+                    RemotePlaybackService.state.value.target?.video?.session == original.session
+            }
+            capture("10-reconnected")
+        } finally {
+            RemotePlaybackService.mediaController()?.transportControls?.stop()
+            waitFor("Receiver goes idle after test cleanup") { !actual().active }
+            compose.runOnIdle { RemotePlaybackService.disconnect(context) }
+        }
+    }
+
     @Test fun realReceiverAndAndroidSystemSession() {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
@@ -238,7 +362,7 @@ class PhoneTvTest {
         compose.waitUntil(10000){compose.onAllNodesWithTag("target-${first.id}").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithTag("target-${first.id}").performClick()
         waitFor("Connection was acknowledged"){RemotePlaybackService.state.value.canLaunch}
-        compose.onNodeWithTag("connected-tv").assertExists();proof("02-connected")
+        compose.onNodeWithText("Подключено").assertExists();proof("02-connected")
         compose.onNodeWithTag("watch-on-tv").assertIsEnabled().performClick()
         compose.waitUntil(25000){model.state.value.page=="files"||(!model.state.value.busy&&model.state.value.message.isNotBlank())}
         Assert.assertEquals("files",model.state.value.page)

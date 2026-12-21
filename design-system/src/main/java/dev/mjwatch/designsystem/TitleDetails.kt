@@ -68,7 +68,8 @@ internal fun formatTmdbRating(rating: Double): String =
 @Composable
 internal fun DetailScreen(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, menuFocus: FocusRequester = FocusRequester.Default, offlineOnly: Boolean = false
+    model: WatchModel, tv: Boolean, menuFocus: FocusRequester = FocusRequester.Default, offlineOnly: Boolean = false,
+    tvHeader: (@Composable (Boolean) -> Unit)? = null,
 ) {
     val parentColors = MaterialTheme.colorScheme
     val palette = if (parentColors.background.luminance() < .5f) parentColors.copy(
@@ -76,7 +77,7 @@ internal fun DetailScreen(
     ) else parentColors
     MaterialTheme(colorScheme=palette) {
         BoxWithConstraints(Modifier.fillMaxSize().background(palette.background)) {
-            DetailContent(s,entries,progress,model,tv,maxWidth,menuFocus,offlineOnly)
+            DetailContent(s,entries,progress,model,tv,maxWidth,menuFocus,offlineOnly,tvHeader)
         }
     }
 }
@@ -84,7 +85,8 @@ internal fun DetailScreen(
 @Composable
 private fun DetailContent(
     s: WatchState, entries: List<LibraryEntry>, progress: List<Progress>,
-    model: WatchModel, tv: Boolean, panelWidth: Dp, menuFocus: FocusRequester, offlineOnly: Boolean
+    model: WatchModel, tv: Boolean, panelWidth: Dp, menuFocus: FocusRequester, offlineOnly: Boolean,
+    tvHeader: (@Composable (Boolean) -> Unit)?,
 ) {
     val release = s.selected
     val metadata = s.selectedMetadata
@@ -165,7 +167,7 @@ private fun DetailContent(
         Column {
             DetailHero(
                 s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus,
-                completedEpisode, downloading, offlineOnly,
+                completedEpisode, downloading, offlineOnly, tvHeader,
                 onSeriesDownload = if (showEpisodes) ({
                     jumpToDownloads = true
                     selectedTab = episodesTab
@@ -263,7 +265,7 @@ private fun DetailContent(
 private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
     saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
-    completedEpisode: Progress?, downloading: OfflineDownload?, offlineOnly: Boolean, onSeriesDownload: (() -> Unit)?,
+    completedEpisode: Progress?, downloading: OfflineDownload?, offlineOnly: Boolean, tvHeader: (@Composable (Boolean) -> Unit)?, onSeriesDownload: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
@@ -327,8 +329,7 @@ private fun DetailHero(
                         .background(if(art) Color(0xcf10171c) else colors.surface,CircleShape)) {
                         Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back),tint=colors.onSurface)
                     }
-                    if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!offlineOnly) RemoteCastButton(state,model,art)
+                    if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
                             IconButton(onClick = { showActions = true }, modifier = Modifier.size(48.dp)
                                 .background(if (art) Color(0xcf10171c) else colors.surface, CircleShape)
@@ -381,6 +382,7 @@ private fun DetailHero(
                                 )
                             }
                         }
+                        if (!offlineOnly) tvHeader?.invoke(art)
                     }
                 }
                 Column(Modifier.padding(horizontal=inset).widthIn(max=690.dp).padding(top=16.dp),verticalArrangement=Arrangement.spacedBy(if(wide) 12.dp else 9.dp)) {
@@ -472,9 +474,8 @@ private fun DetailHero(
                         Text(if (downloading.state == OfflineState.QUEUED) appText(R.string.watch_queued)
                             else appText(R.string.watch_downloading_1, "$percent%"))
                     }
-                    if (remote != null && (target != null || remote.busy) &&
-                        (!showRemotePlay || remote.message.isNotBlank())) {
-                        RemoteStatus(remote,playingTitle=playingOnTv,showConnected=saved==null)
+                    if (remote?.connected == true && (playingOnTv || remote.message.isNotBlank())) {
+                        RemoteStatus(remote, playingTitle = playingOnTv)
                     }
                     if (offlineError.isNotEmpty()) OperationMessage(offlineError, error = true)
                 }

@@ -5,7 +5,7 @@ import org.json.JSONObject
 data class ManagedUser(val id:String,val name:String,val role:String,val blocked:Boolean) {
     val roleLabel get()=if(role=="admin")appTextOr(R.string.core_administrator, "Администратор") else appTextOr(R.string.core_user, "Пользователь")
 }
-data class ManagedDevice(val id:String,val name:String,val lastSeen:Long,val revoked:Boolean,val type:String="unknown",val remoteVideo:Boolean=false,val available:Boolean=false,val appVersionName:String="",val appVersionCode:Long=0) {
+data class ManagedDevice(val id:String,val name:String,val lastSeen:Long,val revoked:Boolean,val type:String="unknown",val remoteVideo:Boolean=false,val available:Boolean=false,val appVersionName:String="",val appVersionCode:Long=0,val remotePlaybackActive:Boolean=false) {
     val typeLabel get()=when(type){"tv"->appTextOr(R.string.core_tv, "Телевизор");"tablet"->appTextOr(R.string.core_tablet, "Планшет");"phone"->appTextOr(R.string.core_phone, "Телефон");"web"->appTextOr(R.string.core_web_browser, "Веб-браузер");else->appTextOr(R.string.core_device, "Устройство")}
     val shortId get()=id.take(6)
 }
@@ -20,7 +20,7 @@ fun managedDevices(json:JSONObject):List<ManagedDevice> {
         val v = rows.getJSONObject(index)
         ManagedDevice(v.getString("id"), v.getString("name"), v.optLong("lastSeen"),
             v.optBoolean("revoked"), v.optString("type", "unknown"), v.optBoolean("remoteVideo"),
-            v.optBoolean("available"), v.optString("appVersionName"), v.optLong("appVersionCode"))
+            v.optBoolean("available"), v.optString("appVersionName"), v.optLong("appVersionCode"), v.optBoolean("remotePlaybackActive"))
     }
 }
 fun isLastAdmin(user:ManagedUser,users:List<ManagedUser>)=user.role=="admin"&&!user.blocked&&users.count {it.role=="admin"&&!it.blocked}<=1

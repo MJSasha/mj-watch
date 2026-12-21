@@ -88,9 +88,11 @@ class PlaybackActivity : ComponentActivity() {
             if(a.offline||a.intent.getBooleanExtra("mobile",true))return@let null
             val p=a.player;val audio=a.getSystemService(android.media.AudioManager::class.java)
             val canSwitch = a.episodeIndex in a.episodes.indices && a.episodeLoad?.isActive != true
+            val episode = a.currentEpisodeIdentity()
             RemoteVideo(a.playbackSession,a.remoteContentId,a.intent.getStringExtra("title").orEmpty(),when {a.terminalError||p.playerError!=null->"error";p.playbackState==Player.STATE_ENDED->"ended";!a.firstFrame||p.playbackState==Player.STATE_BUFFERING->"loading";p.isPlaying->"playing";else->"paused"},p.currentPosition.coerceAtLeast(0),p.duration.coerceAtLeast(0),p.isCurrentMediaItemSeekable,audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),if(audio.isVolumeFixed)0 else audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),a.releaseId,a.intent.getStringExtra("metadataId").orEmpty(),
                 previousEpisode=canSwitch && a.episodeIndex>0,
-                nextEpisode=canSwitch && a.episodeIndex<a.episodes.lastIndex
+                nextEpisode=canSwitch && a.episodeIndex<a.episodes.lastIndex,
+                season=episode?.season, episode=episode?.episode
             ).let {if(it.volumeMax==0)it.copy(volume=0) else it}
         }
         fun remoteCommand(command:org.json.JSONObject) {
@@ -1011,9 +1013,9 @@ class PlaybackActivity : ComponentActivity() {
         return EpisodeNumber(explicitSeason ?: parsed.season ?: queueSeason, explicitEpisode ?: parsed.episode)
     }
 
-    private fun currentEpisodeLabel(): String {
+    private fun currentEpisodeIdentity(): EpisodeNumber? {
         val metadata = intent.getStringExtra("metadataId").orEmpty()
-        if (metadata.startsWith("tmdb:movie:")) return ""
+        if (metadata.startsWith("tmdb:movie:")) return null
         val knownSeason = intent.getIntExtra("segmentSeason", -1).takeIf { it >= 0 }
         val knownEpisode = intent.getIntExtra("segmentEpisode", -1).takeIf { it >= 0 }
         val knownSeries = metadata.startsWith("tmdb:tv:") || knownSeason != null || knownEpisode != null
@@ -1022,12 +1024,13 @@ class PlaybackActivity : ComponentActivity() {
             knownSeries -> episodeNumber(intent.getStringExtra("path").orEmpty()).let {
                 EpisodeNumber(knownSeason ?: it.season, knownEpisode ?: it.episode)
             }
-            else -> return ""
+            else -> return null
         }
-        return if (knownSeries || episodes.size > 1 || identity.season != null) {
-            playbackEpisodeLabel(identity.season, identity.episode)
-        } else ""
+        return identity.takeIf { knownSeries || episodes.size > 1 || it.season != null }
     }
+
+    private fun currentEpisodeLabel(): String =
+        currentEpisodeIdentity()?.let { playbackEpisodeLabel(it.season, it.episode) }.orEmpty()
 
     private fun showEpisodes() {
         val identities = episodes.indices.map(::episodeIdentity)

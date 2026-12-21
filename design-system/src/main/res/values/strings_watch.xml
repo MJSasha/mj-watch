@@ -600,4 +600,15 @@
     <string name="watch_download_series">"Скачать сериал"</string>
     <string name="watch_choose_season_or_episode">"Выбрать сезон или серию"</string>
     <string name="watch_download_episode_1">"Скачать серию %1$d"</string>
+    <string name="watch_tv_header_connect">Подключить ТВ</string>
+    <string name="watch_tv_header_connecting">Подключаем…</string>
+    <string name="watch_tv_header_connected">Подключено</string>
+    <string name="watch_tv_header_playing">Играет на ТВ</string>
+    <string name="watch_tv_header_already_playing">%1$s · играет</string>
+    <string name="watch_tv_header_lost">Нет связи</string>
+    <string name="watch_tv_header_lost_name">%1$s · Нет связи</string>
+    <string name="watch_tv_header_may_continue">Видео может продолжать воспроизводиться на ТВ</string>
+    <string name="watch_tv_header_devices_action">Устройства</string>
+    <string name="watch_tv_header_devices">Устройства ТВ</string>
+    <string name="watch_tv_header_disconnected">Телефон отключён от ТВ</string>
 </resources>

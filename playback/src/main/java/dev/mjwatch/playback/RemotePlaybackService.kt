@@ -19,9 +19,33 @@ class RemotePlaybackService:Service() {
     companion object {
         private val mutable=MutableStateFlow(RemotePlaybackState())
         val state=mutable.asStateFlow()
+        private val mutableArtwork = MutableStateFlow<Pair<String, android.graphics.Bitmap>?>(null)
+        val remoteArtwork = mutableArtwork.asStateFlow()
         private var current:RemotePlaybackService?=null
-        fun connect(context:Context,id:String,name:String?=state.value.target?.takeIf {it.id==id}?.name) {context.startForegroundService(Intent(context,RemotePlaybackService::class.java).putExtra("target",id).putExtra("targetName",name))}
-        fun disconnect(context:Context) {context.stopService(Intent(context,RemotePlaybackService::class.java));mutable.value=RemotePlaybackState()}
+        private var connectionRequest = 0L
+        fun connect(context: Context, id: String, name: String? = null, profileKey: String = "") {
+            val before = state.value
+            if (before.busy && !before.connected || before.connected && before.target?.id == id) return
+            val target = before.target?.takeIf { it.id == id }
+                ?: RemoteTarget(id, name ?: id.take(6), "", RemoteVideo())
+            val pending = RemotePlaybackState(target = target, busy = true, profileKey = profileKey)
+            if (!mutable.compareAndSet(before, pending)) return
+            val request = ++connectionRequest
+            try {
+                context.startForegroundService(Intent(context, RemotePlaybackService::class.java)
+                    .putExtra("target", id).putExtra("request", request))
+            } catch (_: IllegalStateException) {
+                mutable.compareAndSet(pending, pending.copy(busy = false, message = appText(R.string.player_tv_connection_lost)))
+            } catch (_: SecurityException) {
+                mutable.compareAndSet(pending, pending.copy(busy = false, message = appText(R.string.player_tv_connection_lost)))
+            }
+        }
+        fun disconnect(context: Context) {
+            connectionRequest++
+            mutable.value = RemotePlaybackState()
+            mutableArtwork.value = null
+            context.stopService(Intent(context, RemotePlaybackService::class.java))
+        }
         fun mediaController():android.media.session.MediaController?=current?.session?.controller?.takeIf {state.value.connected&&state.value.target?.video?.active==true}
         fun load(media:RemoteMedia) {current?.loadMedia(media)}
         fun confirm(replacement:RemoteReplacement) {current?.loadMedia(replacement.media,replacement)}
@@ -38,6 +62,7 @@ class RemotePlaybackService:Service() {
     private var volumeSignature=""
     private var volumeProvider:VolumeProvider?=null
     private var epoch=0
+    private var activeRequest = 0L
     private var artwork:android.graphics.Bitmap?=null
     private var artworkKey=""
     private var artworkJob:Job?=null
@@ -60,9 +85,14 @@ class RemotePlaybackService:Service() {
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         intent?.action?.takeIf {it in setOf("play","pause","stop","previous","next")}?.let {command(it);return START_NOT_STICKY}
         val id=intent?.getStringExtra("target") ?: return START_NOT_STICKY
+        val request = intent.getLongExtra("request", 0L)
+        if (request != connectionRequest || !state.value.busy || state.value.target?.id != id) {
+            if (polling?.isActive != true) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        activeRequest = request
         startForeground(2601,notification(appText(R.string.player_connecting_to_tv)))
         epoch++;val generation=epoch;queued.clear();requestedVolume=null;polling?.cancel();sending?.cancel();watchdog?.cancel();session.isActive=false
-        mutable.value=RemotePlaybackState(target=state.value.target?.takeIf {it.id==id} ?: RemoteTarget(id,intent.getStringExtra("targetName") ?: id.take(6),"",RemoteVideo()),busy=true)
         watchdog=scope.launch {
             while(isActive&&epoch==generation) {
                 delay(1000)
@@ -71,7 +101,11 @@ class RemotePlaybackService:Service() {
         }
         polling=scope.launch {
             try {
-                val config=Settings(applicationContext).config.first();check(config.historyEnabled){appText(R.string.player_tv_account_required)}
+                val config=Settings(applicationContext).config.first()
+                check(config.historyEnabled && (state.value.profileKey.isEmpty() || state.value.profileKey == config.profileKey)) {
+                    appText(R.string.player_tv_account_required)
+                }
+                mutable.update { it.copy(profileKey = config.profileKey) }
                 val client=ManagedApi(config,SecretStore(applicationContext));api=client
                 val connected=withContext(Dispatchers.IO){client.authorized("remote/$id/connect","POST")}
                 if(epoch!=generation)return@launch
@@ -179,7 +213,7 @@ class RemotePlaybackService:Service() {
         val target=state.value.target ?: return;val video=target.video
         val key=target.instance+":"+video.metadataId
         if(artworkKey!=key) {
-            artworkKey=key;artwork=null;artworkJob?.cancel()
+            artworkKey=key;artwork=null;mutableArtwork.value=null;artworkJob?.cancel()
             if(video.metadataId.matches(Regex("tmdb:(movie|tv):[0-9]+")))artworkJob=scope.launch {
                 val bitmap=withContext(Dispatchers.IO){runCatching {
                     val client=api ?: return@runCatching null
@@ -190,7 +224,10 @@ class RemotePlaybackService:Service() {
                     val options=android.graphics.BitmapFactory.Options().apply {inSampleSize=(maxOf(bounds.outWidth,bounds.outHeight)/512).coerceAtLeast(1)}
                     android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
                 }.getOrNull()}
-                if(artworkKey==key)artwork=bitmap
+                if (artworkKey == key) {
+                    artwork = bitmap
+                    mutableArtwork.value = bitmap?.let { video.metadataId to it }
+                }
             }
         }
         var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_STOP
@@ -236,6 +273,14 @@ class RemotePlaybackService:Service() {
         return builder.build()
     }
     override fun onDestroy() {
-        epoch++;scope.cancel();session.release();current=null;mutable.update {it.copy(connected=false,busy=false,conflict=null)};super.onDestroy()
+        epoch++
+        scope.cancel()
+        session.release()
+        current = null
+        mutableArtwork.value = null
+        if (activeRequest == connectionRequest) {
+            mutable.update { it.copy(connected = false, busy = false, conflict = null) }
+        }
+        super.onDestroy()
     }
 }
