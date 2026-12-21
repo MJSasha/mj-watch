@@ -148,6 +148,7 @@ class DailyUpdateOfferUiTest {
     }
 
     @Test fun foregroundPlayerDoesNotConsumeTheOffer() {
+        awaitHome()
         exposeUpdate(1_000_999)
         ui.runOnIdle {
             ui.activity.startActivity(Intent(ui.activity, PlaybackActivity::class.java)
@@ -159,6 +160,7 @@ class DailyUpdateOfferUiTest {
         Assert.assertFalse(device.hasObject(By.text(title)))
         Assert.assertEquals(0L, prefs.getLong("lastDailyOffer", 0))
         ui.runOnIdle { PlaybackActivity.stopActivePlayback() }
+        awaitHome()
         awaitOffer()
     }
 }
