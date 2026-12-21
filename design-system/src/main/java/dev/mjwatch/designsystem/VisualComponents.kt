@@ -400,16 +400,15 @@ internal fun titleKind(m:Metadata) = if(m.kind=="tv") appText(R.string.watch_ser
 @Composable internal fun Modifier.tvFocusRing(tv:Boolean,shape:Shape=RoundedCornerShape(24.dp)):Modifier {
     if(!tv) return this
     var focused by remember {mutableStateOf(false)}
-    val ringAlpha=animateFloatAsState(if(focused) 1f else 0f,tween(130),label="Focus ring")
     val color=MaterialTheme.colorScheme.primary
     val inside=LocalTvNavigation.current
     return this.onFocusChanged {focused=it.isFocused}.drawWithContent {
         drawContent()
-        if(ringAlpha.value>0f) {
+        if(focused) {
             // TV rows can fill a clipped viewport; keep their stroke inside it.
             val offset=(if(inside) (-1).dp else 4.dp).toPx()
             val outline=shape.createOutline(Size((size.width+offset*2).coerceAtLeast(0f),(size.height+offset*2).coerceAtLeast(0f)),layoutDirection,this)
-            translate(-offset,-offset) {drawOutline(outline,color.copy(alpha=ringAlpha.value),style=Stroke(2.dp.toPx()))}
+            translate(-offset,-offset) {drawOutline(outline,color,style=Stroke(2.dp.toPx()))}
         }
     }
 }
@@ -422,15 +421,14 @@ internal object TvCenteredBringIntoView:androidx.compose.foundation.gestures.Bri
 
 /** A quiet poster frame, independent of the title and card layout. */
 @Composable internal fun Modifier.tvPosterFocus(focused:Boolean):Modifier {
-    val alpha by animateFloatAsState(if(focused) 1f else 0f,tween(140),label="poster-focus")
     val colors=MaterialTheme.colorScheme
     val color=if(colors.background.luminance()<.5f) Color.White else colors.primary
     return drawWithContent {
         drawContent()
-        if(alpha>0f) {
+        if(focused) {
             val gap=5.dp.toPx()
             val outline=RoundedCornerShape(21.dp).createOutline(Size(size.width+gap*2,size.height+gap*2),layoutDirection,this)
-            translate(-gap,-gap) {drawOutline(outline,color.copy(alpha=alpha),style=Stroke(3.dp.toPx()))}
+            translate(-gap,-gap) {drawOutline(outline,color,style=Stroke(3.dp.toPx()))}
         }
     }
 }

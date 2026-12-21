@@ -285,19 +285,31 @@ class AdaptiveLayoutTest {
    val indicatorStart=indicator.getUnclippedBoundsInRoot().left
    ui.mainClock.autoAdvance=false
    try {
-    swipeBetweenTabs(left=true)
-    ui.mainClock.advanceTimeBy(64)
+    fun beginSwipe() = content.performTouchInput {
+     val start = Offset(center.x * 1.5f, topInset + 28f * density)
+     down(start)
+     moveTo(start.copy(x = center.x * 0.5f), delayMillis = 80)
+    }
+    beginSwipe()
+    ui.mainClock.advanceTimeByFrame()
     Assert.assertEquals("home",model.state.value.page)
     Assert.assertTrue(home.getUnclippedBoundsInRoot().left<homeStart)
-    val indicatorInTransit=indicator.getUnclippedBoundsInRoot().left
-    Assert.assertTrue(indicatorInTransit>indicatorStart)
-    ui.mainClock.advanceTimeUntil(1000) { model.state.value.page=="search" }
+    Assert.assertEquals(barStart,bar.getUnclippedBoundsInRoot())
+    content.performTouchInput { cancel() }
+    ui.mainClock.advanceTimeBy(500)
+    Assert.assertEquals("home",model.state.value.page)
+    Assert.assertEquals(homeStart,home.getUnclippedBoundsInRoot().left)
+
+    beginSwipe()
+    ui.mainClock.advanceTimeByFrame()
+    content.performTouchInput { up() }
+    Assert.assertEquals("search",model.state.value.page)
     ui.mainClock.advanceTimeByFrame()
     val searchEntering=search.getUnclippedBoundsInRoot().left
     Assert.assertEquals(barStart,bar.getUnclippedBoundsInRoot())
-    ui.mainClock.advanceTimeBy(250)
+    ui.mainClock.advanceTimeBy(500)
     Assert.assertTrue(searchEntering>search.getUnclippedBoundsInRoot().left)
-    Assert.assertTrue(indicator.getUnclippedBoundsInRoot().left>indicatorInTransit)
+    Assert.assertTrue(indicator.getUnclippedBoundsInRoot().left>indicatorStart)
    } finally {
     ui.mainClock.autoAdvance=true
    }

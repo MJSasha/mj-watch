@@ -33,7 +33,7 @@ class TvCarouselUiTest {
             try {
                 db.syncDao().clearEntities(config.scope)
                 db.syncDao().clearOutbox(config.scope)
-                if(testName.methodName=="verticalShelfNavigationCentresRowsAndRestoresCards") {
+                if(testName.methodName=="verticalShelfNavigationRevealsRowsAndRestoresCards") {
                     for(index in 1..2) {
                         val entry=LibraryEntry("shelf:$index","Продолжить $index","fixture",1,metadataId="tmdb:movie:${8000+index}")
                         db.syncDao().put(SyncEntity(config.scope,"opening",entry.id,entry.syncJson().toString(),1))
@@ -55,7 +55,7 @@ class TvCarouselUiTest {
         file.outputStream().use {compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
     }
 
-    @Test fun verticalShelfNavigationCentresRowsAndRestoresCards() {
+    @Test fun verticalShelfNavigationRevealsRowsAndRestoresCards() {
         lateinit var model:WatchModel
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
         compose.waitUntil(10000) {model.state.value.catalog.size==20&&model.scopedLibrary.value.titles.size==2}
@@ -65,7 +65,8 @@ class TvCarouselUiTest {
         wide.assertIsFocused().assertIsDisplayed()
         compose.onNodeWithTag("hero-open").assertDoesNotExist()
         val upper=compose.onNodeWithTag("home-shelf-continue").fetchSemanticsNode().boundsInRoot
-        val lower=compose.onNodeWithTag("home-shelf-catalog").fetchSemanticsNode().boundsInRoot
+        val catalog=compose.onNodeWithTag("home-shelf-catalog")
+        val lower=catalog.fetchSemanticsNode().boundsInRoot
         val expectedGap=32f*compose.activity.resources.configuration.screenWidthDp/1280f*compose.activity.resources.displayMetrics.density
         Assert.assertEquals(expectedGap,lower.top-upper.bottom,2f)
         compose.onNodeWithContentDescription("Сезон 2 · Серия 4",substring=true).assertIsDisplayed()
@@ -76,11 +77,11 @@ class TvCarouselUiTest {
         val focused=compose.onNode(isFocused() and hasClickAction())
         focused.assert(hasText("Карусель",substring=true)).assertIsDisplayed()
         compose.waitForIdle()
-        wide.assertIsNotDisplayed()
         val viewport=compose.onNodeWithTag("home-list").fetchSemanticsNode().boundsInRoot
-        val centred=compose.onNodeWithTag("home-shelf-catalog").fetchSemanticsNode().boundsInRoot
-        Assert.assertEquals(viewport.center.y,centred.center.y,3f)
-        capture("home-centred-shelf")
+        val revealed=catalog.fetchSemanticsNode().boundsInRoot
+        Assert.assertEquals(lower.bottom.coerceAtMost(viewport.bottom),revealed.bottom,3f)
+        Assert.assertTrue(revealed.height > lower.height || revealed.top == lower.top)
+        capture("home-focused-shelf")
         repeat(6) {compose.onNode(isFocused() and hasClickAction()).performKeyInput {pressKey(Key.DirectionRight)}}
         compose.onNode(isFocused() and hasClickAction()).performKeyInput {pressKey(Key.DirectionUp)}
         wide.assertIsFocused().assertIsDisplayed()

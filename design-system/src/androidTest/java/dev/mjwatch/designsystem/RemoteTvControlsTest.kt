@@ -1,7 +1,10 @@
 package dev.mjwatch.designsystem
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -15,12 +18,47 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import dev.mjwatch.core.ManagedDevice
+import dev.mjwatch.playback.RemotePlaybackState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
 class RemoteTvControlsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun discoveringATvReservesTheFinalButtonWidthOnTheFirstFrame() {
+        var devices by mutableStateOf(emptyList<ManagedDevice>())
+        compose.setContent {
+            WatchTheme("dark") {
+                Row(Modifier.fillMaxWidth()) {
+                    Box(Modifier.weight(1f).height(48.dp).testTag("header-title-space"))
+                    TvHeaderButton(
+                        remote = RemotePlaybackState(), devices = devices, offer = true,
+                        detail = false, onArtwork = false, menu = null, onMenu = {},
+                        onConnect = {}, onRetry = {}, onDisconnect = {}, canDiscover = true,
+                        maxButtonWidth = 174.dp,
+                    )
+                }
+            }
+        }
+        val title = compose.onNodeWithTag("header-title-space")
+        fun titleWidth() = title.getUnclippedBoundsInRoot().let { it.right - it.left }
+        val before = titleWidth()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { devices = listOf(ManagedDevice("tv", "Living Room", 0, false)) }
+            compose.mainClock.advanceTimeBy(48)
+            val during = titleWidth()
+            compose.mainClock.advanceTimeBy(250)
+            assertTrue(during < before)
+            assertEquals(during, titleWidth())
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
     @Test fun outsideTapClosesThePopupWithoutTogglingTheAnchorOrConsumingTheTap() {
         var outsideClicks = 0

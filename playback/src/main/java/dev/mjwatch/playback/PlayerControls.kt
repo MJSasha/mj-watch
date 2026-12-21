@@ -11,9 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -21,7 +21,6 @@ import androidx.compose.ui.focus.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -48,6 +47,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -69,10 +69,16 @@ internal val PlayerMint=Color(0xFF31F5C8)
     var bufferedPosition by remember { mutableLongStateOf(-1L) }
     var interaction by remember {mutableIntStateOf(0)};var scrubbing by remember {mutableStateOf(false)}
     var seekForward by remember {mutableStateOf(true)}
-    val seekPulse=remember {Animatable(0f)}
+    val seekOpacity = remember { Animatable(1f) }
     var seekFeedback by remember {mutableStateOf("")}
     var seekInteraction by remember {mutableIntStateOf(0)}
-    LaunchedEffect(seekInteraction) {if(seekFeedback.isNotEmpty()) {seekPulse.snapTo(0f);seekPulse.animateTo(1f,tween(650));delay(250);seekFeedback=""}}
+    LaunchedEffect(seekInteraction) {
+        if (seekFeedback.isEmpty()) return@LaunchedEffect
+        seekOpacity.snapTo(1f)
+        delay(400)
+        seekOpacity.animateTo(0f, tween(125, easing = CubicBezierEasing(.23f, 1f, .32f, 1f)))
+        seekFeedback = ""
+    }
     LaunchedEffect(Unit) {while(true) {player()?.let {p->if(!scrubbing) position=p.currentPosition;duration=p.duration.coerceAtLeast(0);bufferedPosition=p.bufferedPosition;playing=p.playWhenReady;ready=p.playbackState==Player.STATE_READY||p.duration>0};delay(250)}}
     val preferences=LocalContext.current.getSharedPreferences("playback-preferences",0)
     val skip=remember(episodeIndex) {SegmentSkipState()}
@@ -195,12 +201,19 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     }
                 }
             }
-            if(seekFeedback.isNotEmpty()) Box(Modifier.align(if(seekForward)Alignment.CenterEnd else Alignment.CenterStart).fillMaxWidth(.45f).fillMaxHeight().testTag(if(seekForward)"seek-forward-feedback" else "seek-back-feedback"),contentAlignment=Alignment.Center) {
-                Box(Modifier.size(170.dp).scale(.75f+seekPulse.value*.5f).alpha((1f-seekPulse.value)*.32f).background(Color.White,CircleShape))
-                Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Row {repeat(3) {index->Icon(if(seekForward)Icons.Rounded.PlayArrow else Icons.Outlined.ArrowLeft,null,Modifier.size(28.dp).alpha(.35f+.65f*(1f-kotlin.math.abs(seekPulse.value*3f-index).coerceIn(0f,1f))),tint=Color.White)}}
-                    Text(seekFeedback,fontSize=18.sp,fontWeight=FontWeight.Bold,color=Color.White)
-                }
+            if (seekFeedback.isNotEmpty()) Box(
+                Modifier.align(if (seekForward) Alignment.CenterEnd else Alignment.CenterStart)
+                    .fillMaxWidth(.45f).fillMaxHeight()
+                    .testTag(if (seekForward) "seek-forward-feedback" else "seek-back-feedback"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    seekFeedback,
+                    modifier = Modifier.graphicsLayer { alpha = seekOpacity.value }
+                        .background(Color.Black.copy(alpha = .65f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White,
+                )
             }
             skip.offer?.takeUnless {skipBlocked}?.let {offer->
                 val bottom = if (visible && ready) with(LocalDensity.current) { footerHeight.toDp() } else 16.dp

@@ -5,14 +5,12 @@ import dev.mjwatch.core.appText
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -170,7 +168,6 @@ internal fun TvHeaderButton(
     }
     val largeText = LocalDensity.current.fontScale >= 1.3f
     val motion = android.animation.ValueAnimator.areAnimatorsEnabled()
-    val resize = if (motion) Modifier.animateContentSize(tween(230), alignment = Alignment.CenterEnd) else Modifier
     val expanded = shown && (if (connected) menu != null else target == null && menu == TvHeaderMenu.Picker)
     val arrow by animateFloatAsState(if (expanded && motion) 180f else 0f,
         if (motion) tween(200) else snap(), label = "TV menu arrow")
@@ -184,7 +181,7 @@ internal fun TvHeaderButton(
     }
     AnimatedVisibility(
         visibleState = visibility,
-        enter = if (motion) fadeIn(tween(200)) + expandHorizontally(tween(230), expandFrom = Alignment.End)
+        enter = if (motion) fadeIn(tween(200))
             else EnterTransition.None,
         exit = ExitTransition.None,
     ) {
@@ -201,7 +198,7 @@ internal fun TvHeaderButton(
                 },
                 enabled = !connecting,
                 modifier = modifier.widthIn(min = 48.dp, max = maxButtonWidth.coerceAtLeast(48.dp))
-                    .then(resize).heightIn(min = 48.dp).focusRequester(focus)
+                    .heightIn(min = 48.dp).focusRequester(focus)
                     .testTag(if (detail) "detail-cast" else "tv-header-button").semantics {
                         role = Role.Button
                         liveRegion = LiveRegionMode.Polite

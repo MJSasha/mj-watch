@@ -211,6 +211,9 @@ class MobileGesturesTest {
         compose.runOnIdle {assertEquals(0L,position);position=96_000}
         video.performTouchInput {advanceEventTime(400);doubleClick(Offset(width*.8f,height*.5f))}
         compose.runOnIdle {assertEquals(100_000L,position);seekable=false}
+        compose.onNodeWithTag("seek-forward-feedback").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithTag("seek-forward-feedback").assertDoesNotExist()
         video.performTouchInput {advanceEventTime(400);doubleClick(Offset(width*.2f,height*.5f))}
         compose.runOnIdle {assertEquals(100_000L,position)}
     }

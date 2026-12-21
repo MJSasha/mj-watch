@@ -3,7 +3,6 @@ package dev.mjwatch.designsystem
 
 import dev.mjwatch.core.appText
 
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Build
 import android.speech.RecognizerIntent
@@ -19,13 +18,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,8 +41,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.pointerInput
 
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -59,7 +51,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -97,7 +88,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 data class WatchDestination(val id:String,val titleId:Int,val icon:ImageVector) {
@@ -106,47 +96,6 @@ data class WatchDestination(val id:String,val titleId:Int,val icon:ImageVector) 
 internal val LocalImages=staticCompositionLocalOf<ImageLoader> {error("Image loader unavailable")}
 internal val LocalFloatingNavigationClearance = compositionLocalOf { 0.dp }
 private val destinations=listOf(WatchDestination("home",R.string.watch_home,Icons.Filled.Home),WatchDestination("search",R.string.watch_search,Icons.Outlined.Search),WatchDestination("library",R.string.watch_my_library,Icons.Filled.Bookmarks),WatchDestination("settings",R.string.watch_settings,Icons.Filled.Settings))
-
-private data class DestinationSwipe(val destination: String, val direction: Int)
-
-private fun Modifier.swipeBetweenDestinations(
-    page: String,
-    activeDestination: String,
-    direction: LayoutDirection,
-    systemGestures: WindowInsets,
-    onSwipe: (DestinationSwipe) -> Unit,
-): Modifier = pointerInput(page, activeDestination, direction, systemGestures) {
-    val index = destinations.indexOfFirst { it.id == activeDestination }
-    val forward = if (direction == LayoutDirection.Ltr) -1 else 1
-    val minDistance = maxOf(56.dp.toPx(), viewConfiguration.touchSlop)
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        if (down.type != PointerType.Touch || down.position.x < systemGestures.getLeft(this@pointerInput, direction) ||
-            down.position.x >= size.width - systemGestures.getRight(this@pointerInput, direction)
-        ) return@awaitEachGesture
-
-        var step = 0
-        while (true) {
-            // At the Main pass, scrollable children have already seen the move.
-            val change = awaitPointerEvent().changes.singleOrNull() ?: break
-            if (change.id != down.id || change.isConsumed) break
-            val displacement = change.position - down.position
-            if (!change.pressed) {
-                if (step != 0 && displacement.x * step * forward >= minDistance) {
-                    onSwipe(DestinationSwipe(destinations[index + step].id, step * forward))
-                }
-                break
-            }
-            if (step == 0) {
-                if (displacement.getDistance() < viewConfiguration.touchSlop) continue
-                if (abs(displacement.y) >= abs(displacement.x)) break
-                step = if (displacement.x * forward > 0) 1 else -1
-                if (index + step !in destinations.indices) break
-            }
-            change.consume()
-        }
-    }
-}
 
 typealias WatchBottomNavigation = @Composable (
     destinations: List<WatchDestination>, active: String, swipeTarget: String?, visible: Boolean, onSelect: (String) -> Unit,
@@ -484,23 +433,8 @@ typealias WatchStartup = @Composable (
                 if(it=="history"||LibrarySection.fromRoute(it)!=null) "library" else it
             }
             val swipeEnabled = !tv && width < 600 && top && state.configured && !imeVisible
-            var swipeRequest by remember(page, swipeEnabled) { mutableStateOf<DestinationSwipe?>(null) }
-            var swipeArrival by remember { mutableStateOf<DestinationSwipe?>(null) }
-            val swipeEntry = remember(page) { swipeArrival?.takeIf { it.destination == page } }
-            val swipeOffset = remember(page) { Animatable(-(swipeEntry?.direction ?: 0) * 0.26f) }
-            LaunchedEffect(swipeOffset, swipeRequest) {
-                swipeArrival = null
-                val swipe = swipeRequest
-                if (swipe == null) {
-                    if (swipeOffset.value != 0f) swipeOffset.animateTo(0f, tween(180, easing = LinearOutSlowInEasing))
-                } else {
-                    swipeOffset.animateTo(swipe.direction * 0.18f, tween(90, easing = FastOutLinearInEasing))
-                    if (model.state.value.page == page) {
-                        swipeArrival = swipe
-                        model.page(swipe.destination)
-                    }
-                }
-            }
+            val swipe = if (swipeEnabled) remember { DestinationSwipeState(page) } else null
+            val swipeArrival = remember(page, swipe) { swipe?.arrivedBySwipe(page) == true }
             val scaffoldInput = updateOfferInput.dismissTvMenuOnOutsideTap(
                 enabled = showTvHeader && tvMenu != null,
                 anchor = { tvHeaderCoordinates },
@@ -523,7 +457,7 @@ typealias WatchStartup = @Composable (
                     Box {
                         val bottomInset = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
                         if(!showBottomBar) Spacer(Modifier.windowInsetsBottomHeight(bottomInset))
-                        bottomNavigation?.invoke(destinations, activeDestination, swipeRequest?.destination, showBottomBar) {
+                        bottomNavigation?.invoke(destinations, activeDestination, swipe?.previewDestination, showBottomBar) {
                             model.page(it)
                         }
                     }
@@ -531,23 +465,14 @@ typealias WatchStartup = @Composable (
             }) {padding->
                 val clearance=if(floatingNavigation) padding.calculateBottomPadding() else 0.dp
                 val direction=LocalLayoutDirection.current
-                val swipeNavigation=if (swipeEnabled) {
-                    Modifier.swipeBetweenDestinations(page, activeDestination, direction, WindowInsets.systemGestures) { swipe ->
-                        if (model.state.value.page == page) {
-                            if (ValueAnimator.areAnimatorsEnabled()) swipeRequest = swipe
-                            else model.page(swipe.destination)
-                        }
-                    }
-                } else Modifier
+                val swipeNavigation = swipe?.input(page, activeDestination, destinations, direction, WindowInsets.systemGestures) {
+                    if (model.state.value.page == page) model.page(it)
+                } ?: Modifier
                 val screenMotion = when {
                     tv -> Modifier.tvPaneEntrance(screenKey)
-                    swipeRequest != null || swipeEntry != null -> Modifier.graphicsLayer {
-                        val offset = swipeOffset.value
-                        translationX = offset * size.width
-                        alpha = 1f - abs(offset)
-                    }
+                    swipeArrival -> Modifier
                     else -> Modifier.softEntrance(screenKey)
-                }
+                }.then(swipe?.motion(page, colors.background) ?: Modifier)
                 val screenPadding=if(floatingNavigation) PaddingValues(
                     start=padding.calculateStartPadding(direction), top=padding.calculateTopPadding(),
                     end=padding.calculateEndPadding(direction),
