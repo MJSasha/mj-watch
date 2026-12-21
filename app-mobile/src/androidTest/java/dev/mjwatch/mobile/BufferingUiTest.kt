@@ -4,6 +4,8 @@ import android.content.Intent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -66,6 +68,7 @@ class BufferingUiTest {
         i.runOnMainSync {player!!.finish()}
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     @Test fun pauseKeepsBufferedVideoWhenTheHttpConnectionCloses() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val video = context.assets.open("demo.mp4").use { it.readBytes() }
@@ -115,7 +118,7 @@ class BufferingUiTest {
                 Assert.assertTrue("Media3 requests a new byte range after the connection closes",
                     rangeRequested.await(10, TimeUnit.SECONDS))
                 scenario.onActivity { activity ->
-                    val player = field.get(activity) as Player
+                    val player = field.get(activity) as ExoPlayer
                     bufferedUntil = player.bufferedPosition
                     Assert.assertTrue("Paused player still has video buffered", bufferedUntil - pausedAt > 1_000)
                     player.addListener(object : Player.Listener {
@@ -123,10 +126,13 @@ class BufferingUiTest {
                             transitions += playbackState
                         }
                     })
+                    // Unblock the range at the playback position even if the test thread is delayed.
+                    player.createMessage { _, _ -> deliverRemainingVideo.countDown() }
+                        .setPosition(pausedAt + 300)
+                        .send()
                     player.play()
                 }
                 awaitPlayer { it.isPlaying && it.currentPosition >= pausedAt + 300 }
-                deliverRemainingVideo.countDown()
                 awaitPlayer { it.isPlaying && it.currentPosition > bufferedUntil }
                 scenario.onActivity {
                     Assert.assertTrue("Playback must stay ready while the pending range is loaded: $transitions",

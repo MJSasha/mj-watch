@@ -32,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,7 +90,8 @@ import kotlinx.coroutines.delay
     val splash=updateTransition(startup,label="Playback splash")
     val splashBlocking=startup!=null||splash.currentState!=null
     val blockingStatus=splashBlocking||status!=null&&!status.compact
-    val chromeVisible=visible&&!blockingStatus&&!modal
+    val chromeVisible=visible&&!blockingStatus
+    val chromeAlpha = if (modal) 0f else 1f
     val blocked=splashBlocking||modal||remote.preview!=null||status!=null
     val currentBlocked by rememberUpdatedState(blocked)
     val currentIndex by rememberUpdatedState(episodeIndex)
@@ -165,6 +167,7 @@ import kotlinx.coroutines.delay
             // Projector firmware may start in touch mode even when controlled by a D-pad.
             inputMode.requestInputMode(InputMode.Keyboard)
             if(restoreModalFocus) {
+                withFrameNanos {}
                 restoreModalFocus=false
                 if(visible&&ready&&currentIndex==modalEpisodeIndex&&navigationVersion==modalNavigationVersion) {
                     if(prompt==null||requestedFocus!=promptFocus)requestedFocus=modalReturn
@@ -226,7 +229,7 @@ import kotlinx.coroutines.delay
                 true
             } else false
         }.then(controlFocus(rootFocus)).focusable()) {
-            if(chromeVisible) Box(Modifier.align(Alignment.TopCenter)) {
+            if(chromeVisible) Box(Modifier.align(Alignment.TopCenter).alpha(chromeAlpha)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=28.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)) {
                     IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel;down=if(ready)playFocus else FocusRequester.Cancel}.tvPlayerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
@@ -285,7 +288,7 @@ import kotlinx.coroutines.delay
                     .padding(horizontal=28.dp, vertical=16.dp))
             }
             if (chromeVisible && ready) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.38f)
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.38f).alpha(chromeAlpha)
                     .background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color(0x44000000), 1f to Color(0xAA000000))))
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
@@ -320,7 +323,7 @@ import kotlinx.coroutines.delay
                     }
                 }
                 if (chromeVisible && ready) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal=44.dp,vertical=34.dp)) {
+                    Column(Modifier.fillMaxWidth().alpha(chromeAlpha).padding(horizontal=44.dp,vertical=34.dp)) {
                         val shown=remote.preview ?: position
                         Row(Modifier.fillMaxWidth().testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                             PlayerTimeLabel(shown, duration, Modifier.testTag("player-position"))
