@@ -84,6 +84,11 @@ class PlaybackActivity : ComponentActivity() {
 
         private var active:java.lang.ref.WeakReference<PlaybackActivity>?=null
         fun hasActivePlayback()=active?.get()?.let {!it.released&&!it.isFinishing}==true
+        internal fun hasVisibleTvPlayback(): Boolean = active?.get()?.let { activity ->
+            !activity.released && !activity.isFinishing && !activity.offline &&
+                !activity.intent.getBooleanExtra("mobile", true) &&
+                activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        } == true
         fun remoteVideo():RemoteVideo?=active?.get()?.takeIf {!it.released&&it::player.isInitialized}?.let {a->
             if(a.offline||a.intent.getBooleanExtra("mobile",true))return@let null
             val p=a.player;val audio=a.getSystemService(android.media.AudioManager::class.java)

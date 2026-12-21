@@ -1,7 +1,10 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.HttpFailure
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
+import java.net.SocketTimeoutException
 
 class RemotePlaybackStateTest {
     @Test fun launchRequiresFreshReceiverObservation() {
@@ -22,4 +25,26 @@ class RemotePlaybackStateTest {
         assertTrue(video.copy(status="paused").active)
         for(status in listOf("idle","ended","error"))assertFalse(video.copy(status=status).active)
     }
+
+    @Test fun transientRelayFailuresDoNotInvalidateTheReceiverObservation() = runBlocking {
+        var reattachments = 0
+        val target = RemoteTarget("tv", "Проектор", "instance", RemoteVideo(session = "playing-session", status = "playing"))
+        val reattach: suspend () -> RemoteTarget = { reattachments++; target }
+
+        assertNull(observeRemoteTarget(read = { throw SocketTimeoutException() }, reattach = reattach))
+        assertNull(observeRemoteTarget(read = { throw HttpFailure(503) }, reattach = reattach))
+        assertEquals(target, observeRemoteTarget(read = { target }, reattach = reattach))
+        assertEquals(0, reattachments)
+    }
+
+    @Test fun deniedAccessIsNotRetriedAsAnOfflineReceiver() = runBlocking {
+        val denied = HttpFailure(403)
+        try {
+            observeRemoteTarget(read = { throw denied }, reattach = { error("Unexpected reattach") })
+            fail("Expected authorization failure to propagate")
+        } catch (actual: HttpFailure) {
+            assertSame(denied, actual)
+        }
+    }
+
 }

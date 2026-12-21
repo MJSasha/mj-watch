@@ -8,10 +8,12 @@ import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.*
+import android.util.Log
 import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
+import java.io.IOException
 import java.util.UUID
 
 /** A remote-only Android session. No local player or local audio fallback exists. */
@@ -113,25 +115,51 @@ class RemotePlaybackService:Service() {
                 // A connection switch invalidates the receiver lease.
                 launch {Settings(applicationContext).config.collect {if(it.profileKey!=config.profileKey||it.managedUrl!=config.managedUrl){disconnect(applicationContext)}}}
                 while(isActive&&epoch==generation) {
-                    publish();delay(1000)
-                    val target=state.value.target ?: break
-                    val fresh = try {
-                        withContext(Dispatchers.IO) { client.authorized("remote/${target.id}?instance=${target.instance}") }
-                    } catch (error: HttpFailure) {
-                        val code = runCatching { JSONObject(error.responseBody.orEmpty()).optString("code") }.getOrNull()
-                        if (code != "receiver_offline") throw error
-                        // An activity handoff can briefly leave the receiver offline.
-                        // The existing watchdog still expires the last confirmed observation.
-                        continue
+                    try {
+                        publish()
+                    } catch (error: RuntimeException) {
+                        Log.w("MJWatchRemote", "Local media controls update failed: ${error.javaClass.simpleName}")
                     }
-                    if(epoch==generation)mutable.update {it.copy(target=RemoteTarget.parse(fresh),observedAt=System.nanoTime())}
+                    delay(1000)
+                    val target = state.value.target ?: break
+                    val fresh = observeRemoteTarget(
+                        read = { readSnapshot(client, target) },
+                        reattach = {
+                            RemoteTarget.parse(withContext(Dispatchers.IO) {
+                                client.authorized("remote/${target.id}/connect", "POST")
+                            })
+                        },
+                    ) ?: continue
+                    if (epoch != generation) return@launch
+                    val receiverChanged = fresh.instance != target.instance
+                    if (receiverChanged) {
+                        queued.clear()
+                        requestedVolume = null
+                    }
+                    mutable.update {
+                        it.copy(target = fresh, observedAt = System.nanoTime(),
+                            conflict = it.conflict?.takeUnless { receiverChanged })
+                    }
                 }
             } catch(e:CancellationException){throw e}
-            catch(e:Exception){if(epoch==generation)lost(appText(R.string.player_tv_connection_lost))}
+            catch (error: Exception) {
+                if (epoch == generation) lost(appText(R.string.player_tv_connection_lost), error)
+            }
         }
         return START_NOT_STICKY
     }
-    private fun lost(message:String) {
+    private suspend fun readSnapshot(client: ManagedApi, target: RemoteTarget): RemoteTarget =
+        RemoteTarget.parse(withContext(Dispatchers.IO) {
+            client.authorized("remote/${target.id}?instance=${target.instance}")
+        })
+
+    private fun lost(message: String, error: Exception? = null) {
+        val reason = when (error) {
+            is HttpFailure -> "HTTP ${error.status}"
+            null -> "receiver observation expired"
+            else -> error.javaClass.simpleName
+        }
+        Log.w("MJWatchRemote", "TV connection lost: $reason")
         mutable.update {it.copy(connected=false,busy=false,conflict=null,message=message)}
         epoch++;queued.clear();requestedVolume=null;polling?.cancel();sending?.cancel();watchdog?.cancel();api?.client?.dispatcher?.cancelAll()
         session.isActive=false;stopForeground(STOP_FOREGROUND_REMOVE)
@@ -184,11 +212,14 @@ class RemotePlaybackService:Service() {
                 }
                 // Wait for an actual receiver observation. The accepted load alone proves nothing.
                 withTimeout(10000) {
-                    while(isActive&&epoch==generation) {
-                        val fresh=RemoteTarget.parse(withContext(Dispatchers.IO){client.authorized("remote/${target.id}?instance=${target.instance}")})
-                        if(epoch!=generation)return@withTimeout
-                        mutable.update {it.copy(target=fresh,observedAt=System.nanoTime())}
-                        if(fresh.pendingId!=payload.getString("id")&&(action!="load"||fresh.video.contentId==media?.contentId&&fresh.video.active))break
+                    while (isActive && epoch == generation && state.value.target?.instance == target.instance) {
+                        val fresh = observeRemoteTarget(read = { readSnapshot(client, target) })
+                        if (epoch != generation || state.value.target?.instance != target.instance) return@withTimeout
+                        if (fresh != null) {
+                            mutable.update { it.copy(target = fresh, observedAt = System.nanoTime()) }
+                            if (fresh.pendingId != payload.getString("id") &&
+                                (action != "load" || fresh.video.contentId == media?.contentId && fresh.video.active)) break
+                        }
                         delay(500)
                     }
                 }
@@ -202,10 +233,23 @@ class RemotePlaybackService:Service() {
                     if(video!=null)mutable.update {it.copy(busy=false,target=target.copy(video=video),conflict=RemoteReplacement(target.id,target.instance,video.session,target.name,video.title,media),message="")}
                     else mutable.update {it.copy(busy=false,message=appText(R.string.player_tv_playback_changed))}
                 } else if(response?.optString("code")=="session_changed") {
-                    response.optJSONObject("state")?.let {video->mutable.update {it.copy(busy=false,target=target.copy(video=RemoteVideo.parse(video)),observedAt=System.nanoTime(),message="")}}
-                } else if(response?.optString("code")=="command_pending")mutable.update {it.copy(busy=false,message=appText(R.string.player_tv_command_pending))}
-                else lost(appText(R.string.player_tv_retry_connection))
-            } catch(e:Exception){if(epoch==generation)lost(appText(R.string.player_tv_connection_lost))}
+                    val video = response.optJSONObject("state")?.let { RemoteVideo.parse(it) }
+                    mutable.update {
+                        if (video == null || it.target?.instance != target.instance) it.copy(busy = false)
+                        else it.copy(busy = false, target = target.copy(video = video), observedAt = System.nanoTime(), message = "")
+                    }
+                } else if (response?.optString("code") == "command_pending") {
+                    mutable.update { it.copy(busy = false, message = appText(R.string.player_tv_command_pending)) }
+                } else if ((e.status == 400 || e.isTemporaryRemoteFailure())) {
+                    mutable.update { it.copy(busy = false, message = appText(R.string.player_tv_retry_connection)) }
+                } else lost(appText(R.string.player_tv_retry_connection), e)
+            } catch (error: Exception) {
+                if (epoch == generation) {
+                    if (error is IOException && error.isTemporaryRemoteFailure()) {
+                        mutable.update { it.copy(busy = false, message = appText(R.string.player_tv_command_timeout)) }
+                    } else lost(appText(R.string.player_tv_connection_lost), error)
+                }
+            }
             finally {
                 if(epoch==generation) {
                     sending=null

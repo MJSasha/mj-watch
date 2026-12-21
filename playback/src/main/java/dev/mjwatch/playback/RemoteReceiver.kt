@@ -19,6 +19,8 @@ object RemoteReceiver {
     private var registered=false
     private var foreground:WeakReference<Activity>?=null
     private var foregroundHandoffUntil = 0L
+
+    private data class PendingStart(val id: String, val title: String, val deadline: Long)
     fun start(app:Application,config:Config) {
         if(!registered) {
             registered=true
@@ -43,13 +45,14 @@ object RemoteReceiver {
         job=scope.launch {
             val api=ManagedApi(config,SecretStore(app))
             var instance="";var ack="";var last="";var failure:RemoteVideo?=null
+            var pendingStart: PendingStart? = null
             while(isActive) {
                 try {
                     if(instance.isBlank()) {
                         withContext(Dispatchers.IO){api.authorized("devices/self/profile","PUT",JSONObject().put("type","tv"))}
                         instance=withContext(Dispatchers.IO){api.authorized("remote/receiver/open","POST")}.getString("instance")
                     }
-                    val ready = foreground?.get() != null
+                    val ready = foreground?.get() != null || PlaybackActivity.hasVisibleTvPlayback()
                     val requestedAt = SystemClock.elapsedRealtime()
                     // Android pauses the catalog activity before it resumes the player.
                     // Keep the last heartbeat during that gap and dispatch only once an activity is foreground.
@@ -57,12 +60,26 @@ object RemoteReceiver {
                         delay(minOf(200L, foregroundHandoffUntil - requestedAt))
                         continue
                     }
-                    val observed=PlaybackActivity.remoteVideo() ?: failure ?: RemoteVideo()
+                    val video = PlaybackActivity.remoteVideo()
+                    pendingStart?.let { pending ->
+                        if (video?.session == pending.id || requestedAt >= pending.deadline) {
+                            ack = pending.id
+                            pendingStart = null
+                            if (video?.session != pending.id) {
+                                failure = RemoteVideo(session = pending.id, title = pending.title, status = "error")
+                            }
+                        }
+                    }
+                    val observed = video ?: failure ?: RemoteVideo()
                     val result=withContext(Dispatchers.IO){api.authorized("remote/receiver","POST",JSONObject().put("instance",instance).put("ack",ack).put("ready",ready).put("state",observed.json()))}
                     val expiresAt=requestedAt+result.optLong("commandTtlMs").coerceIn(0,8000)
                     val command=result.optJSONObject("command")
-                    val id=command?.optString("id").orEmpty()
-                    if(id.isNotBlank()&&id!=last&&foreground?.get()!=null) {
+                    val id = command?.optString("id").orEmpty()
+                    val action = command?.optString("action")
+                    val canDispatch = foreground?.get() != null ||
+                        action != "load" && PlaybackActivity.hasVisibleTvPlayback()
+                    if(id.isNotBlank()&&id!=last&&canDispatch) {
+                        val previousAck = ack
                         last=id;ack=id
                         if(command!!.getString("instance")==instance&&command.optString("session")==observed.session&&android.os.SystemClock.elapsedRealtime()<expiresAt) {
                             if(command.getString("action")=="load") {
@@ -81,8 +98,10 @@ object RemoteReceiver {
                                         val activity=foreground?.get() ?: error("Receiver left foreground")
                                         activity.startActivity(playback)
                                         pendingPlayback=null
-                                        // Wait until the new Activity owns the session; never report old video as the new one.
-                                        withTimeout(5000){while(PlaybackActivity.remoteVideo()?.session!=id){delay(50)}}
+                                        // Continue heartbeats while the player starts. Acknowledge only once it owns the session.
+                                        ack = previousAck
+                                        pendingStart = PendingStart(id, command.optString("title"),
+                                            SystemClock.elapsedRealtime() + 5_000L)
                                     }
                                     failure=null
                                 } catch(e:CancellationException){if(e !is TimeoutCancellationException)throw e;failure=RemoteVideo(session=id,title=command.optString("title"),status="error")}
@@ -96,7 +115,18 @@ object RemoteReceiver {
                         }
                     }
                 } catch(e:CancellationException){throw e}
-                catch(e:HttpFailure){if(e.status==409)instance="";if(e.status in setOf(401,403)){PlaybackActivity.stopActivePlayback();return@launch}}
+                catch (error: HttpFailure) {
+                    if (error.status == 409) {
+                        instance = ""
+                        ack = ""
+                        last = ""
+                        pendingStart = null
+                    }
+                    if (error.status == 401 || error.status == 403) {
+                        PlaybackActivity.stopActivePlayback()
+                        return@launch
+                    }
+                }
                 catch(_:Exception){/* Losing a controller/relay must never stop the TV. */}
                 delay(1000)
             }
