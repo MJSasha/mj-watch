@@ -63,11 +63,11 @@ class ServerUpdateFlowTest {
     }
 
     @Test fun hidesUpdateFromANonAdminDestination() {
-        compose.runOnIdle {
-            ViewModelProvider(compose.activity)[WatchModel::class.java].page("server-update")
-        }
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(10_000) { !model.state.value.initializing }
+        compose.runOnIdle { model.page("server-update") }
+        compose.onNodeWithText("Проверяем права доступа к серверу.").assertExists()
         compose.onNodeWithText("Начать обновление").assertDoesNotExist()
         compose.onNodeWithContentDescription("Пароль владельца").assertDoesNotExist()
-        compose.onNodeWithText("Проверяем права доступа к серверу.").assertExists()
     }
 }
