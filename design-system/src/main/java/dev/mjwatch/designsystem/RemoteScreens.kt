@@ -19,6 +19,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +42,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -88,6 +95,31 @@ internal fun rememberAvailableTvs(config: Config, secrets: SecretStore, enabled:
 }
 
 @Composable
+internal fun Modifier.dismissTvMenuOnOutsideTap(
+    enabled: Boolean,
+    anchor: () -> LayoutCoordinates?,
+    onDismiss: () -> Unit,
+): Modifier {
+    if (!enabled) return this
+    var container by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val currentAnchor by rememberUpdatedState(anchor)
+    val dismiss by rememberUpdatedState(onDismiss)
+    return onGloballyPositioned { container = it }.pointerInput(Unit) {
+        awaitEachGesture {
+            // Popup taps go to its own window. The anchor handles its own toggle.
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val root = container?.takeIf { it.isAttached }
+            val button = currentAnchor()?.takeIf { it.isAttached }
+            if (root != null && button != null && root.localBoundingBoxOf(button).contains(down.position)) {
+                return@awaitEachGesture
+            }
+            val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
+            if (up != null && (up.position - down.position).getDistance() <= viewConfiguration.touchSlop) dismiss()
+        }
+    }
+}
+
+@Composable
 internal fun TvHeaderButton(
     remote: RemotePlaybackState,
     devices: List<ManagedDevice>,
@@ -101,6 +133,7 @@ internal fun TvHeaderButton(
     onDisconnect: () -> Unit,
     canDiscover: Boolean,
     maxButtonWidth: Dp,
+    modifier: Modifier = Modifier,
 ) {
     val target = remote.target
     val connecting = remote.busy && !remote.connected
@@ -167,7 +200,7 @@ internal fun TvHeaderButton(
                     }
                 },
                 enabled = !connecting,
-                modifier = Modifier.widthIn(min = 48.dp, max = maxButtonWidth.coerceAtLeast(48.dp))
+                modifier = modifier.widthIn(min = 48.dp, max = maxButtonWidth.coerceAtLeast(48.dp))
                     .then(resize).heightIn(min = 48.dp).focusRequester(focus)
                     .testTag(if (detail) "detail-cast" else "tv-header-button").semantics {
                         role = Role.Button
@@ -221,7 +254,7 @@ internal fun TvHeaderButton(
 }
 
 @Composable
-private fun TvHeaderPopup(
+internal fun TvHeaderPopup(
     expanded: Boolean,
     motion: Boolean,
     content: @Composable ColumnScope.() -> Unit,
@@ -243,7 +276,7 @@ private fun TvHeaderPopup(
             )
         }
     }
-    // Keep the activity's Back handler and bottom navigation active while the popup is open.
+    // The activity handles Back and outside taps. Keep its navigation and the anchor reachable.
     Popup(position, properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
         val origin = TransformOrigin(.95f, 0f)
         AnimatedVisibility(

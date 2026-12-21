@@ -68,6 +68,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.withSaveLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import coil.ImageLoader
@@ -438,6 +440,7 @@ typealias WatchStartup = @Composable (
                 canDiscoverTv && (it.profileKey == state.config.profileKey || it.profileKey.isEmpty())
             } ?: RemotePlaybackState()
             val showTvHeader = !tv && page in setOf("home", "search", "detail")
+            var tvHeaderCoordinates by remember(page) { mutableStateOf<LayoutCoordinates?>(null) }
             val availableTvs = rememberAvailableTvs(state.config, model.secrets,
                 canDiscoverTv && showTvHeader && (tvSuggestions || page == "detail"))
             val headerTvs = if (page == "search") availableTvs.filter { it.remotePlaybackActive } else availableTvs
@@ -460,6 +463,7 @@ typealias WatchStartup = @Composable (
                     offer = tvSuggestions && startupSettled && !exitRequested && !updateDialogVisible,
                     onArtwork = onArtwork, menu = tvMenu, onMenu = { tvMenu = it }, canDiscover = canDiscoverTv,
                     maxButtonWidth = (width - if (page == "home") 192 else 150).dp,
+                    modifier = Modifier.onGloballyPositioned { tvHeaderCoordinates = it },
                     onConnect = { target ->
                         tvMenu = null
                         dismissTvDisconnectMessage()
@@ -497,7 +501,12 @@ typealias WatchStartup = @Composable (
                     }
                 }
             }
-            Scaffold(modifier=updateOfferInput,containerColor=colors.background,snackbarHost={
+            val scaffoldInput = updateOfferInput.dismissTvMenuOnOutsideTap(
+                enabled = showTvHeader && tvMenu != null,
+                anchor = { tvHeaderCoordinates },
+                onDismiss = { tvMenu = null },
+            )
+            Scaffold(modifier=scaffoldInput,containerColor=colors.background,snackbarHost={
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     SnackbarHost(snackbar) { data ->
                         if (data.visuals.message == disconnectedMessage) {

@@ -288,6 +288,8 @@ class PhoneTvTest {
             compose.runOnIdle { model.open(release, metadata = series) }
             panel.assertIsDisplayed()
             compose.onNodeWithText("О сериале").performClick()
+            panel.assertDoesNotExist()
+            compose.onNodeWithTag("detail-cast").performClick()
             panel.assertIsDisplayed()
             capture("05-detail")
             device.pressBack()
