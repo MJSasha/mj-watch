@@ -1,26 +1,41 @@
 package dev.mjwatch.mobile
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import dev.mjbase.ui.MjBottomNavigation
+import dev.mjbase.ui.MjBoundedPane
 import dev.mjbase.ui.MjDestination
+import dev.mjbase.ui.MjDestinationSwipeState
 import dev.mjbase.ui.MjPreferenceCard
 import dev.mjbase.ui.MjPreferenceDivider
 import dev.mjbase.ui.MjPreferenceLink
 import dev.mjbase.ui.MjPreferenceToggle
+import dev.mjbase.ui.MjSkeleton
+import dev.mjbase.ui.MjSkeletonBlock
 import dev.mjbase.ui.MjStartupArtwork
 import dev.mjbase.ui.MjStartupBanner
+import dev.mjbase.ui.mjLoadingResize
+import dev.mjbase.ui.rememberMjDestinationSwipeState
 import dev.mjwatch.core.appText
 import dev.mjwatch.designsystem.R as WatchResources
 import dev.mjwatch.designsystem.WatchApp
+import dev.mjwatch.designsystem.WatchDestinationGesture
+import dev.mjwatch.designsystem.WatchMobileUi
 import dev.mjwatch.designsystem.WatchModel
 import dev.mjwatch.designsystem.WatchPreferences
 
@@ -38,6 +53,7 @@ internal fun MobileWatchApp(
         animateStartup = animateStartup,
         startupWindowReady = startupWindowReady,
         preferences = MobilePreferences,
+        mobileUi = BaseMobileUi,
         bottomNavigation = { destinations, active, swipeTarget, visible, onSelect ->
             MjBottomNavigation(
                 destinations = destinations.map { MjDestination(it.id, it.title, it.icon) },
@@ -51,6 +67,54 @@ internal fun MobileWatchApp(
             MobileStartupBanner(waiting, animateMark, windowReady, onDarkBackdropChanged)
         },
     )
+}
+
+private object BaseMobileUi : WatchMobileUi {
+    @Composable
+    override fun destinationSwipe(initialPage: String): WatchDestinationGesture {
+        val state = rememberMjDestinationSwipeState(initialPage)
+        return remember(state) { BaseDestinationGesture(state) }
+    }
+
+    @Composable
+    override fun boundedPane(maxWidth: Dp, content: @Composable () -> Unit) {
+        MjBoundedPane(Modifier.fillMaxSize(), maxWidth) {
+            Box(Modifier.fillMaxSize()) { content() }
+        }
+    }
+
+    override fun loadingResize(): Modifier = Modifier.mjLoadingResize()
+
+    @Composable
+    override fun skeleton(
+        label: String, modifier: Modifier, gap: Dp, content: @Composable ColumnScope.() -> Unit,
+    ) {
+        MjSkeleton(label, modifier, gap, content)
+    }
+
+    @Composable
+    override fun skeletonBlock(modifier: Modifier, shape: Shape, highlight: Boolean) {
+        MjSkeletonBlock(modifier, shape, highlight)
+    }
+}
+
+private class BaseDestinationGesture(private val state: MjDestinationSwipeState) : WatchDestinationGesture {
+    override val previewDestination get() = state.previewDestination
+
+    override fun arrivedBySwipe(page: String): Boolean = state.arrivedBySwipe(page)
+
+    @Composable
+    override fun motion(page: String, background: Color): Modifier = state.motion(page, background)
+
+    @Composable
+    override fun input(
+        page: String,
+        activeDestination: String,
+        destinationIds: List<String>,
+        direction: LayoutDirection,
+        systemGestures: WindowInsets,
+        onNavigate: (String) -> Unit,
+    ): Modifier = state.input(page, activeDestination, destinationIds, direction, systemGestures, onNavigate)
 }
 
 private object MobilePreferences : WatchPreferences {

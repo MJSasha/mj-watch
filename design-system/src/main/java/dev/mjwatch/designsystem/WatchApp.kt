@@ -111,6 +111,7 @@ typealias WatchStartup = @Composable (
     bottomNavigation: WatchBottomNavigation? = null,
     startup: WatchStartup = { waiting, animate, ready, backdrop -> StartupBanner(waiting, animate, ready, backdrop) },
     preferences: WatchPreferences? = null,
+    mobileUi: WatchMobileUi? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val online = tv || rememberNetworkAvailable()
@@ -137,7 +138,9 @@ typealias WatchStartup = @Composable (
         if (state.initializing) BackHandler {}
         else Box(Modifier.fillMaxSize().testTag("app-content")) {
             if (online || keepTvHeader) onlineState.SaveableStateProvider("online") {
-                WatchAppContent(model, tv, scanQr, !darkStartupBackdrop, bottomNavigation, preferences, remoteState)
+                CompositionLocalProvider(LocalWatchMobileUi provides mobileUi) {
+                    WatchAppContent(model, tv, scanQr, !darkStartupBackdrop, bottomNavigation, preferences, remoteState)
+                }
             }
             else if (state.page == "detail" && state.originPage == LibrarySection.Downloads.route) {
                 val library by model.scopedLibrary.collectAsStateWithLifecycle()
@@ -434,7 +437,7 @@ typealias WatchStartup = @Composable (
                 if(it=="history"||LibrarySection.fromRoute(it)!=null) "library" else it
             }
             val swipeEnabled = !tv && width < 600 && top && state.configured && !imeVisible
-            val swipe = if (swipeEnabled) remember { DestinationSwipeState(page) } else null
+            val swipe = if (swipeEnabled) LocalWatchMobileUi.current?.destinationSwipe(page) else null
             val swipeArrival = remember(page, swipe) { swipe?.arrivedBySwipe(page) == true }
             val scaffoldInput = updateOfferInput.dismissTvMenuOnOutsideTap(
                 enabled = showTvHeader && tvMenu != null,
@@ -466,7 +469,7 @@ typealias WatchStartup = @Composable (
             }) {padding->
                 val clearance=if(floatingNavigation) padding.calculateBottomPadding() else 0.dp
                 val direction=LocalLayoutDirection.current
-                val swipeNavigation = swipe?.input(page, activeDestination, destinations, direction, WindowInsets.systemGestures) {
+                val swipeNavigation = swipe?.input(page, activeDestination, destinations.map { it.id }, direction, WindowInsets.systemGestures) {
                     if (model.state.value.page == page) model.page(it)
                 } ?: Modifier
                 val screenMotion = when {

@@ -52,8 +52,10 @@ internal fun LoadingLayout(
 ) {
     val initiallyLoading = remember { loading }
     val entrance = if (initiallyLoading && !loading) Modifier.softEntrance(Unit, offset = 0.dp) else Modifier
+    val resize = LocalWatchMobileUi.current?.loadingResize()
+        ?: Modifier.animateContentSize(tween(240, easing = FastOutSlowInEasing))
     Column(
-        modifier.fillMaxWidth().animateContentSize(tween(240, easing = FastOutSlowInEasing)).then(entrance),
+        modifier.fillMaxWidth().then(resize).then(entrance),
         verticalArrangement = Arrangement.spacedBy(gap),
         content = content,
     )
@@ -85,6 +87,11 @@ internal fun ContentSkeleton(
     gap: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val mobileUi = LocalWatchMobileUi.current
+    if (mobileUi != null) {
+        mobileUi.skeleton(label, modifier.testTag("content-skeleton"), gap, content)
+        return
+    }
     SkeletonMotion {
         Column(
             modifier.fillMaxWidth().testTag("content-skeleton").semantics {
@@ -103,8 +110,13 @@ internal fun SkeletonBlock(
     shape: Shape = MaterialTheme.shapes.small,
     highlight: Boolean = false,
 ) {
-    val colors = MaterialTheme.colorScheme
     val pulse = LocalSkeletonPulse.current
+    val mobileUi = LocalWatchMobileUi.current
+    if (mobileUi != null && pulse == null) {
+        mobileUi.skeletonBlock(modifier, shape, highlight)
+        return
+    }
+    val colors = MaterialTheme.colorScheme
     val base = if (highlight) colors.onSurface.copy(alpha = .13f) else colors.surfaceContainerHighest
     val pulseStrength = if (highlight) .05f else .08f
     Box(modifier.clip(shape).drawBehind {

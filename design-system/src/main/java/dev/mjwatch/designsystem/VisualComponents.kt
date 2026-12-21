@@ -94,6 +94,11 @@ import kotlin.math.roundToInt
 /** Bound a task pane, never the application window or a list/detail split. */
 @Composable internal fun BoundedPane(bounded:Boolean,maxWidth:Dp=640.dp,content:@Composable ()->Unit) {
     if(!bounded) {content();return}
+    val mobileUi = LocalWatchMobileUi.current
+    if (mobileUi != null) {
+        mobileUi.boundedPane(maxWidth, content)
+        return
+    }
     Box(Modifier.fillMaxSize(),contentAlignment=Alignment.TopCenter) {
         Box(Modifier.widthIn(max=maxWidth).fillMaxSize()) {content()}
     }
