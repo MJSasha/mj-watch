@@ -115,7 +115,15 @@ class RemotePlaybackService:Service() {
                 while(isActive&&epoch==generation) {
                     publish();delay(1000)
                     val target=state.value.target ?: break
-                    val fresh=withContext(Dispatchers.IO){client.authorized("remote/${target.id}?instance=${target.instance}")}
+                    val fresh = try {
+                        withContext(Dispatchers.IO) { client.authorized("remote/${target.id}?instance=${target.instance}") }
+                    } catch (error: HttpFailure) {
+                        val code = runCatching { JSONObject(error.responseBody.orEmpty()).optString("code") }.getOrNull()
+                        if (code != "receiver_offline") throw error
+                        // An activity handoff can briefly leave the receiver offline.
+                        // The existing watchdog still expires the last confirmed observation.
+                        continue
+                    }
                     if(epoch==generation)mutable.update {it.copy(target=RemoteTarget.parse(fresh),observedAt=System.nanoTime())}
                 }
             } catch(e:CancellationException){throw e}

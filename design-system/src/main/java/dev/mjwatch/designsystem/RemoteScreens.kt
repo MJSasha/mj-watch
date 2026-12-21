@@ -5,13 +5,14 @@ import dev.mjwatch.core.appText
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -70,7 +71,6 @@ internal fun rememberAvailableTvs(config: Config, secrets: SecretStore, enabled:
         if (!enabled) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             val api = ManagedApi(config, secrets)
-            var checks = 0
             while (true) {
                 devices = try {
                     withContext(Dispatchers.IO) { managedDevices(api.authorized("devices")) }
@@ -80,7 +80,7 @@ internal fun rememberAvailableTvs(config: Config, secrets: SecretStore, enabled:
                 } catch (_: Exception) {
                     emptyList()
                 }
-                delay(if (++checks < 8) 4_000L else 12_000L)
+                delay(4_000L)
             }
         }
     }
@@ -110,7 +110,10 @@ internal fun TvHeaderButton(
     val direct = devices.singleOrNull { it.remotePlaybackActive } ?: devices.singleOrNull()
     val joining = direct?.remotePlaybackActive == true
     val offering = target == null && offer && devices.isNotEmpty()
-    if (target == null && !offering && !detail) return
+    val shown = target != null || offering || detail
+    val visibility = remember { MutableTransitionState(shown && !offering) }
+    visibility.targetState = shown
+    if (!shown && !visibility.currentState && visibility.isIdle) return
 
     val colors = MaterialTheme.colorScheme
     val status = appText(when {
@@ -133,19 +136,9 @@ internal fun TvHeaderButton(
         else -> direct.name
     }
     val largeText = LocalDensity.current.fontScale >= 1.3f
-    val preferredWidth = when {
-        connected -> 174.dp
-        connecting -> 160.dp
-        lost -> 142.dp
-        offering && joining -> 150.dp
-        offering -> 142.dp
-        else -> 48.dp
-    }
-    val extraWidth = if (largeText && preferredWidth > 48.dp) 44.dp else 0.dp
-    val width = (preferredWidth + extraWidth).coerceAtMost(maxButtonWidth.coerceAtLeast(48.dp))
     val motion = android.animation.ValueAnimator.areAnimatorsEnabled()
-    val animatedWidth by animateDpAsState(width, if (motion) tween(230) else snap(), label = "TV status width")
-    val expanded = if (connected) menu != null else target == null && menu == TvHeaderMenu.Picker
+    val resize = if (motion) Modifier.animateContentSize(tween(230), alignment = Alignment.CenterEnd) else Modifier
+    val expanded = shown && (if (connected) menu != null else target == null && menu == TvHeaderMenu.Picker)
     val arrow by animateFloatAsState(if (expanded && motion) 180f else 0f,
         if (motion) tween(200) else snap(), label = "TV menu arrow")
     val focus = remember { FocusRequester() }
@@ -156,64 +149,72 @@ internal fun TvHeaderButton(
         inputMode.requestInputMode(InputMode.Keyboard)
         focus.requestFocus()
     }
-    Box(if (offering) Modifier.testTag("remote-tv-suggestion") else Modifier) {
-        Surface(
-            onClick = {
-                when {
-                    expanded -> closeMenu()
-                    connected -> onMenu(if (video == null) TvHeaderMenu.Devices else TvHeaderMenu.Playback)
-                    lost -> onRetry()
-                    offering && direct != null -> onConnect(direct)
-                    else -> onMenu(TvHeaderMenu.Picker)
-                }
-            },
-            enabled = !connecting,
-            modifier = Modifier.width(animatedWidth).heightIn(min = 48.dp).focusRequester(focus)
-                .testTag(if (detail) "detail-cast" else "tv-header-button").semantics {
-                    role = Role.Button
-                    liveRegion = LiveRegionMode.Polite
-                    if (lost) onClick(label = appText(R.string.watch_retry), action = null)
+    AnimatedVisibility(
+        visibleState = visibility,
+        enter = if (motion) fadeIn(tween(200)) + expandHorizontally(tween(230), expandFrom = Alignment.End)
+            else EnterTransition.None,
+        exit = ExitTransition.None,
+    ) {
+        Box(if (offering) Modifier.testTag("remote-tv-suggestion") else Modifier) {
+            Surface(
+                onClick = {
+                    when {
+                        expanded -> closeMenu()
+                        connected -> onMenu(if (video == null) TvHeaderMenu.Devices else TvHeaderMenu.Playback)
+                        lost -> onRetry()
+                        offering && direct != null -> onConnect(direct)
+                        else -> onMenu(TvHeaderMenu.Picker)
+                    }
                 },
-            color = if (onArtwork && width == 48.dp) Color(0xcf10171c) else colors.surface,
-            shape = CircleShape,
-        ) {
-            if (firstLine.isEmpty()) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_cast), appText(R.string.watch_where_to_watch), Modifier.size(24.dp))
-                }
-            } else {
-                Row(
-                    Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val accent = when {
-                        !lost -> colors.primary
-                        colors.surface.luminance() < .5f -> Color(0xFFFFB35F)
-                        else -> Color(0xFF854700)
+                enabled = !connecting,
+                modifier = Modifier.widthIn(min = 48.dp, max = maxButtonWidth.coerceAtLeast(48.dp))
+                    .then(resize).heightIn(min = 48.dp).focusRequester(focus)
+                    .testTag(if (detail) "detail-cast" else "tv-header-button").semantics {
+                        role = Role.Button
+                        liveRegion = LiveRegionMode.Polite
+                        if (lost) onClick(label = appText(R.string.watch_retry), action = null)
+                    },
+                color = if (onArtwork && firstLine.isEmpty()) Color(0xcf10171c) else colors.surface,
+                shape = CircleShape,
+            ) {
+                if (firstLine.isEmpty()) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_cast), appText(R.string.watch_where_to_watch), Modifier.size(24.dp))
                     }
-                    Icon(Icons.Outlined.Tv, null, Modifier.size(20.dp), tint = accent)
-                    Column(Modifier.weight(1f)) {
-                        Text(firstLine, style = MaterialTheme.typography.labelMedium,
-                            color = if (offering) accent else colors.onSurface, maxLines = if (offering && largeText) 2 else 1,
-                            overflow = TextOverflow.Ellipsis)
-                        Text(secondLine, style = MaterialTheme.typography.bodySmall,
-                            color = if (connected || lost) accent else colors.onSurfaceVariant,
-                            maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Row(
+                        Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val accent = when {
+                            !lost -> colors.primary
+                            colors.surface.luminance() < .5f -> Color(0xFFFFB35F)
+                            else -> Color(0xFF854700)
+                        }
+                        Icon(Icons.Outlined.Tv, null, Modifier.size(20.dp), tint = accent)
+                        Column(Modifier.weight(1f, fill = false)) {
+                            Text(firstLine, style = MaterialTheme.typography.labelMedium,
+                                color = if (offering) accent else colors.onSurface, maxLines = if (offering && largeText) 2 else 1,
+                                overflow = TextOverflow.Ellipsis)
+                            Text(secondLine, style = MaterialTheme.typography.bodySmall,
+                                color = if (connected || lost) accent else colors.onSurfaceVariant,
+                                maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (connected) Icon(
+                            if (!motion && expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
+                            Modifier.size(16.dp).rotate(arrow), tint = colors.onSurfaceVariant,
+                        )
                     }
-                    if (connected) Icon(
-                        if (!motion && expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null,
-                        Modifier.size(16.dp).rotate(arrow), tint = colors.onSurfaceVariant,
-                    )
                 }
             }
-        }
-        TvHeaderPopup(expanded, motion) {
-            when {
-                connected && video != null && menu == TvHeaderMenu.Playback ->
-                    TvPlaybackMenu(video, remote.busy) { onMenu(TvHeaderMenu.Devices) }
-                connected -> TvDevicesMenu(target.name, status, onDisconnect)
-                else -> TvPickerMenu(devices, canDiscover, onConnect)
+            TvHeaderPopup(expanded, motion) {
+                when {
+                    connected && video != null && menu == TvHeaderMenu.Playback ->
+                        TvPlaybackMenu(video, remote.busy) { onMenu(TvHeaderMenu.Devices) }
+                    connected -> TvDevicesMenu(target.name, status, onDisconnect)
+                    else -> TvPickerMenu(devices, canDiscover, onConnect)
+                }
             }
         }
     }

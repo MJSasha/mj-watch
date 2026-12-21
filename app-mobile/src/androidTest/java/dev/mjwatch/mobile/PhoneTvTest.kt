@@ -218,6 +218,10 @@ class PhoneTvTest {
         }
         compose.waitUntil(20000) { compose.onAllNodesWithTag("remote-tv-suggestion").fetchSemanticsNodes().isNotEmpty() }
         capture("01-offer")
+        compose.runOnIdle { model.open(release) }
+        compose.onNodeWithTag("remote-tv-suggestion").assertIsDisplayed()
+        capture("01-detail-offer")
+        compose.runOnIdle { model.page("home") }
         if (args.getString("recordHeader") == "true") Thread.sleep(1800)
         val rightEdge = header.fetchSemanticsNode().boundsInRoot.right
         if (compose.onAllNodesWithText("Выбрать экран").fetchSemanticsNodes().isNotEmpty()) {
@@ -232,7 +236,12 @@ class PhoneTvTest {
         val target = RemotePlaybackService.state.value.target!!
         fun actual() = snapshot(tv.id, target.instance).video
         Assert.assertEquals("idle", actual().status)
-        Assert.assertEquals(rightEdge, header.fetchSemanticsNode().boundsInRoot.right, 1f)
+        val connectedBounds = header.fetchSemanticsNode().boundsInRoot
+        Assert.assertEquals(rightEdge, connectedBounds.right, 1f)
+        if (!largeFont && room == "Гостиная") {
+            Assert.assertTrue("A short TV name keeps the status chip compact",
+                connectedBounds.width / compose.activity.resources.displayMetrics.density < 155)
+        }
         compose.onNodeWithTag("remote-tv-devices-menu").assertDoesNotExist()
         header.performClick()
         compose.onNodeWithTag("remote-tv-devices-menu").assertIsDisplayed()
@@ -297,13 +306,21 @@ class PhoneTvTest {
             compose.runOnIdle { model.page("home") }
             waitForText("· играет")
             capture("08-join")
-            header.performClick()
+            compose.runOnIdle { model.page("search") }
+            waitForText("· играет")
+            capture("08-search-join")
+            compose.runOnIdle { model.open(release, metadata = series) }
+            waitForText("· играет")
+            capture("08-detail-join")
+            compose.onNodeWithTag("detail-cast").performClick()
+            compose.onNodeWithTag("remote-tv-panel").assertDoesNotExist()
             waitFor("One tap rejoins without restarting TV playback") {
                 RemotePlaybackService.state.value.target?.video?.session == original.session &&
                     RemotePlaybackService.state.value.canLaunch
             }
             Assert.assertTrue(actual().position >= beforeJoin.position)
             panel.assertDoesNotExist()
+            compose.runOnIdle { model.page("home") }
 
             java.net.URL("http://127.0.0.1:18445/cut").readText()
             try {
@@ -356,7 +373,7 @@ class PhoneTvTest {
         compose.onNodeWithText("Где смотреть?").assertExists()
         proof("09-target-chooser")
         device.pressBack()
-        compose.waitUntil(5000){runCatching {Assert.assertTrue(device.findObject(androidx.test.uiautomator.By.descStartsWith("Где смотреть?")).isFocused);true}.getOrDefault(false)}
+        compose.onNodeWithTag("detail-cast").assertIsFocused()
         Assert.assertNull(RemotePlaybackService.state.value.target)
         compose.onNodeWithTag("detail-cast").performTouchInput {click()}
         compose.waitUntil(10000){compose.onAllNodesWithTag("target-${first.id}").fetchSemanticsNodes().isNotEmpty()}

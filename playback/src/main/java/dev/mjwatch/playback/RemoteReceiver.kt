@@ -4,6 +4,7 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import dev.mjwatch.core.*
 import kotlinx.coroutines.*
 import okhttp3.HttpUrl
@@ -17,12 +18,17 @@ object RemoteReceiver {
     private var connection:Pair<String,String>?=null
     private var registered=false
     private var foreground:WeakReference<Activity>?=null
+    private var foregroundHandoffUntil = 0L
     fun start(app:Application,config:Config) {
         if(!registered) {
             registered=true
             app.registerActivityLifecycleCallbacks(object:Application.ActivityLifecycleCallbacks {
                 override fun onActivityResumed(a:Activity){foreground=WeakReference(a)}
-                override fun onActivityPaused(a:Activity){if(foreground?.get()===a)foreground=null}
+                override fun onActivityPaused(a: Activity) {
+                    if (foreground?.get() !== a) return
+                    foreground = null
+                    foregroundHandoffUntil = SystemClock.elapsedRealtime() + 2_000L
+                }
                 override fun onActivityCreated(a:Activity,b:Bundle?){}
                 override fun onActivityStarted(a:Activity){}
                 override fun onActivityStopped(a:Activity){}
@@ -43,9 +49,16 @@ object RemoteReceiver {
                         withContext(Dispatchers.IO){api.authorized("devices/self/profile","PUT",JSONObject().put("type","tv"))}
                         instance=withContext(Dispatchers.IO){api.authorized("remote/receiver/open","POST")}.getString("instance")
                     }
+                    val ready = foreground?.get() != null
+                    val requestedAt = SystemClock.elapsedRealtime()
+                    // Android pauses the catalog activity before it resumes the player.
+                    // Keep the last heartbeat during that gap and dispatch only once an activity is foreground.
+                    if (!ready && requestedAt < foregroundHandoffUntil) {
+                        delay(minOf(200L, foregroundHandoffUntil - requestedAt))
+                        continue
+                    }
                     val observed=PlaybackActivity.remoteVideo() ?: failure ?: RemoteVideo()
-                    val requestedAt=android.os.SystemClock.elapsedRealtime()
-                    val result=withContext(Dispatchers.IO){api.authorized("remote/receiver","POST",JSONObject().put("instance",instance).put("ack",ack).put("ready",foreground?.get()!=null).put("state",observed.json()))}
+                    val result=withContext(Dispatchers.IO){api.authorized("remote/receiver","POST",JSONObject().put("instance",instance).put("ack",ack).put("ready",ready).put("state",observed.json()))}
                     val expiresAt=requestedAt+result.optLong("commandTtlMs").coerceIn(0,8000)
                     val command=result.optJSONObject("command")
                     val id=command?.optString("id").orEmpty()

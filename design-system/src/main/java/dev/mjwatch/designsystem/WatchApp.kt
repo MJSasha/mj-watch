@@ -437,11 +437,12 @@ typealias WatchStartup = @Composable (
             val headerRemote = remoteState.takeIf {
                 canDiscoverTv && (it.profileKey == state.config.profileKey || it.profileKey.isEmpty())
             } ?: RemotePlaybackState()
+            val showTvHeader = !tv && page in setOf("home", "search", "detail")
             val availableTvs = rememberAvailableTvs(state.config, model.secrets,
-                canDiscoverTv && startupSettled && (tvSuggestions || page == "detail"))
+                canDiscoverTv && showTvHeader && (tvSuggestions || page == "detail"))
+            val headerTvs = if (page == "search") availableTvs.filter { it.remotePlaybackActive } else availableTvs
             val remoteUiScope = rememberCoroutineScope()
             val lostTv = headerRemote.target?.takeIf { !headerRemote.connected && !headerRemote.busy }
-            val showTvHeader = !tv && page in setOf("home", "search", "detail")
             val disconnectedMessage = appText(R.string.watch_tv_header_disconnected)
             fun dismissTvDisconnectMessage() {
                 snackbar.currentSnackbarData?.takeIf { it.visuals.message == disconnectedMessage }?.dismiss()
@@ -455,8 +456,8 @@ typealias WatchStartup = @Composable (
             LaunchedEffect(lostTv?.id) { if (lostTv != null) tvMenu = null }
             val tvHeader: @Composable (Boolean) -> Unit = { onArtwork ->
                 TvHeaderButton(
-                    remote = headerRemote, devices = availableTvs, detail = page == "detail",
-                    offer = page == "home" && tvSuggestions && startupSettled && !exitRequested && !updateDialogVisible,
+                    remote = headerRemote, devices = headerTvs, detail = page == "detail",
+                    offer = tvSuggestions && startupSettled && !exitRequested && !updateDialogVisible,
                     onArtwork = onArtwork, menu = tvMenu, onMenu = { tvMenu = it }, canDiscover = canDiscoverTv,
                     maxButtonWidth = (width - if (page == "home") 192 else 150).dp,
                     onConnect = { target ->

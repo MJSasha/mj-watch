@@ -27,7 +27,10 @@ class TalkBackFocusTest {
             for(i in 0 until root.childCount)find(root.getChild(i),predicate)?.let {return it}
             return null
         }
-        fun isCast(node:AccessibilityNodeInfo)=node.isClickable&&find(node){it.contentDescription?.toString()?.startsWith("Где смотреть?")==true}!=null
+        fun isCast(node: AccessibilityNodeInfo) = node.isClickable && find(node) {
+            it.contentDescription?.toString()?.startsWith("Где смотреть?") == true ||
+                it.text?.toString()?.contains("Выбрать экран") == true
+        } != null
         fun await(message:String,predicate:(AccessibilityNodeInfo)->Boolean):AccessibilityNodeInfo {
             val until=SystemClock.uptimeMillis()+15000
             while(SystemClock.uptimeMillis()<until) {
