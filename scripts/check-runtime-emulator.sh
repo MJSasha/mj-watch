@@ -36,7 +36,7 @@ trap 'record_runtime_exit "$?"' EXIT
 echo "Emulator ready at $(date -u +%FT%TZ)"
 
 if [ "$module" = core ]; then
-    ./gradlew --profile --build-cache :core:connectedDebugAndroidTest :app-mobile:assembleDebug :app-mobile:assembleDebugAndroidTest
+    ./gradlew --profile --build-cache :core:connectedDebugAndroidTest :design-system:connectedDebugAndroidTest :app-mobile:assembleDebug :app-mobile:assembleDebugAndroidTest
     bash scripts/check-offline-emulator.sh
 else
     case "$module" in
