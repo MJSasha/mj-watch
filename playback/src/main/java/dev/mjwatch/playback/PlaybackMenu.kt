@@ -236,7 +236,8 @@ internal fun createPlaybackMenu(
         val matchParent = ViewGroup.LayoutParams.MATCH_PARENT
         setLayout(matchParent, matchParent)
         val motionEnabled = ValueAnimator.areAnimatorsEnabled()
-        setWindowAnimations(if (motionEnabled) R.style.PlaybackMenuWindowMotion else 0)
+        // The activity restores TV controls and focus as soon as the dialog is dismissed.
+        setWindowAnimations(if (motionEnabled && !tv) R.style.PlaybackMenuWindowMotion else 0)
         val content = decorView.findViewById<FrameLayout>(android.R.id.content)
         val menu = content.getChildAt(0)
         val sheet = FrameLayout(themed).apply {

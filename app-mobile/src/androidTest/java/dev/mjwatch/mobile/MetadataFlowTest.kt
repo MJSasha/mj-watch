@@ -73,6 +73,8 @@ class MetadataFlowTest {
     compose.runOnIdle { state.update { it.copy(metadata = listOf(item), busy = false) } }
     compose.onNode(hasText("Каталог") and isSelectable()).assertIsDisplayed()
     Assert.assertEquals(loadingTop.value, list.getUnclippedBoundsInRoot().top.value, 1f)
+    compose.runOnIdle { state.update { it.copy(metadata = emptyList()) } }
+    Assert.assertEquals(loadingTop.value, list.getUnclippedBoundsInRoot().top.value, 1f)
  }
  @Test fun heroArtworkShowsSkeletonUntilTheImageArrives() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()

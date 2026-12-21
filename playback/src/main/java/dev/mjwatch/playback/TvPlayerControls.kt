@@ -4,8 +4,6 @@ package dev.mjwatch.playback
 import dev.mjwatch.core.appText
 import dev.mjwatch.core.SegmentKind
 import dev.mjwatch.core.SkipSegment
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 
 import android.os.SystemClock
@@ -17,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -39,15 +36,12 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
 
@@ -95,6 +89,7 @@ import kotlinx.coroutines.delay
     val splash=updateTransition(startup,label="Playback splash")
     val splashBlocking=startup!=null||splash.currentState!=null
     val blockingStatus=splashBlocking||status!=null&&!status.compact
+    val chromeVisible=visible&&!blockingStatus&&!modal
     val blocked=splashBlocking||modal||remote.preview!=null||status!=null
     val currentBlocked by rememberUpdatedState(blocked)
     val currentIndex by rememberUpdatedState(episodeIndex)
@@ -110,7 +105,6 @@ import kotlinx.coroutines.delay
     val markedTail by rememberUpdatedState(skipSegments.any {it.kind==SegmentKind.OUTRO||it.kind==SegmentKind.PREVIEW})
     val selectEpisode by rememberUpdatedState(onEpisode)
     val latestAdvanceAfterCredits by rememberUpdatedState(advanceAfterCredits)
-    var footerHeight by remember { mutableIntStateOf(0) }
     fun interact() {remote.interact(now())}
     fun openPanel(target:FocusRequester,action:()->Unit) {
         requestedFocus=target
@@ -171,7 +165,6 @@ import kotlinx.coroutines.delay
             // Projector firmware may start in touch mode even when controlled by a D-pad.
             inputMode.requestInputMode(InputMode.Keyboard)
             if(restoreModalFocus) {
-                withFrameNanos {}
                 restoreModalFocus=false
                 if(visible&&ready&&currentIndex==modalEpisodeIndex&&navigationVersion==modalNavigationVersion) {
                     if(prompt==null||requestedFocus!=promptFocus)requestedFocus=modalReturn
@@ -233,10 +226,10 @@ import kotlinx.coroutines.delay
                 true
             } else false
         }.then(controlFocus(rootFocus)).focusable()) {
-            if(!splashBlocking) PlayerChrome(visible && !blockingStatus,Modifier.align(Alignment.TopCenter).alpha(if (modal) 0f else 1f)) {
+            if(chromeVisible) Box(Modifier.align(Alignment.TopCenter)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=28.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)) {
-                    IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel;down=if(ready)playFocus else FocusRequester.Cancel}.tvPlayerFocus(!modal),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
+                    IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel;down=if(ready)playFocus else FocusRequester.Cancel}.tvPlayerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
                     PlayerHeader(title,episodeLabel,Modifier.weight(1f),partyLabel)
                     if(ready) {
                         @Composable fun headerButton(target:FocusRequester,activate:()->Unit)=Modifier.then(controlFocus(target))
@@ -253,7 +246,7 @@ import kotlinx.coroutines.delay
                                     }
                                     else -> false
                                 }
-                            }.tvPlayerFocus(!modal)
+                            }.tvPlayerFocus()
                         val openEpisodes = { interact(); openPanel(episodesFocus, onEpisodes) }
                         val openTracks = { interact(); openPanel(tracksFocus, onTracks) }
                         val openAudio = { interact(); openPanel(audioFocus, onAudio) }
@@ -291,82 +284,83 @@ import kotlinx.coroutines.delay
                 PartyPresence(partyLabel, Modifier.align(Alignment.TopStart).statusBarsPadding()
                     .padding(horizontal=28.dp, vertical=16.dp))
             }
-            if(!splashBlocking) PlayerChrome(visible && ready && !blockingStatus,Modifier.align(Alignment.BottomCenter).alpha(if (modal) 0f else 1f)) {
-                Box(contentAlignment=Alignment.BottomCenter) {
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(.38f).background(Brush.verticalGradient(0f to Color.Transparent,.55f to Color(0x44000000),1f to Color(0xAA000000))))
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding()
-                        .onSizeChanged { footerHeight = it.height }.padding(horizontal=44.dp,vertical=34.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
-                    val shown=remote.preview ?: position
-                    Row(Modifier.fillMaxWidth().testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Text(playerTime(shown,duration),fontSize=12.sp,modifier=Modifier.widthIn(min=40.dp).testTag("player-position"))
-                    Slider(value=shown.toFloat().coerceIn(0f,duration.coerceAtLeast(1).toFloat()),onValueChange={remote.previewSeek(it.toLong(),duration,0,0,0);interact()},onValueChangeFinished={remote.confirmSeek()?.let {player()?.seekTo(it)};interact()},valueRange=0f..duration.coerceAtLeast(1).toFloat(),enabled=seekable&&duration>0,
-                        modifier=Modifier.weight(1f).height(48.dp).testTag("player-timeline").describeSkipSegments(episodeSegments,duration).then(controlFocus(timelineFocus)).onFocusChanged {timelineFocused=it.isFocused;if(!it.hasFocus)remote.cancelSeek()}.onPreviewKeyEvent {event ->
-                            val down=event.type==KeyEventType.KeyDown
-                            when(event.nativeKeyEvent.keyCode) {
-                                AndroidKey.KEYCODE_DPAD_LEFT,AndroidKey.KEYCODE_DPAD_RIGHT -> {
-                                    if(down) {repeats=event.nativeKeyEvent.repeatCount;remote.previewSeek(position,duration,if(event.nativeKeyEvent.keyCode==AndroidKey.KEYCODE_DPAD_LEFT)-1 else 1,repeats,10_000);interact()} else repeats=0
-                                    true
+            if (chromeVisible && ready) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.38f)
+                    .background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color(0x44000000), 1f to Color(0xAA000000))))
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+                if (prompt != null) {
+                    val next = prompt == "next"
+                    val offer = remote.skip.offer
+                    val actionLabel = if (next) appText(R.string.player_next_episode) else offer?.segment?.kind?.action
+                    if (actionLabel != null) {
+                        val remaining = if (next) {
+                            (NextEpisodeDelayMs - remote.nextElapsed).takeIf { preferences.getBoolean("auto-next",true) }
+                        } else offer?.remainingMs
+                        PlaybackPrompt(
+                            actionLabel, remaining,
+                            Modifier.align(Alignment.End)
+                                .padding(start=28.dp, end=28.dp, bottom=if (chromeVisible && ready) 0.dp else 28.dp),
+                            skipModifier=Modifier.testTag("player-prompt").then(controlFocus(promptFocus))
+                                .focusProperties { right=stayFocus; left=FocusRequester.Cancel },
+                            cancelModifier=Modifier.testTag("player-skip-cancel").then(controlFocus(stayFocus))
+                                .focusProperties { left=promptFocus; right=FocusRequester.Cancel },
+                            tv=true,
+                            cancelLabel=if (next) appText(R.string.player_stay) else appText(R.string.player_cancel_skip),
+                            onSkip={
+                                interact()
+                                if (next) onEpisode(episodeIndex+1)
+                                else {
+                                    player()?.let { remote.skip.seek(it) { advanceAfterCredits(false) } }
+                                    focusPlayback()
                                 }
-                                AndroidKey.KEYCODE_DPAD_CENTER,AndroidKey.KEYCODE_ENTER,AndroidKey.KEYCODE_NUMPAD_ENTER -> {if(down&&event.nativeKeyEvent.repeatCount==0)remote.confirmSeek()?.let {player()?.seekTo(it)};true}
-                                AndroidKey.KEYCODE_DPAD_UP -> {if(down) {remote.cancelSeek();onVisibility(false)};true}
-                                AndroidKey.KEYCODE_DPAD_DOWN -> {if(down) {remote.cancelSeek();playFocus.requestFocus()};true}
-                                else -> false
-                            }
-                        },thumb={},track={
-                            PlayerTimelineTrack(shown,duration,episodeSegments,bufferedPosition,focused=timelineFocused&&!modal)
-                        })
-                        Text(playerTime(duration,shown),fontSize=12.sp,color=Color(0xFFF4F4FA),modifier=Modifier.widthIn(min=40.dp).testTag("player-duration"))
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                        @Composable fun buttonModifier(target:FocusRequester=remember {FocusRequester()})=Modifier.size(48.dp).then(controlFocus(target))
-                            .focusProperties {up=if(seekable)timelineFocus else backFocus;down=FocusRequester.Cancel}
-                            .onPreviewKeyEvent {event ->
-                                if(event.nativeKeyEvent.keyCode!=AndroidKey.KEYCODE_DPAD_UP) false else {
-                                    if(event.type==KeyEventType.KeyDown) {
-                                        val above=if(seekable&&duration>0)timelineFocus else backFocus
-                                        above.requestFocus()
-                                    }
-                                    true
-                                }
-                            }.tvPlayerFocus(!modal)
-                        if(episodes.size>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.testTag("player-previous-episode").focusProperties {left=FocusRequester.Cancel}.then(buttonModifier()),onClick={interact();onEpisode(episodeIndex-1)}) {Icon(Icons.Rounded.SkipPrevious,appText(R.string.player_previous_episode))}
-                        IconButton(modifier=Modifier.focusProperties {if(episodeIndex<=0)left=FocusRequester.Cancel}.then(buttonModifier()),enabled=seekable,onClick={interact();seek(-1)}) {Icon(Icons.Rounded.Replay10,appText(R.string.player_seek_back_ten))}
-                        IconButton(onClick={interact();player()?.let {if(it.playWhenReady)it.pause() else it.play()}},modifier=Modifier.size(width=52.dp,height=48.dp).testTag("player-play").then(buttonModifier(playFocus))) {Icon(if(playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,if(playing) appText(R.string.player_pause) else appText(R.string.player_play),Modifier.size(24.dp))}
-                        IconButton(modifier=buttonModifier(),enabled=seekable,onClick={interact();seek(1)}) {Icon(Icons.Rounded.Forward10,appText(R.string.player_seek_forward_ten))}
-                        if(episodes.size>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodes.lastIndex,modifier=Modifier.testTag("player-next-episode").then(buttonModifier()),onClick={interact();onEpisode(episodeIndex+1)}) {Icon(Icons.Rounded.SkipNext,appText(R.string.player_next_episode))}
-                    }
+                            },
+                            onCancel={dismissPrompt()},
+                        )
                     }
                 }
-            }
-            if (prompt != null) {
-                val next = prompt == "next"
-                val offer = remote.skip.offer
-                val actionLabel = if (next) appText(R.string.player_next_episode) else offer?.segment?.kind?.action
-                if (actionLabel != null) {
-                    val bottom = if (visible && ready) with(LocalDensity.current) { footerHeight.toDp() } else 28.dp
-                    val remaining = if (next) {
-                        (NextEpisodeDelayMs - remote.nextElapsed).takeIf { preferences.getBoolean("auto-next",true) }
-                    } else offer?.remainingMs
-                    PlaybackPrompt(
-                        actionLabel, remaining,
-                        Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                            .padding(start=28.dp, end=28.dp, bottom=bottom),
-                        skipModifier=Modifier.testTag("player-prompt").then(controlFocus(promptFocus))
-                            .focusProperties { right=stayFocus; left=FocusRequester.Cancel },
-                        cancelModifier=Modifier.testTag("player-skip-cancel").then(controlFocus(stayFocus))
-                            .focusProperties { left=promptFocus; right=FocusRequester.Cancel },
-                        tv=true,
-                        cancelLabel=if (next) appText(R.string.player_stay) else appText(R.string.player_cancel_skip),
-                        onSkip={
-                            interact()
-                            if (next) onEpisode(episodeIndex+1)
-                            else {
-                                player()?.let { remote.skip.seek(it) { advanceAfterCredits(false) } }
-                                focusPlayback()
-                            }
-                        },
-                        onCancel={dismissPrompt()},
-                    )
+                if (chromeVisible && ready) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal=44.dp,vertical=34.dp)) {
+                        val shown=remote.preview ?: position
+                        Row(Modifier.fillMaxWidth().testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            PlayerTimeLabel(shown, duration, Modifier.testTag("player-position"))
+                            Slider(value=shown.toFloat().coerceIn(0f,duration.coerceAtLeast(1).toFloat()),onValueChange={remote.previewSeek(it.toLong(),duration,0,0,0);interact()},onValueChangeFinished={remote.confirmSeek()?.let {player()?.seekTo(it)};interact()},valueRange=0f..duration.coerceAtLeast(1).toFloat(),enabled=seekable&&duration>0,
+                                modifier=Modifier.weight(1f).height(48.dp).testTag("player-timeline").describeSkipSegments(episodeSegments,duration).then(controlFocus(timelineFocus)).onFocusChanged {timelineFocused=it.isFocused;if(!it.hasFocus)remote.cancelSeek()}.onPreviewKeyEvent {event ->
+                                    val down=event.type==KeyEventType.KeyDown
+                                    when(event.nativeKeyEvent.keyCode) {
+                                        AndroidKey.KEYCODE_DPAD_LEFT,AndroidKey.KEYCODE_DPAD_RIGHT -> {
+                                            if(down) {repeats=event.nativeKeyEvent.repeatCount;remote.previewSeek(position,duration,if(event.nativeKeyEvent.keyCode==AndroidKey.KEYCODE_DPAD_LEFT)-1 else 1,repeats,10_000);interact()} else repeats=0
+                                            true
+                                        }
+                                        AndroidKey.KEYCODE_DPAD_CENTER,AndroidKey.KEYCODE_ENTER,AndroidKey.KEYCODE_NUMPAD_ENTER -> {if(down&&event.nativeKeyEvent.repeatCount==0)remote.confirmSeek()?.let {player()?.seekTo(it)};true}
+                                        AndroidKey.KEYCODE_DPAD_UP -> {if(down) {remote.cancelSeek();onVisibility(false)};true}
+                                        AndroidKey.KEYCODE_DPAD_DOWN -> {if(down) {remote.cancelSeek();playFocus.requestFocus()};true}
+                                        else -> false
+                                    }
+                                },thumb={},track={
+                                    PlayerTimelineTrack(shown,duration,episodeSegments,bufferedPosition,focused=timelineFocused&&!modal)
+                                })
+                            PlayerTimeLabel(duration, shown, Modifier.testTag("player-duration"), Color(0xFFF4F4FA))
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                            @Composable fun buttonModifier(target:FocusRequester=remember {FocusRequester()})=Modifier.size(48.dp).then(controlFocus(target))
+                                .focusProperties {up=if(seekable)timelineFocus else backFocus;down=FocusRequester.Cancel}
+                                .onPreviewKeyEvent {event ->
+                                    if(event.nativeKeyEvent.keyCode!=AndroidKey.KEYCODE_DPAD_UP) false else {
+                                        if(event.type==KeyEventType.KeyDown) {
+                                            val above=if(seekable&&duration>0)timelineFocus else backFocus
+                                            above.requestFocus()
+                                        }
+                                        true
+                                    }
+                                }.tvPlayerFocus()
+                            if(episodes.size>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.testTag("player-previous-episode").focusProperties {left=FocusRequester.Cancel}.then(buttonModifier()),onClick={interact();onEpisode(episodeIndex-1)}) {Icon(Icons.Rounded.SkipPrevious,appText(R.string.player_previous_episode))}
+                            IconButton(modifier=Modifier.focusProperties {if(episodeIndex<=0)left=FocusRequester.Cancel}.then(buttonModifier()),enabled=seekable,onClick={interact();seek(-1)}) {Icon(Icons.Rounded.Replay10,appText(R.string.player_seek_back_ten))}
+                            IconButton(onClick={interact();player()?.let {if(it.playWhenReady)it.pause() else it.play()}},modifier=Modifier.size(width=52.dp,height=48.dp).testTag("player-play").then(buttonModifier(playFocus))) {Icon(if(playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,if(playing) appText(R.string.player_pause) else appText(R.string.player_play),Modifier.size(24.dp))}
+                            IconButton(modifier=buttonModifier(),enabled=seekable,onClick={interact();seek(1)}) {Icon(Icons.Rounded.Forward10,appText(R.string.player_seek_forward_ten))}
+                            if(episodes.size>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodes.lastIndex,modifier=Modifier.testTag("player-next-episode").then(buttonModifier()),onClick={interact();onEpisode(episodeIndex+1)}) {Icon(Icons.Rounded.SkipNext,appText(R.string.player_next_episode))}
+                        }
+                    }
                 }
             }
             PlaybackSplash(splash,title,artwork,tv=true,metrics=metrics,progress=progress,onRetry=onRetry,onCancel=onBack,onAudioRecovery=onAudio)
@@ -395,17 +389,16 @@ import kotlinx.coroutines.delay
 }
 
 /** Draw inside the 48 dp target so the single focus outline cannot be clipped. */
-@Composable private fun Modifier.tvPlayerFocus(showFocus:Boolean):Modifier {
+@Composable private fun Modifier.tvPlayerFocus():Modifier {
     var focused by remember {mutableStateOf(false)}
-    val focusAlpha by animateFloatAsState(if (focused && showFocus) 1f else 0f, tween(100), label = "player focus")
     return this.onFocusChanged {focused=it.isFocused}.drawBehind {
-        if (focusAlpha > 0f) {
+        if (focused) {
             val inset=2.dp.toPx()
             val origin=Offset(inset,inset)
             val bounds=Size(size.width-2*inset,size.height-2*inset)
             val radius=CornerRadius(11.dp.toPx())
-            drawRoundRect(Color(0xFF2A303A).copy(alpha = .4f * focusAlpha),origin,bounds,radius)
-            drawRoundRect(Color(0xFFF4F4FA).copy(alpha = focusAlpha),origin,bounds,radius,style=Stroke(1.5.dp.toPx()))
+            drawRoundRect(Color(0xFF2A303A).copy(alpha = .4f),origin,bounds,radius)
+            drawRoundRect(Color(0xFFF4F4FA),origin,bounds,radius,style=Stroke(1.5.dp.toPx()))
         }
     }
 }

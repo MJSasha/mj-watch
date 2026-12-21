@@ -351,7 +351,7 @@ internal fun createPlaybackEpisodesMenu(
             }
         }
         setLayout(-1, -1)
-        setWindowAnimations(if (ValueAnimator.areAnimatorsEnabled()) R.style.PlaybackMenuWindowMotion else 0)
+        setWindowAnimations(if (motionEnabled && !tv) R.style.PlaybackMenuWindowMotion else 0)
         WindowCompat.getInsetsController(this, decorView).hide(WindowInsetsCompat.Type.systemBars())
     }
     ViewCompat.setOnApplyWindowInsetsListener(page) { _, insets ->

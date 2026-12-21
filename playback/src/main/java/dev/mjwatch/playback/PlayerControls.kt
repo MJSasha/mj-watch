@@ -58,11 +58,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 private const val TapSeekWindowMs = 700L
 private const val TapSeekStepSeconds = 10L
 
-private data class TapSeekFeedback(val forward: Boolean, val seconds: Long, val uptimeMillis: Long)
+private data class TapSeekFeedback(val forward: Boolean, val distanceMs: Long, val uptimeMillis: Long) {
+    val seconds get() = distanceMs / 1000
+}
 
 internal val PlayerMint=Color(0xFF31F5C8)
 @Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={},partyLabel:String?=null,onAudio:()->Unit=onTracks) {
@@ -134,11 +137,15 @@ internal val PlayerMint=Color(0xFF31F5C8)
         val current = player()
         if (current != null && current.isCurrentMediaItemSeekable && current.duration > 0 && !externalPanel) touch {
             val delta = TapSeekStepSeconds * if (forward) 1000L else -1000L
-            val target = (current.currentPosition + delta).coerceIn(0L, current.duration)
-            current.seekTo(target)
-            if (!scrubbing) position = target
-            val previous = seekFeedback?.seconds?.takeIf { canExtendSeek(forward, uptimeMillis) } ?: 0L
-            seekFeedback = TapSeekFeedback(forward, previous + TapSeekStepSeconds, uptimeMillis)
+            val durationMs = current.duration
+            val start = current.currentPosition.coerceIn(0L, durationMs)
+            val target = (start + delta).coerceIn(0L, durationMs)
+            if (target != start) {
+                current.seekTo(target)
+                if (!scrubbing) position = target
+            }
+            val previous = seekFeedback?.distanceMs?.takeIf { canExtendSeek(forward, uptimeMillis) } ?: 0L
+            seekFeedback = TapSeekFeedback(forward, previous + abs(target - start), uptimeMillis)
         }
     }
     MaterialTheme(colorScheme=darkColorScheme(primary=PlayerMint,onPrimary=Color(0xFF161622),surface=Color(0xFF222232),onSurface=Color(0xFFF4F4FA))) {
@@ -166,7 +173,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navigationBarsPadding()
                         .onSizeChanged { footerHeight = it.height }.padding(horizontal=28.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth().testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                            Text(playerTime(position,duration),fontSize=12.sp,modifier=Modifier.widthIn(min=40.dp).testTag("player-position"))
+                            PlayerTimeLabel(position, duration, Modifier.testTag("player-position"))
                             Slider(
                                 value=position.toFloat().coerceIn(0f,duration.coerceAtLeast(1).toFloat()),
                                 onValueChange={scrubbing=true;position=it.toLong();interaction++},
@@ -178,7 +185,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                                 thumb={},
                                 track={PlayerTimelineTrack(position,duration,segments,bufferedPosition)},
                             )
-                            Text(playerTime(duration,position),fontSize=12.sp,color=Color(0xFFB6BACD),modifier=Modifier.widthIn(min=40.dp).testTag("player-duration"))
+                            PlayerTimeLabel(duration, position, Modifier.testTag("player-duration"), Color(0xFFB6BACD))
                         }
                         FlowRow(Modifier.fillMaxWidth().testTag("player-controls-actions"),horizontalArrangement=Arrangement.SpaceBetween,verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
@@ -221,7 +228,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     }
                 }
             }
-            seekFeedback?.let { feedback ->
+            seekFeedback?.takeIf { it.seconds > 0 }?.let { feedback ->
                 TapSeekIndicator(
                     feedback,
                     modifier = Modifier.align(if (feedback.forward) Alignment.CenterEnd else Alignment.CenterStart)
@@ -351,7 +358,7 @@ internal fun PartyPresence(label: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun PlayerChrome(visible: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    // Let the TV return focus to the video as the controls fade out.
+    // Remove outgoing controls from focus and accessibility while they fade.
     val exiting = if (visible) Modifier else Modifier
         .focusProperties { canFocus = false }
         .clearAndSetSemantics { hideFromAccessibility() }

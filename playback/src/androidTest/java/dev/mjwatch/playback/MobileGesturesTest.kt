@@ -211,11 +211,25 @@ class MobileGesturesTest {
         compose.runOnIdle {assertEquals(0L,position);position=96_000}
         video.performTouchInput {advanceEventTime(400);doubleClick(Offset(width*.8f,height*.5f))}
         compose.runOnIdle {assertEquals(100_000L,position);seekable=false}
-        compose.onNodeWithTag("seek-forward-feedback").assertIsDisplayed()
+        compose.onNodeWithTag("seek-forward-feedback")
+            .assertContentDescriptionEquals(appText(R.string.player_seek_feedback_forward, 4))
         compose.mainClock.advanceTimeBy(1000)
         compose.onNodeWithTag("seek-forward-feedback").assertDoesNotExist()
         video.performTouchInput {advanceEventTime(400);doubleClick(Offset(width*.2f,height*.5f))}
         compose.runOnIdle {assertEquals(100_000L,position)}
+    }
+
+    @Test fun seekingPastTheStartDoesNotShowDistance() {
+        position = 0L
+        compose.setContent { PlayerControls({ player }, "Test", shown, true, false, null, {}, { shown = it }, {}, {}, {}) }
+        compose.onNodeWithTag("player-gestures").performTouchInput {
+            val back = Offset(width * .2f, height * .5f)
+            doubleClick(back)
+            advanceEventTime(90)
+            click(back)
+        }
+        compose.runOnIdle { assertEquals(0L, position); assertTrue(shown) }
+        compose.onNodeWithTag("seek-back-feedback").assertDoesNotExist()
     }
 
     @Test fun eachTapOnTheActiveSideAddsTenSecondsToTheBurst() {

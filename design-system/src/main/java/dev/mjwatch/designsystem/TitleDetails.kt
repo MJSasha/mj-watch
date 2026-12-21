@@ -8,8 +8,6 @@ import dev.mjwatch.core.appText
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -197,14 +194,7 @@ private fun DetailContent(
         }
     }
     val tabStates = rememberSaveableStateHolder()
-    val tabMotion = if (tv) Modifier.tvPaneEntrance(tab) else {
-        val reveal = remember(id,tab) { Animatable(.76f) }
-        LaunchedEffect(reveal) { reveal.animateTo(1f,tween(durationMillis=180)) }
-        Modifier.graphicsLayer {
-            alpha=reveal.value
-            translationY=(1f-reveal.value)*18.dp.toPx()
-        }
-    }
+    val tabMotion = if (tv) Modifier.tvPaneEntrance(tab) else Modifier
     Box(Modifier.fillMaxSize().then(tabMotion)) {
         tabStates.SaveableStateProvider(tab) {
             when {

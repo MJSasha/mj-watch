@@ -1,12 +1,16 @@
 package dev.mjwatch.playback
 
-import dev.mjwatch.core.SkipSegment
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -15,9 +19,33 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.mjwatch.core.SkipSegment
+
+@Composable
+internal fun PlayerTimeLabel(
+    time: Long,
+    otherTime: Long,
+    modifier: Modifier,
+    color: Color = Color.Unspecified,
+) {
+    val style = LocalTextStyle.current.copy(fontSize = 12.sp, fontFeatureSettings = "tnum")
+    val longest = playerTime(maxOf(time, otherTime)).map { if (it.isDigit()) '0' else it }.joinToString("")
+    Box(Modifier.widthIn(min = 40.dp)) {
+        Text(
+            longest,
+            Modifier.alpha(0f).clearAndSetSemantics { hideFromAccessibility() },
+            maxLines = 1,
+            style = style,
+        )
+        Text(playerTime(time, otherTime), modifier, color = color, maxLines = 1, style = style)
+    }
+}
 
 @Composable
 internal fun Modifier.describeSkipSegments(segments: List<SkipSegment>, duration: Long): Modifier {

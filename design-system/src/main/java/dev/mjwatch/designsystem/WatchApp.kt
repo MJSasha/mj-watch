@@ -42,6 +42,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.*
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
@@ -602,7 +603,7 @@ typealias WatchStartup = @Composable (
                                     } else ServerScreen(state.copy(page="connection-choice"),model,tv,onBack={if(tv) exitRequested=true else model.back()},registerBack={editorBack=it})
                                     "managed-account","managed-devices","managed-pairing"->AccountScreen(state,model,tv,scanQr)
                                     "settings-device"->DeviceSettings(model,tv)
-                                    "settings-storage"->StorageSettings(model)
+                                    "settings-storage"->StorageSettings(model, snackbar)
                                     "settings-backdrop"->VideoBackdropSettings(tv)
                                     "server-users","server-user","server-user-create","server-user-invite","server-user-devices"->UsersScreen(state,model,tv)
                                     "connection-choice","managed-login","server-overview","server-resources","server-tmdb","server-history","server-retention","server-torr","server-prowlarr","server-install","server-maintenance","server-update","server-migration"->ServerScreen(state,model,tv,onBack={
@@ -852,10 +853,17 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
 @Composable private fun TvHomeScreen(s:WatchState,library:WatchModel.LibrarySnapshot?,model:WatchModel,allowAutoFocus:Boolean) {
     val entries=library?.titles.orEmpty()
     var featured by rememberSaveable(s.catalogSection) {mutableStateOf<String?>(null)}
+    var backdropSelection by remember(s.catalogSection) { mutableStateOf(featured) }
+    LaunchedEffect(featured) {
+        if (backdropSelection != featured) {
+            delay(220)
+            backdropSelection = featured
+        }
+    }
     var lastCard by rememberSaveable(s.catalogSection) {mutableStateOf<String?>(null)}
     val restoreCard=remember(s.catalogSection) {lastCard.takeIf {allowAutoFocus}}
     val restoreDemoCard=remember(s.catalogSection) {s.focusKey.takeIf {allowAutoFocus}}
-    val hero=s.catalog.firstOrNull {it.id==featured} ?: entries.firstOrNull {it.metadata?.id==featured}?.metadata ?: s.catalog.firstOrNull()
+    val hero=s.catalog.firstOrNull {it.id==backdropSelection} ?: entries.firstOrNull {it.metadata?.id==backdropSelection}?.metadata ?: s.catalog.firstOrNull()
     val continuing=remember(library) {entries.filter {it.isContinuing(library?.continuingTitleKeys.orEmpty())}}
     val inset=tvUnit(40f)
     val hasCategories=s.config.metadataProvider=="tmdb"||s.config.demo
@@ -885,9 +893,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
     WatchTheme(if(hero!=null||s.config.demo) "dark" else s.config.theme) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             if(hero!=null||s.config.demo) {
-                Crossfade(targetState=hero,animationSpec=tween(220),label="Featured backdrop") {featuredTitle->
-                    Artwork(featuredTitle,s.config,Modifier.fillMaxSize(),backdrop=true,demo=featuredTitle==null&&s.config.demo)
-                }
+                Artwork(hero,s.config,Modifier.fillMaxSize(),backdrop=true,demo=hero==null&&s.config.demo)
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha=.5f)))
                 ArtScrim(Modifier.fillMaxSize(),true);ArtScrim(Modifier.fillMaxSize())
             }
@@ -1157,13 +1163,14 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
         }
     }
     val restoreResult=remember {allowAutoFocus}
-    var releasesTab by rememberSaveable {mutableStateOf(false)}
+    var releasesTab by rememberSaveable {mutableStateOf<Boolean?>(null)}
     val catalogTabLabel=appText(R.string.watch_catalog)
     val releasesTabLabel=appText(R.string.watch_releases)
     val rawSearch=s.config.releaseSearchMode==ReleaseSearchMode.Raw
     val awaitingQuery=s.query.trim().length < if (rawSearch) 1 else 2
-    val catalogPending = !awaitingQuery && s.config.metadataProvider == "tmdb" && s.busy && s.metadata.isEmpty()
-    val showReleases = releasesTab || !catalogPending && s.metadata.isEmpty()
+    val catalogEnabled = s.config.metadataProvider == "tmdb" || s.metadata.isNotEmpty()
+    val catalogPending = !awaitingQuery && catalogEnabled && s.busy && s.metadata.isEmpty()
+    val showReleases = !catalogEnabled || (releasesTab ?: (!catalogPending && s.metadata.isEmpty()))
     val speedCheck = if (showReleases && !s.config.demo) rememberReleaseSpeedCheck(model, s.config, s.query) else null
     LoadReleasePageOnScroll(listState,s.nextReleaseCursor,s.results,
         showReleases&&!s.busy&&!s.loadingMore&&s.failures.isEmpty()) {model.loadMore()}
@@ -1180,14 +1187,10 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
             .focusRequester(fieldFocus).tvFieldNavigation(if(s.query.isNotEmpty()) clearFocus else voiceFocus.takeIf {voiceAvailable}).onFocusChanged {fieldFocused=it.isFocused}.testTag("search-field"),shape=RoundedCornerShape(28.dp))
     Column {
         Spacer(Modifier.height(4.dp))
-        AnimatedVisibility(
-            visible = catalogPending || s.metadata.isNotEmpty(),
-            enter = expandVertically(tween(200), expandFrom = Alignment.Top) + fadeIn(tween(170)),
-            exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(130)),
-        ) {
+        if (catalogEnabled) {
             Box(Modifier.padding(top = 12.dp)) {
-                WatchTabs(listOf(catalogTabLabel, releasesTabLabel), if (releasesTab) releasesTabLabel else catalogTabLabel, tv) {
-                    if ((it == releasesTabLabel) != releasesTab) {
+                WatchTabs(listOf(catalogTabLabel, releasesTabLabel), if (showReleases) releasesTabLabel else catalogTabLabel, tv) {
+                    if ((it == releasesTabLabel) != showReleases) {
                         releasesTab = it == releasesTabLabel
                         if (tv) listState.requestScrollToItem(0)
                     }
@@ -1195,14 +1198,15 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
             }
         }
     }
-    LazyColumn(Modifier.weight(1f).testTag("search-results-viewport").then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup().tvPaneEntrance(releasesTab) else Modifier),
+    LazyColumn(Modifier.weight(1f).testTag("search-results-viewport").then(if(tv) Modifier.focusRequester(resultsFocus).focusGroup().tvPaneEntrance(showReleases) else Modifier),
         state=listState,verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         if (!showReleases && (catalogPending || s.metadata.isNotEmpty())) item(key = "search-catalog-heading") {
             SectionTitle(appText(R.string.watch_search_results))
-            AnimatedVisibility(visible = s.metadata.isNotEmpty() && s.metadataCached,
-                enter = expandVertically(tween(180), expandFrom = Alignment.Top) + fadeIn(tween(150))) {
-                Text(appText(R.string.watch_cached_results))
-            }
+            val cached = s.metadata.isNotEmpty() && s.metadataCached
+            Text(
+                appText(R.string.watch_cached_results),
+                if (cached) Modifier else Modifier.alpha(0f).clearAndSetSemantics { hideFromAccessibility() },
+            )
         }
         if (!awaitingQuery && s.busy && (if (showReleases) s.results.isEmpty() else s.metadata.isEmpty())) item(key = "search-loading") {
             val label = appText(R.string.watch_searching)
@@ -1227,6 +1231,9 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
                 }
             } else Empty(title,hint,tv,appText(R.string.watch_change_query)) {model.search("");fieldFocus.requestFocus();keyboard?.show()}
         }
+        else if (!showReleases && !s.busy && !awaitingQuery && s.metadata.isEmpty()) item {
+            EmptyStateHint(appText(R.string.watch_no_results), appText(R.string.watch_try_a_shorter_title_or_a_different), Icons.Outlined.SearchOff)
+        }
         else if(showReleases&&!s.busy&&s.message.isNotEmpty()&&s.metadata.isEmpty()) item {Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})}
         if(awaitingQuery) item {
             val hint = appText(if (rawSearch) R.string.watch_enter_title_to_search
@@ -1243,7 +1250,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
                 }
             }
         }
-        if(!releasesTab) items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(loadingItem(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        if(!showReleases) items(posterRows,key={it.joinToString {m->m.id}}) {row -> Row(loadingItem(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             row.forEach {m -> Column(Modifier.weight(1f)) {MetadataCard(m,s.config,tv,restoreResult&&s.focusKey==m.id) {keyboard?.hide();model.metadata(m)}}}
             repeat(posterColumns-row.size) {Spacer(Modifier.weight(1f))}
         }}
