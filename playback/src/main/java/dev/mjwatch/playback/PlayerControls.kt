@@ -16,14 +16,16 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,6 +58,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+
+private const val TapSeekWindowMs = 700L
+private const val TapSeekStepSeconds = 10L
+
+private data class TapSeekFeedback(val forward: Boolean, val seconds: Long, val uptimeMillis: Long)
 
 internal val PlayerMint=Color(0xFF31F5C8)
 @Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={},partyLabel:String?=null,onAudio:()->Unit=onTracks) {
@@ -68,16 +76,16 @@ internal val PlayerMint=Color(0xFF31F5C8)
     var position by remember {mutableLongStateOf(0)};var duration by remember {mutableLongStateOf(0)};var playing by remember {mutableStateOf(false)};var ready by remember {mutableStateOf(false)}
     var bufferedPosition by remember { mutableLongStateOf(-1L) }
     var interaction by remember {mutableIntStateOf(0)};var scrubbing by remember {mutableStateOf(false)}
-    var seekForward by remember {mutableStateOf(true)}
     val seekOpacity = remember { Animatable(1f) }
-    var seekFeedback by remember {mutableStateOf("")}
-    var seekInteraction by remember {mutableIntStateOf(0)}
-    LaunchedEffect(seekInteraction) {
-        if (seekFeedback.isEmpty()) return@LaunchedEffect
+    var seekFeedback by remember(episodeIndex, externalPanel, splashBlocking) {
+        mutableStateOf<TapSeekFeedback?>(null)
+    }
+    LaunchedEffect(seekFeedback) {
+        if (seekFeedback == null) return@LaunchedEffect
         seekOpacity.snapTo(1f)
-        delay(400)
+        delay(TapSeekWindowMs)
         seekOpacity.animateTo(0f, tween(125, easing = CubicBezierEasing(.23f, 1f, .32f, 1f)))
-        seekFeedback = ""
+        seekFeedback = null
     }
     LaunchedEffect(Unit) {while(true) {player()?.let {p->if(!scrubbing) position=p.currentPosition;duration=p.duration.coerceAtLeast(0);bufferedPosition=p.bufferedPosition;playing=p.playWhenReady;ready=p.playbackState==Player.STATE_READY||p.duration>0};delay(250)}}
     val preferences=LocalContext.current.getSharedPreferences("playback-preferences",0)
@@ -115,18 +123,30 @@ internal val PlayerMint=Color(0xFF31F5C8)
     }
     LaunchedEffect(visible,playing,interaction,keepVisible,externalPanel,status) {if(visible&&playing&&status==null&&!keepVisible&&!externalPanel) {delay(4000);onVisibility(false)}}
     fun touch(block:()->Unit) {interaction++;block()}
+    fun canExtendSeek(forward: Boolean, uptimeMillis: Long): Boolean =
+        seekFeedback?.let { it.forward == forward && uptimeMillis - it.uptimeMillis in 0..TapSeekWindowMs } == true
+
+    val toggleControls by rememberUpdatedState {
+        seekFeedback = null
+        touch { onVisibility(keepVisible || !visible) }
+    }
+    val tapSeek by rememberUpdatedState { forward: Boolean, uptimeMillis: Long ->
+        val current = player()
+        if (current != null && current.isCurrentMediaItemSeekable && current.duration > 0 && !externalPanel) touch {
+            val delta = TapSeekStepSeconds * if (forward) 1000L else -1000L
+            val target = (current.currentPosition + delta).coerceIn(0L, current.duration)
+            current.seekTo(target)
+            if (!scrubbing) position = target
+            val previous = seekFeedback?.seconds?.takeIf { canExtendSeek(forward, uptimeMillis) } ?: 0L
+            seekFeedback = TapSeekFeedback(forward, previous + TapSeekStepSeconds, uptimeMillis)
+        }
+    }
     MaterialTheme(colorScheme=darkColorScheme(primary=PlayerMint,onPrimary=Color(0xFF161622),surface=Color(0xFF222232),onSurface=Color(0xFFF4F4FA))) {
         CompositionLocalProvider(LocalContentColor provides Color(0xFFF4F4FA)) {Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().testTag("player-gestures").then(if(!visible&&!splashBlocking)Modifier.semantics {onClick(label=appText(R.string.player_show_controls)){onVisibility(true);true}} else Modifier).pointerInput(visible,externalPanel,keepVisible,splashBlocking) {
-                if(splashBlocking)return@pointerInput
-                detectTapGestures(onTap={touch {onVisibility(keepVisible||!visible)}},onDoubleTap={offset->
-                    val p=player()
-                    if(p!=null&&p.isCurrentMediaItemSeekable&&p.duration>0&&!externalPanel) touch {
-                        val forward=offset.x>=size.width/2
-                        p.seekTo((p.currentPosition+if(forward)10_000 else -10_000).coerceIn(0,p.duration))
-                        seekForward=forward;seekFeedback=if(forward) appText(R.string.player_seek_feedback_forward_ten) else appText(R.string.player_seek_feedback_back_ten);seekInteraction++
-                    }
-                })
+            Box(Modifier.fillMaxSize().testTag("player-gestures").then(if(!visible&&!splashBlocking)Modifier.semantics {onClick(label=appText(R.string.player_show_controls)){onVisibility(true);true}} else Modifier).pointerInput(episodeIndex, externalPanel, splashBlocking) {
+                if (!splashBlocking) detectPlayerTaps(::canExtendSeek, { forward, time -> tapSeek(forward, time) }) {
+                    toggleControls()
+                }
             })
             if(!splashBlocking) PlayerChrome(visible,Modifier.align(Alignment.TopCenter).alpha(if (externalPanel) 0f else 1f)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
@@ -201,18 +221,13 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     }
                 }
             }
-            if (seekFeedback.isNotEmpty()) Box(
-                Modifier.align(if (seekForward) Alignment.CenterEnd else Alignment.CenterStart)
-                    .fillMaxWidth(.45f).fillMaxHeight()
-                    .testTag(if (seekForward) "seek-forward-feedback" else "seek-back-feedback"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    seekFeedback,
-                    modifier = Modifier.graphicsLayer { alpha = seekOpacity.value }
-                        .background(Color.Black.copy(alpha = .65f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White,
+            seekFeedback?.let { feedback ->
+                TapSeekIndicator(
+                    feedback,
+                    modifier = Modifier.align(if (feedback.forward) Alignment.CenterEnd else Alignment.CenterStart)
+                        .fillMaxWidth(.4f).fillMaxHeight()
+                        .graphicsLayer { alpha = seekOpacity.value }
+                        .testTag(if (feedback.forward) "seek-forward-feedback" else "seek-back-feedback"),
                 )
             }
             skip.offer?.takeUnless {skipBlocked}?.let {offer->
@@ -232,6 +247,35 @@ internal val PlayerMint=Color(0xFF31F5C8)
         }
     }
 }
+}
+
+@Composable
+private fun TapSeekIndicator(feedback: TapSeekFeedback, modifier: Modifier) {
+    val directionLabel = appText(
+        if (feedback.forward) R.string.player_seek_feedback_forward else R.string.player_seek_feedback_back,
+        feedback.seconds,
+    )
+    Box(
+        modifier.semantics { contentDescription = directionLabel }.drawWithCache {
+            val shade = Brush.radialGradient(
+                listOf(Color.Black.copy(alpha = .78f), Color.Black.copy(alpha = .34f), Color.Transparent),
+                center = Offset(size.width / 2, size.height / 2),
+                radius = minOf(size.width, size.height) * .52f,
+            )
+            onDrawBehind { drawRect(shade) }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Icon(
+                if (feedback.forward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+                contentDescription = null,
+                modifier = Modifier.size(32.dp),
+                tint = PlayerMint,
+            )
+            Text(appText(R.string.player_seconds, feedback.seconds), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
 }
 
 @Composable

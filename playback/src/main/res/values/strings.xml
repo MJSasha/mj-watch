@@ -95,8 +95,8 @@
     <string name="player_seeders">Сиды %1$d</string>
     <string name="player_seeders_unavailable">Сиды —</string>
     <string name="player_seek_back_ten">Назад на 10 секунд</string>
-    <string name="player_seek_feedback_back_ten">−10 секунд</string>
-    <string name="player_seek_feedback_forward_ten">+10 секунд</string>
+    <string name="player_seek_feedback_back">Перемотка назад на %1$d с</string>
+    <string name="player_seek_feedback_forward">Перемотка вперёд на %1$d с</string>
     <string name="player_seek_forward_ten">Вперёд на 10 секунд</string>
     <string name="player_select_release_again">Вернитесь к карточке и выберите раздачу заново.</string>
     <string name="player_selected">Выбрано</string>

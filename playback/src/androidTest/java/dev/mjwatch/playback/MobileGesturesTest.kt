@@ -200,7 +200,7 @@ class MobileGesturesTest {
         val video=compose.onNodeWithTag("player-gestures")
         video.performTouchInput {doubleClick(Offset(width*.8f,height*.5f))}
         compose.runOnIdle {assertEquals(60_000L,position);assertTrue(shown)}
-        compose.onNodeWithText(appText(R.string.player_seek_feedback_forward_ten)).assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.player_seconds, 10)).assertIsDisplayed()
         compose.onNodeWithTag("seek-forward-feedback").assertIsDisplayed()
         video.performTouchInput {click(center)}
         compose.mainClock.advanceTimeBy(400)
@@ -212,9 +212,36 @@ class MobileGesturesTest {
         video.performTouchInput {advanceEventTime(400);doubleClick(Offset(width*.8f,height*.5f))}
         compose.runOnIdle {assertEquals(100_000L,position);seekable=false}
         compose.onNodeWithTag("seek-forward-feedback").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(600)
+        compose.mainClock.advanceTimeBy(1000)
         compose.onNodeWithTag("seek-forward-feedback").assertDoesNotExist()
         video.performTouchInput {advanceEventTime(400);doubleClick(Offset(width*.2f,height*.5f))}
         compose.runOnIdle {assertEquals(100_000L,position)}
+    }
+
+    @Test fun eachTapOnTheActiveSideAddsTenSecondsToTheBurst() {
+        compose.setContent { PlayerControls({ player }, "Test", shown, true, false, null, {}, { shown = it }, {}, {}, {}) }
+        val video = compose.onNodeWithTag("player-gestures")
+        video.performTouchInput {
+            val forward = Offset(width * .8f, height * .5f)
+            doubleClick(forward)
+            advanceEventTime(90)
+            click(forward)
+            advanceEventTime(90)
+            click(forward)
+        }
+        compose.runOnIdle { assertEquals(80_000L, position); assertTrue(shown) }
+        compose.onNodeWithTag("seek-forward-feedback")
+            .assertContentDescriptionEquals(appText(R.string.player_seek_feedback_forward, 30))
+        compose.onNodeWithText(appText(R.string.player_seconds, 30)).assertIsDisplayed()
+
+        video.performTouchInput {
+            val back = Offset(width * .2f, height * .5f)
+            doubleClick(back)
+            advanceEventTime(90)
+            click(back)
+        }
+        compose.runOnIdle { assertEquals(60_000L, position); assertTrue(shown) }
+        compose.onNodeWithTag("seek-back-feedback")
+            .assertContentDescriptionEquals(appText(R.string.player_seek_feedback_back, 20))
     }
 }

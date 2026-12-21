@@ -95,8 +95,8 @@
     <string name="player_seeders">Seeders %1$d</string>
     <string name="player_seeders_unavailable">Seeders —</string>
     <string name="player_seek_back_ten">Seek back 10 seconds</string>
-    <string name="player_seek_feedback_back_ten">−10 seconds</string>
-    <string name="player_seek_feedback_forward_ten">+10 seconds</string>
+    <string name="player_seek_feedback_back">Seek backward %1$d s</string>
+    <string name="player_seek_feedback_forward">Seek forward %1$d s</string>
     <string name="player_seek_forward_ten">Seek forward 10 seconds</string>
     <string name="player_select_release_again">Return to the title and select a release again.</string>
     <string name="player_selected">Selected</string>
