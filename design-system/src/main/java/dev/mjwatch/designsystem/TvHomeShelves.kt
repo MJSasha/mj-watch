@@ -30,7 +30,7 @@ private object HomeBringIntoView : BringIntoViewSpec {
     val scroll=rememberScrollState()
     val heights=remember {mutableStateMapOf<String,Int>()}
     var viewport by remember {mutableIntStateOf(0)}
-    var active by remember {mutableStateOf(rows.firstOrNull())}
+    var active by remember {mutableStateOf<String?>(null)}
     val density=LocalDensity.current
     val top=with(density) {16.dp.roundToPx()}
     val gap=with(density) {tvUnit(32f).roundToPx()}
@@ -53,7 +53,10 @@ private object HomeBringIntoView : BringIntoViewSpec {
             rows.forEach {row->key(row) {
                 Column(Modifier.fillMaxWidth().testTag("home-shelf-$row")
                     .onSizeChanged {heights[row]=it.height}
-                    .onFocusChanged {if(it.hasFocus)active=row}.focusGroup(),
+                    .onFocusChanged {
+                        if (it.hasFocus) active = row
+                        else if (active == row) active = null
+                    }.focusGroup(),
                     verticalArrangement=Arrangement.spacedBy(8.dp)) {content(row)}
             }}
         }

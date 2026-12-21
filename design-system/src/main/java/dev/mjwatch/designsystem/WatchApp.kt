@@ -872,7 +872,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
         if(hasCards&&!started) {
             delay(100)
             started=true
-            if(lastCard==null) shelfFocus.requestFocus()
+            if(lastCard==null&&lastShelfFocus==null) shelfFocus.requestFocus()
         }
     }
     val rows=buildList {
