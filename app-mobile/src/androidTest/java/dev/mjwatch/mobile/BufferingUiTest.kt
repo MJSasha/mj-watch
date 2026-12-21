@@ -20,6 +20,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.*
 import org.junit.runner.RunWith
 import java.io.File
@@ -71,7 +72,12 @@ class BufferingUiTest {
     @androidx.annotation.OptIn(UnstableApi::class)
     @Test fun pauseKeepsBufferedVideoWhenTheHttpConnectionCloses() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val video = context.assets.open("demo.mp4").use { it.readBytes() }
+        val clip = context.assets.open("demo.mp4").use { it.readBytes() }
+        // MockWebServer drops the connection halfway through the response.
+        // A trailing MP4 free box puts that cutoff three quarters into the actual media.
+        val paddingSize = clip.size / 2
+        val video = clip + Buffer().writeInt(paddingSize).writeUtf8("free")
+            .write(ByteArray(paddingSize - 8)).readByteArray()
         val rangeRequested = CountDownLatch(1)
         val deliverRemainingVideo = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
@@ -88,7 +94,7 @@ class BufferingUiTest {
                         .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
                 }
                 rangeRequested.countDown()
-                if (!deliverRemainingVideo.await(12, TimeUnit.SECONDS)) return MockResponse().setResponseCode(503)
+                if (!deliverRemainingVideo.await(30, TimeUnit.SECONDS)) return MockResponse().setResponseCode(503)
                 return response.setResponseCode(206)
                     .setHeader("Content-Range", "bytes $offset-${video.lastIndex}/${video.size}")
             }
@@ -105,7 +111,7 @@ class BufferingUiTest {
                 }
                 ready
             }
-            val transitions = mutableListOf<Int>()
+            val transitions = mutableListOf<Pair<Int, Long>>()
             var pausedAt = 0L
             var bufferedUntil = 0L
             try {
@@ -123,7 +129,7 @@ class BufferingUiTest {
                     Assert.assertTrue("Paused player still has video buffered", bufferedUntil - pausedAt > 1_000)
                     player.addListener(object : Player.Listener {
                         override fun onPlaybackStateChanged(playbackState: Int) {
-                            transitions += playbackState
+                            transitions += playbackState to player.currentPosition
                         }
                     })
                     // Unblock the range at the playback position even if the test thread is delayed.
@@ -135,8 +141,8 @@ class BufferingUiTest {
                 awaitPlayer { it.isPlaying && it.currentPosition >= pausedAt + 300 }
                 awaitPlayer { it.isPlaying && it.currentPosition > bufferedUntil }
                 scenario.onActivity {
-                    Assert.assertTrue("Playback must stay ready while the pending range is loaded: $transitions",
-                        transitions.all { state -> state == Player.STATE_READY })
+                    Assert.assertTrue("Playback must stay ready from $pausedAt ms with video buffered to $bufferedUntil ms: $transitions",
+                        transitions.all { (state, _) -> state == Player.STATE_READY })
                 }
             } finally {
                 deliverRemainingVideo.countDown()

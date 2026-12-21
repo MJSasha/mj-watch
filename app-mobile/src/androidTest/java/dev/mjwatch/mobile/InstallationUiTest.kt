@@ -30,7 +30,9 @@ class InstallationUiTest {
   compose.onNodeWithContentDescription("IP или домен сервера").performTextInput("https://fixture.invalid")
   compose.onNodeWithContentDescription("Пароль SSH").performTextInput("fixture-secret")
   compose.onNodeWithText("Установить автоматически").performScrollTo().performClick()
-  compose.onNodeWithText("Установка приостановлена").assertExists()
+  compose.waitUntil(10_000) {
+   compose.onAllNodesWithText("Установка приостановлена").fetchSemanticsNodes().size == 1
+  }
   compose.onNodeWithText("Проверяем сервер").assertExists()
   compose.onNodeWithText("Устанавливаем TorrServer").assertExists()
   compose.onNodeWithText("Устанавливаем сервис MJWatch").assertExists()

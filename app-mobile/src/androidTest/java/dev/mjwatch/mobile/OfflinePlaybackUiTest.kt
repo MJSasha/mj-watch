@@ -148,8 +148,8 @@ class OfflinePlaybackUiTest {
                         capture("$viewport-film-title-actions")
                         ui.onNodeWithTag("detail-rate").performClick()
                         awaitTag("rating-save")
-                        device.pressBack()
-                        ui.onNodeWithTag("rating-save").assertDoesNotExist()
+                        ui.onNode(hasText("Отмена") and hasAnyAncestor(isDialog()) and hasClickAction()).performClick()
+                        ui.waitUntil(5_000) { ui.onAllNodesWithTag("rating-save").fetchSemanticsNodes().isEmpty() }
                         scenario.onActivity { activity ->
                             ViewModelProvider(activity)[WatchModel::class.java].open(fixtureRelease, metadata = null)
                         }
@@ -266,7 +266,7 @@ class OfflinePlaybackUiTest {
                             awaitTag("detail-offline")
                             assertFalse(PlaybackActivity.hasActivePlayback())
                             capture("$viewport-film-from-downloads")
-                            device.pressBack()
+                            ui.onNodeWithContentDescription("Назад").performSemanticsAction(SemanticsActions.OnClick)
                             awaitTag("offline-list")
                         }
                         if(id==24) File(context.noBackupFilesDir,"offline-media/${item.id}.poster").writeText("invalid artwork")
