@@ -1,5 +1,6 @@
 package dev.mjwatch.mobile
 
+import android.app.job.JobScheduler
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.*
@@ -10,6 +11,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import dev.mjwatch.core.BackgroundUpdateJob
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.Settings
 import dev.mjwatch.designsystem.WatchModel
@@ -63,6 +65,11 @@ class DailyUpdateOfferUiTest {
             edit.commit()
             model.updates.refreshCached()
             model.updates.automatic(true)
+            // Keep the real GitHub check from replacing the fixture while the player is open.
+            val scheduler = target.getSystemService(JobScheduler::class.java)
+            scheduler.allPendingJobs
+                .filter { it.service.className == BackgroundUpdateJob::class.java.name }
+                .forEach { scheduler.cancel(it.id) }
         }
     }
 
@@ -163,6 +170,7 @@ class DailyUpdateOfferUiTest {
         Assert.assertEquals(0L, prefs.getLong("lastDailyOffer", 0))
         ui.runOnIdle { PlaybackActivity.stopActivePlayback() }
         awaitHome()
+        Assert.assertEquals("The test update is still available", 1_000_999L, model().updates.state.value.available?.versionCode)
         ui.waitUntil("Update offer claimed after playback", 8_000) { prefs.getLong("lastDailyOffer", 0) > 0 }
         awaitOffer()
     }
