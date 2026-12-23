@@ -416,12 +416,13 @@ class AdaptiveLayoutTest {
    "Links and switches share the same label alignment",
    link.getUnclippedBoundsInRoot().left.value, suggestion.getUnclippedBoundsInRoot().left.value, 1f,
   )
-  val control = ui.onNodeWithTag(switchTag).assertIsDisplayed()
-  fun switchState() = control.fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
-  val initialState = switchState()
-  control.performClick()
-  ui.waitUntil(5000) { switchState() != initialState }
-  control.performClick()
+  fun control() = ui.onNodeWithTag(switchTag).assertIsDisplayed()
+  fun switchState() = ui.onAllNodesWithTag(switchTag).fetchSemanticsNodes()
+   .singleOrNull()?.config?.get(SemanticsProperties.ToggleableState)
+  val initialState = control().fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
+  control().performClick()
+  ui.waitUntil(5000) { switchState()?.let { it != initialState } == true }
+  control().performClick()
   ui.waitUntil(5000) { switchState() == initialState }
   capture("settings-aligned-switch")
  }

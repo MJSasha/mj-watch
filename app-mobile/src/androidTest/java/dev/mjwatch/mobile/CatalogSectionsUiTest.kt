@@ -54,8 +54,11 @@ class CatalogSectionsUiTest {
         shot("catalog-movies")
     }
     @Test fun groupedFiltersShowCountAndResetEveryChoice() {
-        lateinit var model:WatchModel
-        compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java];model.search("тест")}
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        // This scenario filters the demo releases, not the cached server catalogue.
+        runBlocking { Settings(compose.activity).save(Config(demo = true)) }
+        compose.waitUntil(10000) { model.state.value.config.demo }
+        compose.runOnIdle { model.search("тест") }
         compose.waitUntil(10000){!model.state.value.busy&&model.state.value.results.size==2}
         compose.runOnIdle {model.page("releases")}
         compose.onNodeWithText("Сезон 1").performClick()

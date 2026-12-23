@@ -31,7 +31,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
-import androidx.media3.datasource.AssetDataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.PlaceholderDataSource
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -298,7 +299,9 @@ class PlaybackActivity : ComponentActivity() {
                     status=PlaybackStatus(appText(R.string.player_connection_changed),appText(R.string.player_select_release_again));return@launch
                 }
                 if (uri.startsWith("asset:")) {
-                    dataSource = DataSource.Factory { AssetDataSource(this@PlaybackActivity) }
+                    // Demo video is bundled, but its subtitle tracks can be local files.
+                    // Disable the HTTP fallback for both.
+                    dataSource = DefaultDataSource.Factory(this@PlaybackActivity, PlaceholderDataSource.FACTORY)
                 } else {
                     val managedApi = try {
                         withContext(Dispatchers.IO) {

@@ -133,8 +133,11 @@ class NovemberIssuesUiTest {
                             val early = releaseResult(first, fastHash, 2)
                             val partial = "data: " + searchResults(early).put("partial", true) + "\n\n"
                             val complete = "data: " + searchResults(early,releaseResult(better,slowHash,30)) + "\n\n"
+                            // Deliver one complete event immediately and finish the larger
+                            // second event after a single delay, even if its payload grows.
+                            val chunkSize = maxOf(partial.toByteArray().size, complete.toByteArray().size)
                             response.setHeader("Content-Type","text/event-stream").setBody(partial + complete)
-                                .throttleBody(partial.toByteArray().size.toLong(), 8, TimeUnit.SECONDS)
+                                .throttleBody(chunkSize.toLong(), 8, TimeUnit.SECONDS)
                         }
                         else -> request.accountResponse() ?: response.setResponseCode(404)
                     }
