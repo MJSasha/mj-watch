@@ -78,10 +78,17 @@ class OfflinePlaybackUiTest {
             val streamed=java.util.concurrent.ConcurrentLinkedQueue<Int>()
             server.dispatcher=object : Dispatcher() {
                 override fun dispatch(request:RecordedRequest):MockResponse {
+                    request.accountResponse()?.let { return it }
                     val url=request.requestUrl ?: return MockResponse().setResponseCode(400)
                     return when {
-                        url.encodedPath=="/ts/echo" -> MockResponse().setBody("MatriX.145.2")
-                        url.encodedPath=="/ts/torrents" -> {
+                        url.encodedPath==searchPath -> {
+                            val query = url.queryParameter("query").orEmpty()
+                            val media = listOf(film, series).firstOrNull { query.contains(it.title, ignoreCase = true) }
+                            val releases = if (media == null) searchResults() else
+                                searchResults(releaseResult("${media.title} 720p", media.hash))
+                            MockResponse().setBody(releases.toString())
+                        }
+                        url.encodedPath==playbackPath -> {
                             val raw=request.body.readUtf8()
                             val media=listOf(film,series).singleOrNull {it.hash in raw}
                                 ?: return MockResponse().setResponseCode(404)
@@ -89,10 +96,10 @@ class OfflinePlaybackUiTest {
                             val files=JSONArray().apply {available.forEach {(id,path) ->
                                 put(JSONObject().put("id",id).put("path",path).put("length",bytes.getValue(id).size))
                             }}
-                            MockResponse().setBody(JSONObject().put("hash",media.hash).put("file_stats",files).toString())
+                            playbackResponse(media.hash, files.toString(), media.hash+"abc")
                         }
-                        url.encodedPath.startsWith("/ts/stream/") -> {
-                            val id=url.queryParameter("index")?.toIntOrNull() ?: return MockResponse().setResponseCode(400)
+                        url.encodedPath.endsWith("/stream") -> {
+                            val id=url.queryParameter("file")?.toIntOrNull() ?: return MockResponse().setResponseCode(400)
                             val payload=bytes.getValue(id)
                             // Speed checks request a bounded prefix. Offline downloads request the whole file or an open-ended resume range.
                             val probeEnd=request.getHeader("Range")?.takeIf {it.startsWith("bytes=0-")}
@@ -110,8 +117,7 @@ class OfflinePlaybackUiTest {
                     }
                 }
             }
-            server.start()
-            val config=Config(jackett="",torrServer=server.url("/ts").toString(),localHttp=true,theme="dark")
+            val config=server.startMjServer()
             runBlocking {
                 context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
                 context.getSharedPreferences("playback-preferences",0).edit().remove("quality").commit()
@@ -126,8 +132,9 @@ class OfflinePlaybackUiTest {
                 awaitTag("app-content")
                 for(media in listOf(film,series)) {
                     val useMovieMenu=media===film&&selectSubset
-                    val fixtureRelease = Release("offline-fixture:${media.hash}", "${media.title} 720p", "Тестовый TorrServer",
-                        hash = media.hash, magnet = "magnet:?xt=urn:btih:${media.hash}")
+                    val fixtureRelease = runBlocking {
+                        ManagedReleases(ManagedApi(config, SecretStore(context))).search(media.title).releases.single()
+                    }
                     val fixtureTitle = if (useMovieMenu) null else Metadata(
                         "tmdb:${if (media === film) "movie" else "tv"}:${media.files.first().first}", media.title, null, null,
                         kind = if (media === film) "movie" else "tv",
@@ -351,7 +358,7 @@ class OfflinePlaybackUiTest {
 
     private fun verifyNoManagedSession(previous:Config,download:OfflineDownload,file:File) {
         ServerSocket(0,5,InetAddress.getByName("127.0.0.1")).use {listener ->
-            val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:${listener.localPort}",
+            val config=Config(managedUrl="https://127.0.0.1:${listener.localPort}",
                 serverId="offline-test",userId="offline-test")
             val secrets=SecretStore(context)
             val expiry="expires:${endpoint(config.managedUrl).origin()}:${config.scope}"

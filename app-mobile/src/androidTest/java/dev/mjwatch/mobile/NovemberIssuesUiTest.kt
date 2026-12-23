@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class NovemberIssuesUiTest {
-    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="november-issues",userId="fixture",demo=true,theme="dark")
+    private val config=Config(managedUrl="https://127.0.0.1:1",serverId="november-issues",userId="fixture",demo=false,theme="dark")
     @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
@@ -76,23 +76,21 @@ class NovemberIssuesUiTest {
         val server=okhttp3.mockwebserver.MockWebServer()
         val responses=List(2){CountDownLatch(1)}
         val requestIndex=AtomicInteger()
-        server.start()
         try {
-            val body="""<rss><channel><item><title>Sintel 720p</title><link>magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10</link></item></channel></rss>"""
+            val body = searchResults(releaseResult("Sintel 720p","08ada5a7a6183aae1e09d831df6748d566095a10")).toString()
             server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):okhttp3.mockwebserver.MockResponse {
-                    if(request.requestUrl?.queryParameter("t")=="caps") return okhttp3.mockwebserver.MockResponse().setBody("<caps/>")
+                    if(request.requestUrl?.encodedPath != searchPath) return request.accountResponse() ?: okhttp3.mockwebserver.MockResponse().setResponseCode(404)
                     val ready=responses.getOrNull(requestIndex.getAndIncrement())?.await(20,TimeUnit.SECONDS)==true
                     return if(ready) okhttp3.mockwebserver.MockResponse().setBody(body)
                     else okhttp3.mockwebserver.MockResponse().setResponseCode(503)
                 }
             }
-            val url=server.url("/parser").toString()
-            runBlocking {Settings(compose.activity).save(config.copy(connectionMode="direct",demo=false,jackett=url,releaseApi="prowlarr",indexers="2",localHttp=true))}
-            compose.waitUntil(10000) {m.state.value.config.jackett==url}
+            val connected = server.startMjServer()
+            runBlocking { Settings(compose.activity).save(connected) }
+            compose.waitUntil(10_000) { m.state.value.config == connected }
             compose.runOnIdle {m.search("Sintel")}
-            Assert.assertNotNull("Connected to Prowlarr",server.takeRequest(10,TimeUnit.SECONDS))
-            Assert.assertNotNull("Search request reached Prowlarr",server.takeRequest(10,TimeUnit.SECONDS))
+            compose.waitUntil(10000) { requestIndex.get() > 0 }
             compose.onNodeWithContentDescription("Поиск…").assertIsDisplayed()
             capture("search-loading")
             responses[0].countDown()
@@ -100,7 +98,7 @@ class NovemberIssuesUiTest {
             compose.onNodeWithContentDescription("Поиск…").assertDoesNotExist()
             compose.onNodeWithText("Sintel 720p").assertExists()
             compose.runOnIdle {m.metadata(Metadata("tmdb:movie:1","Sintel",null,null));m.findReleases()}
-            Assert.assertNotNull("Release request reached Prowlarr",server.takeRequest(10,TimeUnit.SECONDS))
+            compose.waitUntil(10000) { requestIndex.get() > 1 }
             compose.onNodeWithContentDescription("Ищем раздачи…").assertIsDisplayed()
             capture("releases-loading")
             responses[1].countDown()
@@ -114,7 +112,6 @@ class NovemberIssuesUiTest {
     }
     @Test fun slowTrackerStillShowsPartialResultsDuringManualSpeedCheck() {
         val m = model()
-        val allowSlow = CountDownLatch(1)
         val first = "Sintel 1080p First"
         val better = "Sintel 1080p Better"
         val fastHash = "1".repeat(40)
@@ -124,31 +121,32 @@ class NovemberIssuesUiTest {
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
                     val response = okhttp3.mockwebserver.MockResponse()
-                    if (request.path?.startsWith("/stream/") == true) return response.setResponseCode(206).setBody("video")
-                    if (request.path == "/torrents") {
-                        val body = org.json.JSONObject(request.body.readUtf8())
-                        val hash = body.optString("hash").ifEmpty { body.getString("link").substringAfter("urn:btih:") }
-                        if (hash == fastHash && body.getString("action") == "add") fastAdds.incrementAndGet()
-                        val speed = if (hash == slowHash) 2_000_000 else 250_000
-                        return response.setBody("""{"hash":"$hash","download_speed":$speed,"file_stats":[{"id":1,"path":"Sintel.mkv","length":67108864}]}""")
+                    return when (request.requestUrl?.encodedPath) {
+                        fixtureStreamPath -> response.setResponseCode(206).setBody("video")
+                        playbackPath -> {
+                            val hash = org.json.JSONObject(request.body.readUtf8()).getString("magnet").substringAfter("urn:btih:")
+                            if (hash == fastHash) fastAdds.incrementAndGet()
+                            playbackResponse(hash, """[{"id":1,"path":"Sintel.mkv","length":67108864}]""")
+                        }
+                        "$playbackPath/$fixtureHandle/stats" -> response.setBody("""{"download_speed":250000}""")
+                        searchPath -> {
+                            val early = releaseResult(first, fastHash, 2)
+                            val partial = "data: " + searchResults(early).put("partial", true) + "\n\n"
+                            val complete = "data: " + searchResults(early,releaseResult(better,slowHash,30)) + "\n\n"
+                            response.setHeader("Content-Type","text/event-stream").setBody(partial + complete)
+                                .throttleBody(partial.toByteArray().size.toLong(), 8, TimeUnit.SECONDS)
+                        }
+                        else -> request.accountResponse() ?: response.setResponseCode(404)
                     }
-                    if (request.requestUrl?.queryParameter("t") == "caps") return response.setBody("<caps/>")
-                    val slow = request.path?.startsWith("/2/") == true
-                    if (slow && !allowSlow.await(16, TimeUnit.SECONDS)) return response.setResponseCode(503)
-                    val title = if (slow) better else first
-                    val seeds = if (slow) 30 else 2
-                    val hash = if (slow) slowHash else fastHash
-                    return response.setBody("""<rss><channel><item><title>$title</title><guid>$title</guid><link>magnet:?xt=urn:btih:$hash</link><attr name="seeders" value="$seeds"/></item></channel></rss>""")
                 }
             }
-            val url = server.url("/").toString().trimEnd('/')
-            runBlocking { Settings(compose.activity).save(config.copy(connectionMode = "direct", demo = false,
-                jackett = url, torrServer = url, releaseApi = "prowlarr", indexers = "1,2", localHttp = true)) }
-            compose.waitUntil(10_000) { m.state.value.config.jackett == url }
+            val connected = server.startMjServer()
+            runBlocking { Settings(compose.activity).save(connected) }
+            compose.waitUntil(10_000) { m.state.value.config == connected }
             compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null)); m.findReleases() }
             val list = compose.onNodeWithTag("release-list")
             val firstSpeed = hasContentDescription("Мбит/с, низкая скорость", substring = true)
-            try {
+            run {
                 compose.waitUntil(10_000) { m.state.value.results.any { it.title == first } }
                 val release = m.state.value.results.first { it.title == first }
                 val button = "release-speed-${release.id}"
@@ -160,7 +158,7 @@ class NovemberIssuesUiTest {
                 list.performScrollToNode(hasContentDescription("Ищем раздачи…"))
                 compose.onNodeWithContentDescription("Ищем раздачи…").assertIsDisplayed()
                 capture("release-search-partial")
-            } finally { allowSlow.countDown() }
+            }
             compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 2 }
             list.performScrollToNode(hasText(better))
             compose.onNodeWithText(better).assertIsDisplayed()
@@ -180,28 +178,25 @@ class NovemberIssuesUiTest {
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
                     val response = okhttp3.mockwebserver.MockResponse()
-                    return when {
-                        request.requestUrl?.queryParameter("t") == "caps" -> response.setBody("<caps/>")
-                        request.path?.startsWith("/stream/") == true -> response.setResponseCode(206).setBody("video")
-                        request.path == "/torrents" -> {
-                            val body = org.json.JSONObject(request.body.readUtf8())
-                            val hash = body.optString("hash").ifEmpty { body.getString("link").substringAfter("urn:btih:") }
-                            if (body.optString("action") == "add") {
-                                probed.add(hash)
-                                if (!allowProbe.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
-                            }
-                            response.setBody("""{"hash":"$hash","download_speed":2000000,"file_stats":[{"id":1,"path":"Sintel.mkv","length":67108864}]}""")
+                    return when(request.requestUrl?.encodedPath) {
+                        fixtureStreamPath -> response.setResponseCode(206).setBody("video")
+                        "$playbackPath/$fixtureHandle/stats" -> response.setBody("""{"download_speed":2000000}""")
+                        playbackPath -> {
+                            val hash = org.json.JSONObject(request.body.readUtf8()).getString("magnet").substringAfter("urn:btih:")
+                            probed.add(hash)
+                            if (!allowProbe.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
+                            playbackResponse(hash, """[{"id":1,"path":"Sintel.mkv","length":67108864}]""")
                         }
-                        else -> response.setBody(names.zip(hashes).joinToString("", "<rss><channel>", "</channel></rss>") { (name, hash) ->
-                            "<item><title>$name</title><link>magnet:?xt=urn:btih:$hash</link></item>"
-                        })
+                        searchPath -> response.setBody(searchResults(*names.zip(hashes).map { (name, hash) ->
+                            releaseResult(name,hash)
+                        }.toTypedArray()).toString())
+                        else -> request.accountResponse() ?: response.setResponseCode(404)
                     }
                 }
             }
-            val url = server.url("/").toString().trimEnd('/')
-            runBlocking { Settings(compose.activity).save(config.copy(connectionMode = "direct", demo = false, jackett = url, torrServer = url,
-                releaseApi = "prowlarr", indexers = "2", localHttp = true)) }
-            compose.waitUntil(10_000) { m.state.value.config.torrServer == url }
+            val connected = server.startMjServer()
+            runBlocking { Settings(compose.activity).save(connected) }
+            compose.waitUntil(10_000) { m.state.value.config == connected }
             compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null)); m.findReleases() }
             compose.waitUntil(10_000) { !m.state.value.busy && m.state.value.results.size == 3 }
 
@@ -246,31 +241,28 @@ class NovemberIssuesUiTest {
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
                     val response = okhttp3.mockwebserver.MockResponse()
-                    val query = request.requestUrl?.queryParameter("q")
-                    return when {
-                        request.requestUrl?.queryParameter("t") == "caps" -> response.setBody("<caps/>")
-                        request.path?.startsWith("/stream/") == true -> response.setBody(okio.Buffer().write(video))
-                        request.path == "/torrents" -> {
-                            val input = org.json.JSONObject(request.body.readUtf8())
-                            val hash = input.optString("link").substringAfterLast(':')
+                    val query = request.requestUrl?.queryParameter("query")
+                    return when(request.requestUrl?.encodedPath) {
+                        fixtureStreamPath -> response.setBody(okio.Buffer().write(video))
+                        playbackPath -> {
+                            val hash = org.json.JSONObject(request.body.readUtf8()).getString("magnet").substringAfterLast(':')
                             added.add(hash)
                             if (!prepare.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
-                            response.setBody("""{"hash":"$hash","file_stats":[{"id":17,"path":"Sintel.mp4","length":${video.size}}]}""")
+                            playbackResponse(hash, """[{"id":17,"path":"Sintel.mp4","length":${video.size}}]""")
                         }
-                        else -> {
+                        searchPath -> {
                             val broad = query == "Sintel"
                             if (broad && !slow.await(10, TimeUnit.SECONDS)) return response.setResponseCode(503)
                             val hash = if (broad) bestHash else "1".repeat(40)
-                            val seeds = if (broad) 50 else 2
-                            response.setBody("""<rss><channel><item><title>Sintel (2010) 1080p</title><link>magnet:?xt=urn:btih:$hash</link><attr name="seeders" value="$seeds"/></item></channel></rss>""")
+                            response.setBody(searchResults(releaseResult("Sintel (2010) 1080p",hash,if(broad)50 else 2)).toString())
                         }
+                        else -> request.accountResponse() ?: response.setResponseCode(404)
                     }
                 }
             }
-            val url = server.url("/").toString().trimEnd('/')
-            runBlocking { Settings(compose.activity).save(config.copy(connectionMode = "direct", demo = false, jackett = url,
-                torrServer = url, releaseApi = "prowlarr", indexers = "2", localHttp = true)) }
-            compose.waitUntil(10_000) { m.state.value.config.torrServer == url }
+            val connected = server.startMjServer()
+            runBlocking { Settings(compose.activity).save(connected) }
+            compose.waitUntil(10_000) { m.state.value.config == connected }
             compose.runOnIdle { m.metadata(Metadata("tmdb:movie:1", "Sintel", null, null, year = 2010)) }
             try {
                 compose.onNodeWithTag("detail-watch").performClick()

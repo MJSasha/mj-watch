@@ -22,7 +22,7 @@ class UserManagementUiTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("issueFixture")=="true")
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val bootstrap=JSONObject(java.net.URL("http://127.0.0.1:18544/bootstrap").readText())
-        val config=Config(connectionMode="managed",managedUrl=bootstrap.getString("url"),serverId=bootstrap.getString("serverId"),userId=bootstrap.getString("userId"),theme=InstrumentationRegistry.getArguments().getString("theme") ?: "dark")
+        val config=Config(managedUrl=bootstrap.getString("url"),serverId=bootstrap.getString("serverId"),userId=bootstrap.getString("userId"),theme=InstrumentationRegistry.getArguments().getString("theme") ?: "dark")
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         val secrets=SecretStore(c);secrets.put("ca:${endpoint(config.managedUrl).origin()}",bootstrap.getString("ca"));ManagedApi(config,secrets).saveTokens(bootstrap)
         val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
@@ -45,7 +45,7 @@ class UserManagementUiTest {
         compose.waitUntil(15000){model.managed.state.value.me?.optString("role")=="admin"}
         compose.runOnIdle {model.page("home")}
         compose.onNodeWithContentDescription("Мой сервер",substring=true).performClick()
-        compose.waitUntil(5000){model.state.value.page=="settings-server"}
+        compose.waitUntil(5000){model.state.value.page=="server-overview"}
         compose.runOnIdle {model.page("server-users")}
         val controller=model.managed.users
         compose.waitUntil(15000){controller.state.value.loaded&&!controller.state.value.busy}
@@ -194,7 +194,7 @@ class UserManagementUiTest {
         Assert.assertTrue(controller.state.value.devices[created]!!.isEmpty())
         Assert.assertNull(controller.state.value.devices[owner])
         compose.runOnIdle {model.managed.logout(false)}
-        compose.waitUntil(10000){!model.state.value.config.managed&&controller.state.value.scope.isEmpty()}
+        compose.waitUntil(10000){!model.state.value.config.historyEnabled&&controller.state.value.scope.isEmpty()}
         Assert.assertTrue(controller.state.value.invitations.isEmpty())
         Assert.assertTrue(controller.state.value.devices.isEmpty())
     }

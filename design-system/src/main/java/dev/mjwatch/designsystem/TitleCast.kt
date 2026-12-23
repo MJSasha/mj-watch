@@ -32,7 +32,7 @@ import androidx.compose.ui.window.DialogProperties
 import dev.mjwatch.core.CastMember
 import dev.mjwatch.core.Config
 import dev.mjwatch.core.HttpFailure
-import dev.mjwatch.core.managed
+import dev.mjwatch.core.historyEnabled
 import dev.mjwatch.core.Metadata
 import kotlinx.coroutines.CancellationException
 
@@ -62,7 +62,7 @@ internal fun TitleCast(
             item(key = "detail-header") { header() }
             if (rows.isEmpty()) item(key = "cast-status") {
                 val error = cast?.exceptionOrNull()
-                val message = if (config.managed && error is HttpFailure && error.status == 404) {
+                val message = if (config.historyEnabled && error is HttpFailure && error.status == 404) {
                     appText(R.string.watch_update_the_mjwatch_server_to_see_the)
                 } else {
                     appText(R.string.watch_could_not_load_cast)

@@ -26,6 +26,7 @@ class InstallationProgressTest {
   val invalid=runCatching {SshTarget("https://example.org",password="secret")}.exceptionOrNull()!!
   assertEquals("Укажите IP или домен без протокола и пути",installationError(invalid))
   assertEquals("SSH-порт должен быть от 1 до 65535",installationError(runCatching {SshTarget("example.org",0,password="secret")}.exceptionOrNull()!!))
-  assertEquals(4,InstallationProgress.from(JSONObject("""{"stage":"awaiting_app_verification","state":"installed"}""")).index)
+  assertEquals(4,InstallationProgress("installing_search").index)
+  assertEquals(5,InstallationProgress.from(JSONObject("""{"stage":"awaiting_app_verification","state":"installed"}""")).index)
  }
 }

@@ -65,12 +65,12 @@ class QrLifecycleTest {
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitUntil(5000){model.managed.qr.tv.value.link==null&&model.managed.state.value.pairing==null}
         runBlocking(Dispatchers.IO) {
-            val c=Config(connectionMode="managed",managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
+            val c=Config(managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
             val actor=ManagedApi(c,model.secrets);actor.saveTokens(fixture)
             actor.authorized("pairing/$code/approve","POST",JSONObject().put("code",code))
         }
         Thread.sleep(3500)
-        Assert.assertFalse(model.state.value.config.managed)
+        Assert.assertFalse(model.state.value.config.historyEnabled)
         Assert.assertNull(model.managed.state.value.pairing)
     }
     @Test fun mismatchedAccountCannotOverwriteTokensOrConnectTv() {
@@ -79,14 +79,14 @@ class QrLifecycleTest {
         compose.waitUntil(10000){model.state.value.page=="connection-choice"}
         val url=fixture.getString("url");val origin=endpoint(url).origin()
         model.secrets.put("ca:$origin",fixture.getString("ca"))
-        val owner=Config(connectionMode="managed",managedUrl=url,serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
+        val owner=Config(managedUrl=url,serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
         val previous=model.secrets.get("access:$origin:${owner.scope}")
         val failure=runBlocking(Dispatchers.IO){runCatching{model.managed.connected(owner.copy(serverId="",userId=""),fixture,expectedServerId=fixture.getString("serverId"),expectedUserId="different-user")}.exceptionOrNull()}
         Assert.assertTrue(failure?.message?.contains("другой аккаунт")==true)
         val spoofedName=runBlocking(Dispatchers.IO){runCatching{model.managed.connected(owner.copy(serverId="",userId=""),fixture,expectedServerId=fixture.getString("serverId"),expectedUserId=fixture.getString("userId"),expectedName="spoofed owner")}.exceptionOrNull()}
         Assert.assertTrue(spoofedName?.message?.contains("другой аккаунт")==true)
         Assert.assertEquals(previous,model.secrets.get("access:$origin:${owner.scope}"))
-        Assert.assertFalse(model.state.value.config.managed)
+        Assert.assertFalse(model.state.value.config.historyEnabled)
     }
 
     @Test fun cancellationDuringStartupClosesUnpublishedInboxes() {

@@ -22,9 +22,8 @@ data class ReleaseSpeed(val bytesPerSecond: Double, val targetBytesPerSecond: Do
 
 /** Open a short, bounded file range so TorrServer actually requests torrent pieces. */
 class ReleaseSpeedProbe(config: Config, secrets: SecretStore, private val gateway: StreamGateway) {
-    private val managed = config.managed
-    private val client = if (managed) ManagedApi(config, secrets).client else guardedClient(config)
-    private val stats = TorrentPlaybackStatsSource(config, secrets)
+    private val api = ManagedApi(config, secrets)
+    private val stats = TorrentPlaybackStatsSource(api)
 
     suspend fun measure(release: Release, runtimeMinutes: Int?, season: Int?, episode: Int?): ReleaseSpeed? {
         val handle = withTimeoutOrNull(12_000) {
@@ -50,15 +49,13 @@ class ReleaseSpeedProbe(config: Config, secrets: SecretStore, private val gatewa
 
         val stream = gateway.stream(handle, file)
         val url = stream.uri.toHttpUrl().newBuilder().apply {
-            if (managed) addQueryParameter("view", UUID.randomUUID().toString())
+            addQueryParameter("view", UUID.randomUUID().toString())
         }.build()
         val limit = minOf(file.size, 16L * 1024 * 1024)
-        val request = Request.Builder().url(url).header("Range", "bytes=0-${limit - 1}").apply {
-            stream.headers.forEach { (name, value) -> header(name, value) }
-        }.build()
+        val request = Request.Builder().url(url).header("Range", "bytes=0-${limit - 1}").build()
 
         val samples = coroutineScope {
-            val reader = async { client.readProbeRange(request, limit) }
+            val reader = async { api.client.readProbeRange(request, limit) }
             try {
                 val readings = mutableListOf<Double>()
                 repeat(6) {

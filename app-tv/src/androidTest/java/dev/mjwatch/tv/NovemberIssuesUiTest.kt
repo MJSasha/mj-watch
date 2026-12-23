@@ -21,7 +21,7 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class NovemberIssuesUiTest {
-    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="november-issues",userId="fixture",demo=true,theme="dark")
+    private val config=Config(managedUrl="https://127.0.0.1:1",serverId="november-issues",userId="fixture",demo=false,theme="dark")
     @get:Rule(order=0) val testName=org.junit.rules.TestName()
     @get:Rule(order=1) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
@@ -98,7 +98,7 @@ class NovemberIssuesUiTest {
     @Test fun posterFocusAndPressKeepTheirBoundsInBothThemes() {
         val m=model()
         for(theme in listOf("dark","light")) {
-            runBlocking {Settings(compose.activity).save(config.copy(theme=theme,metadataProvider="tmdb",demo=false))}
+            runBlocking {Settings(compose.activity).save(config.copy(theme=theme,demo=false))}
             compose.waitUntil(10000) {m.state.value.config.theme==theme&&m.state.value.catalog.isNotEmpty()}
             compose.runOnIdle {m.page("home")}
             val poster=hasText("Тест постера") and hasClickAction()

@@ -49,6 +49,12 @@ internal interface OfflineDao {
     @Query("SELECT * FROM downloads WHERE profile = :profile AND id = :id")
     suspend fun get(profile: String, id: String): OfflineRecord?
 
+    @Query("SELECT * FROM downloads WHERE profile = :profile AND id IN (:ids)")
+    suspend fun records(profile: String, ids: List<String>): List<OfflineRecord>
+
+    suspend fun recordsById(profile: String, ids: List<String>): Map<String, OfflineRecord> =
+        ids.distinct().chunked(900).flatMap { records(profile, it) }.associateBy { it.item.id }
+
     @Query("SELECT * FROM downloads WHERE profile = :profile AND state IN ('QUEUED', 'DOWNLOADING') ORDER BY createdAt, season, episode, path, id LIMIT 1")
     suspend fun next(profile: String): OfflineRecord?
 

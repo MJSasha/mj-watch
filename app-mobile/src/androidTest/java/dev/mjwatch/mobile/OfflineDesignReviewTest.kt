@@ -43,9 +43,8 @@ class OfflineDesignReviewTest {
         assumeTrue(args.getString("isolatedDesignReview") == "true")
         val (config, api) = runBlocking(Dispatchers.IO) {
             val account = bootstrap()
-            val config = Config(connectionMode = "managed", managedUrl = account.getString("url"),
-                serverId = account.getString("serverId"), userId = account.getString("userId"),
-                metadataProvider = "none", theme = "dark")
+            val config = Config(managedUrl = account.getString("url"),
+                serverId = account.getString("serverId"), userId = account.getString("userId"), theme = "dark")
             val secrets = SecretStore(context)
             secrets.put("ca:${endpoint(config.managedUrl).origin()}", account.getString("ca"))
             val api = ManagedApi(config, secrets)
@@ -181,7 +180,7 @@ class OfflineDesignReviewTest {
     private fun selectRelease(scenario: ActivityScenario<MainActivity>, title: String) {
         scenario.onActivity { activity ->
             ViewModelProvider(activity)[WatchModel::class.java].open(
-                Release("fixture:design-review", title, "Тестовый TorrServer",
+                Release("fixture:design-review", title, "Тестовый MJWatch",
                     magnet = "magnet:?xt=urn:btih:0123456789012345678901234567890123456789"),
                 metadata = Metadata("tmdb:movie:120","Тихая орбита",null,"История о встрече за пределами знакомого мира.")
             )

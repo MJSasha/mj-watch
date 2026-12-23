@@ -123,34 +123,16 @@ class RemoteNavigationUiTest {
         compose.onNode(hasText("Главная") and isSelected() and isFocused()).assertExists()
     }
 
-    @Test fun editorArrowsReachPasswordToggleWithoutLeavingUnsavedSettings() {
+    @Test fun remoteChangesSearchModeWithoutProviderCredentialsAndCanCancelLeaving() {
         val model=startAtHome()
         compose.runOnIdle {model.page("settings-search")}
         compose.onNodeWithText("Сбалансированный").assertIsFocused()
         remote.pressDPadDown()
         compose.onNodeWithText("Точный").assertIsFocused()
-        compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Адрес Prowlarr"))
-        val address=compose.onNodeWithText("Адрес Prowlarr")
-        address.performSemanticsAction(SemanticsActions.RequestFocus)
-        address.assertIsFocused()
-        Assert.assertFalse("Focusing a field must not open the keyboard",compose.runOnIdle {imeVisible()})
         remote.pressDPadCenter()
-        compose.waitUntil(5000) {imeVisible()}
-        closeImeWithBack()
-        address.assertIsFocused().performTextReplacement("https://example.invalid")
-        remote.pressDPadDown()
-        val key=compose.onNodeWithText("API-ключ (если требуется)")
-        try {key.assertIsFocused()} catch(e:AssertionError) {
-            throw AssertionError(compose.onAllNodes(isFocused()).printToString(),e)
-        }
-        remote.pressDPadRight()
-        compose.onNodeWithContentDescription("Показать пароль").assertIsFocused()
-        remote.pressDPadCenter()
-        compose.onNodeWithContentDescription("Скрыть пароль").assertIsFocused()
-        remote.pressDPadLeft()
-        key.assertIsFocused()
-        remote.pressDPadLeft()
-        remote.pressDPadUp()
+        compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
+        compose.onNodeWithText("API-ключ (если требуется)").assertDoesNotExist()
+        Assert.assertFalse(compose.runOnIdle {imeVisible()})
         Assert.assertEquals("settings-search",model.state.value.page)
         remote.pressBack()
         compose.onNodeWithText("Сохранить изменения?").assertIsDisplayed()
@@ -263,7 +245,13 @@ class RemoteNavigationUiTest {
         compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
         compose.waitUntil(10000){model.state.value.config.demo}
         compose.runOnIdle {model.page("connection-choice")}
-        compose.waitUntil(5000){runCatching{compose.onNodeWithText("Готовый TorrServer").assertIsFocused();true}.getOrDefault(false)}
+        compose.waitUntil(5000){runCatching{compose.onNodeWithText("Войти на сервер MJWatch").assertIsFocused();true}.getOrDefault(false)}
+        remote.pressDPadDown()
+        compose.onNodeWithText("Установить сервер").assertIsFocused()
+        remote.pressDPadUp()
+        compose.onNodeWithText("Войти на сервер MJWatch").assertIsFocused()
+        remote.pressDPadCenter()
+        compose.waitUntil(5000) { model.state.value.page == "managed-login" }
         compose.runOnIdle {model.page("settings-search")}
         compose.waitUntil(5000){runCatching{compose.onNodeWithText("Сбалансированный").assertIsFocused();true}.getOrDefault(false)}
         shot("tv-connection-focus")

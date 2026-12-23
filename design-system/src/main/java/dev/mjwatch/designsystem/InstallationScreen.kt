@@ -29,7 +29,7 @@ import dev.mjwatch.core.InstallationProgress
  val colors=MaterialTheme.colorScheme
  val heading=remember {BringIntoViewRequester()}
  LaunchedEffect(busy){heading.bringIntoView()}
- val labels=listOf(appText(R.string.management_checking_the_server),appText(R.string.management_installing_torrserver),appText(R.string.management_installing_the_mjwatch_service),appText(R.string.management_setting_up_security_and_automatic_startup),appText(R.string.management_verifying_and_connecting_the_app))
+ val labels=listOf(appText(R.string.management_checking_the_server),appText(R.string.management_installing_torrserver),appText(R.string.management_installing_the_mjwatch_service),appText(R.string.management_setting_up_security_and_automatic_startup),appText(R.string.management_installing_prowlarr),appText(R.string.management_verifying_and_connecting_the_app))
  Text(if(progress.state=="unreachable") appText(R.string.management_connection_to_the_server_was_lost) else if(progress.terminal) appText(R.string.management_installation_paused) else if(!busy) appText(R.string.management_we_ll_check_the_server_status) else appText(R.string.management_we_re_setting_everything_up_for),modifier=Modifier.bringIntoViewRequester(heading),fontSize=26.sp,fontWeight=FontWeight.Bold)
  SettingsGroup(tv) {
   labels.forEachIndexed {index,label->
@@ -68,7 +68,7 @@ import dev.mjwatch.core.InstallationProgress
  }
 }
 
-@Composable internal fun InstallationReady(tv:Boolean,onOpen:()->Unit,onTmdb:()->Unit,onUsers:()->Unit) {
+@Composable internal fun InstallationReady(tv:Boolean,onOpen:()->Unit,onTmdb:()->Unit,onUsers:()->Unit,onSearch:()->Unit,searchReady:Boolean) {
  val colors=MaterialTheme.colorScheme
  Icon(Icons.Outlined.Check,null,Modifier.size(64.dp).background(colors.primary,CircleShape).padding(12.dp),tint=colors.onPrimary)
  Text(appText(R.string.management_server_ready),fontSize=28.sp,fontWeight=FontWeight.Bold)
@@ -81,6 +81,10 @@ import dev.mjwatch.core.InstallationProgress
    if(index<2)SettingsDivider()
   }
  }
+ SettingsGroup(tv) {
+  SettingsActionRow(Icons.Outlined.Search,appText(R.string.management_release_search),
+   appText(if(searchReady) R.string.prowlarr_add_tracker else R.string.management_search_setup_incomplete),tv,onSearch)
+ }
  Text(appText(R.string.management_you_can_set_this_up_later),fontWeight=FontWeight.Bold)
  SettingsGroup(tv) {
   SettingsActionRow(Icons.Outlined.Layers,appText(R.string.management_tmdb_and_catalog),appText(R.string.management_add_api_key),tv,onTmdb)
@@ -88,5 +92,4 @@ import dev.mjwatch.core.InstallationProgress
   SettingsActionRow(Icons.Outlined.People,appText(R.string.management_users),appText(R.string.management_invite_family),tv,onUsers)
  }
  Action(appText(R.string.management_open_app),tv,Modifier.fillMaxWidth(),icon=Icons.Outlined.PlayArrow,onClick=onOpen)
- Text(appText(R.string.management_set_up_the_release_source_separately),color=colors.onSurfaceVariant)
 }

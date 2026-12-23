@@ -24,7 +24,13 @@ data class Progress(@PrimaryKey val key: String, val releaseId: String, val file
 @Entity(tableName="metadataCache")
 data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedAt:Long)
 @Dao interface WatchDao {
-    @Query("SELECT * FROM metadataCache") fun metadataEntries():Flow<List<CachedMetadata>>
+    @Query("SELECT * FROM metadataCache WHERE id IN (:ids)")
+    suspend fun metadataRows(ids: List<String>): List<CachedMetadata>
+
+    // Stay below the bind parameter limit of SQLite on older TVs.
+    suspend fun metadataById(ids: List<String>): Map<String, CachedMetadata> =
+        ids.distinct().chunked(900).flatMap { metadataRows(it) }.associateBy { it.id }
+
     @Query("SELECT * FROM metadataCache WHERE id=:id") suspend fun metadata(id:String):CachedMetadata?
     @Upsert suspend fun upsertMetadata(entries:List<CachedMetadata>)
     @Query("""
@@ -38,20 +44,23 @@ data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedA
         pruneMetadata()
     }
     @Transaction suspend fun cacheTitle(key: String, item: Metadata, now: Long, artworkChecked: Boolean = false): Metadata {
-        val merged = preserveArtwork(key, item)
+        val merged = if (item.poster != null && item.backdrop != null) item else preserveArtwork(item, metadata(key))
         val json = JSONObject(merged.json()).put("artworkChecked", artworkChecked)
         put(CachedMetadata(key, json.toString(), now))
         return merged
     }
-    private suspend fun preserveArtwork(key: String, item: Metadata): Metadata {
-        if (item.poster != null && item.backdrop != null) return item
-        val previous = metadata(key)?.let { metadataFromJson(it.json) } ?: return item
+    private fun preserveArtwork(item: Metadata, row: CachedMetadata?): Metadata {
+        val previous = row?.let { metadataFromJson(it.json) } ?: return item
         return item.copy(poster = item.poster ?: previous.poster, backdrop = item.backdrop ?: previous.backdrop)
     }
     @Transaction suspend fun cacheMetadata(query:String,items:List<Metadata>,now:Long,namespace:String="") {
+        fun key(item: Metadata) = if (namespace.isBlank()) item.id else "$namespace:${item.id}"
+        val missing = items.filter { it.poster == null || it.backdrop == null }.map(::key)
+        val stored = metadataById(missing)
         val entries = items.map { item ->
-            val key = if (namespace.isBlank()) item.id else "$namespace:${item.id}"
-            CachedMetadata(key, preserveArtwork(key, item).json(), now)
+            val id = key(item)
+            val merged = if (item.poster != null && item.backdrop != null) item else preserveArtwork(item, stored[id])
+            CachedMetadata(id, merged.json(), now)
         }
         val index=CachedMetadata("query:$query",org.json.JSONArray(entries.map {it.id}).toString(),now)
         upsertMetadata(entries+index)
@@ -59,8 +68,11 @@ data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedA
     }
     @Transaction suspend fun cachedMetadata(query:String):List<Metadata> {
         val row=metadata("query:$query") ?: return emptyList()
-        val ids=org.json.JSONArray(row.json)
-        return (0 until ids.length()).mapNotNull {metadata(ids.getString(it))?.let {metadataFromJson(it.json)}}
+        val index = org.json.JSONArray(row.json)
+        val ids = List(index.length()) { index.getString(it) }
+        val stored = metadataById(ids)
+        // SQL IN does not preserve shelf order or duplicates.
+        return ids.mapNotNull { id -> stored[id]?.let { metadataFromJson(it.json) } }
     }
     @Query("SELECT * FROM library ORDER BY openedAt DESC") fun library(): Flow<List<LibraryEntry>>
     @Query("SELECT * FROM progress ORDER BY updatedAt DESC") fun progress(): Flow<List<Progress>>
@@ -111,7 +123,35 @@ abstract class WatchDatabase : RoomDatabase() {
         val MIGRATIONS get() = arrayOf(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4)
     }
 }
-private val Context.configStore by preferencesDataStore("config", corruptionHandler=androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {emptyPreferences()})
+private val configKey = stringPreferencesKey("json")
+private val Context.configStore by preferencesDataStore(
+    name = "config",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { emptyPreferences() },
+    produceMigrations = { context -> listOf(ServerProfileMigration(context)) },
+)
+
+internal class ServerProfileMigration(private val context: Context) : androidx.datastore.core.DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) =
+        currentData[configKey]?.let { JSONObject(it).optInt("schemaVersion", 1) < 3 } == true
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        val migrated = encodeConfig(decodeConfig(requireNotNull(currentData[configKey])))
+        // Only discard credentials of retired providers. Account tokens, trust and downloads stay intact.
+        val prefs = context.getSharedPreferences("credentials", Context.MODE_PRIVATE)
+        val obsolete = listOf("jackett:", "torrAuth:", "torrUser:", "torrPassword:", "torrApply:")
+        val editor = prefs.edit()
+        prefs.all.keys.filter { key -> key == "tmdb" ||
+            (key.startsWith("release::") && !key.startsWith("release::demo:")) ||
+            obsolete.any(key::startsWith) }.forEach(editor::remove)
+        val pending = "install.pending:direct"
+        prefs.getString(pending, null)?.let { encrypted ->
+            if (!prefs.contains("install.pending:setup")) editor.putString("install.pending:setup", encrypted)
+            editor.remove(pending)
+        }
+        check(editor.commit())
+        return currentData.toMutablePreferences().apply { this[configKey] = migrated }
+    }
+    override suspend fun cleanUp() = Unit
+}
 private val diagnosticsUploadKey = stringPreferencesKey("diagnostics-upload-scope")
 class Settings(private val context: Context) {
     internal val diagnosticsUploadScope = context.configStore.data.map { it[diagnosticsUploadKey] }.distinctUntilChanged()
@@ -126,72 +166,54 @@ class Settings(private val context: Context) {
     suspend fun handleLegacyHistory(){context.configStore.edit {it[booleanPreferencesKey("legacy-history-handled")]=true}}
     val destination = context.configStore.data.map {it[stringPreferencesKey("destination")] ?: "home"}.distinctUntilChanged()
     suspend fun destination(value:String) {require(value in setOf("home","search","library","history","settings"));context.configStore.edit {it[stringPreferencesKey("destination")]=value}}
-    val config = context.configStore.data.map { decodeConfig(it[stringPreferencesKey("json")] ?: "{}") }.distinctUntilChanged()
+    val config = context.configStore.data.map { decodeConfig(it[configKey] ?: "{}") }.distinctUntilChanged()
     suspend fun save(config:Config,preserveManagedAddress:Boolean=false) {
         context.configStore.edit { prefs->
-            val key=stringPreferencesKey("json")
-            val current=if(preserveManagedAddress)decodeConfig(prefs[key] ?: "{}") else null
-            prefs[key]=encodeConfig(if(current!=null&&config.historyEnabled&&current.scope==config.scope)
+            val current=if(preserveManagedAddress)decodeConfig(prefs[configKey] ?: "{}") else null
+            prefs[configKey]=encodeConfig(if(current!=null&&config.historyEnabled&&current.scope==config.scope)
                 config.copy(managedUrl=current.managedUrl) else config)
         }
     }
     suspend fun moveServer(source:Config,baseUrl:String,saveCredentials:()->Unit):Boolean {
         var moved=false
         context.configStore.edit { prefs->
-            val key=stringPreferencesKey("json")
-            val current=decodeConfig(prefs[key] ?: "{}")
+            val current=decodeConfig(prefs[configKey] ?: "{}")
             if(current.scope==source.scope&&current.managedUrl==source.managedUrl) {
                 val updated=encodeConfig(current.copy(managedUrl=baseUrl))
                 saveCredentials()
-                prefs[key]=updated
+                prefs[configKey]=updated
                 moved=true
             }
         }
         return moved
     }
 }
-fun encodeConfig(c: Config,includeAccount:Boolean=true): String {
-    require(c.releaseApi in setOf("auto","torznab","prowlarr")) {appTextOr(R.string.core_unknown_search_api, "Неизвестный API поиска")}
-    require(c.managed||c.indexers.isBlank()||c.hasSearchIndexerIds()) {appTextOr(R.string.core_enter_numeric_prowlarr_indexer_ids, "Укажите числовые ID индексаторов Prowlarr")}
-    listOf(c.jackett,c.torrServer).filter {it.isNotBlank()}.forEach {endpoint(it)}
-    val indexers=org.json.JSONArray()
-    c.indexers.split(',').map {it.trim()}.filter {it.isNotBlank()}.forEach {id ->
-        val path=c.torznabPaths[id] ?: defaultTorznabPath(c.releaseApi,id)
-        validateTorznabPath(path)
-        indexers.put(JSONObject().put("id",id).put("torznabPath",path).put("enabled",true))
+fun encodeConfig(c: Config): String {
+    if (c.managedUrl.isNotBlank()) require(endpoint(c.managedUrl).isHttps) {
+        appTextOr(R.string.core_mjwatch_requires_https, "MJWatch требует HTTPS")
     }
-    require(c.connectionMode in setOf("direct","managed"))
-    if(c.managedUrl.isNotBlank()) require(endpoint(c.managedUrl).scheme=="https") {appTextOr(R.string.core_mjwatch_requires_https, "MJWatch требует HTTPS")}
-    return JSONObject().put("schemaVersion",2).put("connectionMode",c.connectionMode).put("managedUrl",c.managedUrl).put("serverId",if(includeAccount)c.serverId else "").put("userId",if(includeAccount)c.userId else "").put("demo",c.demo)
-        .put("jackett",JSONObject().put("baseUrl",c.jackett).put("api",c.releaseApi).put("credentialRef","jackett-api-key").put("indexers",indexers))
-        .put("releaseSearch",JSONObject().put("mode",c.releaseSearchMode.id))
-        .put("torrServer",JSONObject().put("baseUrl",c.torrServer).put("credentialRef","torrserver-auth").put("saveToDatabase",false))
-        .put("metadata",JSONObject().put("provider",c.metadataProvider).put("language","ru-RU").put("credentialRef","metadata-api-token"))
-        .put("network",JSONObject().put("localHttpOptIn",c.localHttp).put("allowedLocalHttpOrigins",org.json.JSONArray(listOf(c.jackett,c.torrServer).filter {it.startsWith("http://")}.map {endpoint(it).origin()})))
-        .put("appearance",JSONObject().put("theme",c.theme).put("motion","system")).toString(2)
+    return JSONObject().put("schemaVersion", 3).put("demo", c.demo)
+        .put("managedUrl", c.managedUrl).put("serverId", c.serverId).put("userId", c.userId)
+        .put("releaseSearch", JSONObject().put("mode", c.releaseSearchMode.id))
+        .put("appearance", JSONObject().put("theme", c.theme)).toString()
 }
+
 fun decodeConfig(raw: String): Config {
-    val j=JSONObject(raw);require(j.optInt("schemaVersion",1) in 1..2) {appTextOr(R.string.core_unknown_configuration_version, "Неизвестная версия конфигурации")}
-    val jackett=j.optJSONObject("jackett");val server=j.optJSONObject("torrServer")
-    val savedApi=jackett?.optString("api","auto") ?: j.optString("releaseApi","auto")
-    val address=jackett?.optString("baseUrl") ?: j.optString("jackett")
-    val retiredSource=savedApi=="jacred" || runCatching {endpoint(address).host in setOf("jac.red","www.jac.red")}.getOrDefault(false)
-    val api=if(retiredSource||address.isBlank()) "prowlarr" else savedApi
-    require(api in setOf("auto","torznab","prowlarr")) {appTextOr(R.string.core_unknown_search_api, "Неизвестный API поиска")}
-    val search=j.optJSONObject("releaseSearch")
-    val sources=jackett?.optJSONArray("indexers") ?: org.json.JSONArray();val paths=mutableMapOf<String,String>()
-    for(i in 0 until if(retiredSource) 0 else sources.length()) {val source=sources.getJSONObject(i);if(source.optBoolean("enabled",true)) {
-        val id=source.getString("id");val path=source.optString("torznabPath",defaultTorznabPath(api,id))
-        require(Regex("[A-Za-z0-9_-]+").matches(id));validateTorznabPath(path);paths[id]=path
-    }}
-    // Read the early local flat schema too; all new exports follow the handoff's nested schema.
-    return Config(schemaVersion=1,jackett=if(retiredSource) "" else address,
-        indexers=if(retiredSource) "" else if(jackett!=null) paths.keys.joinToString(",") else j.optString("indexers"),
-        torrServer=server?.optString("baseUrl") ?: j.optString("torrServer"),
-        localHttp=j.optJSONObject("network")?.optBoolean("localHttpOptIn") ?: j.optBoolean("localHttp"),
-        demo=j.optBoolean("demo"),theme=j.optJSONObject("appearance")?.optString("theme","system") ?: j.optString("theme","system"),
-        metadataProvider=j.optJSONObject("metadata")?.optString("provider","none") ?: j.optString("metadataProvider","none"),torznabPaths=paths,releaseApi=api,connectionMode=j.optString("connectionMode","direct").also {require(it in setOf("direct","managed"))},managedUrl=j.optString("managedUrl"),serverId=j.optString("serverId"),userId=j.optString("userId"),
-        releaseSearchMode=ReleaseSearchMode.entries.firstOrNull {it.id==search?.optString("mode")} ?: ReleaseSearchMode.Balanced)
+    val j = JSONObject(raw)
+    val version = j.optInt("schemaVersion", 1)
+    require(version in 1..3) { appTextOr(R.string.core_unknown_configuration_version, "Неизвестная версия конфигурации") }
+    val demo = j.optBoolean("demo")
+    // An old direct profile may contain a stale server address. Never reactivate that account.
+    val account = !demo && (version == 3 || j.optString("connectionMode") == "managed")
+    val url = j.optString("managedUrl").takeIf { runCatching { endpoint(it).isHttps }.getOrDefault(false) }.orEmpty()
+    val mode = j.optJSONObject("releaseSearch")?.optString("mode")
+    return Config(
+        demo = demo, managedUrl = url,
+        serverId = if (account) j.optString("serverId") else "",
+        userId = if (account) j.optString("userId") else "",
+        theme = j.optJSONObject("appearance")?.optString("theme", "system") ?: j.optString("theme", "system"),
+        releaseSearchMode = ReleaseSearchMode.entries.firstOrNull { it.id == mode } ?: ReleaseSearchMode.Balanced,
+    )
 }
 
 fun Release.json(): String = JSONObject().put("id", id).put("title", title).put("source", source)
@@ -206,13 +228,21 @@ fun releaseFromJson(raw: String): Release { val j=JSONObject(raw)
 /** All sensitive URLs (including tracker passkeys) stay encrypted; backups are disabled in both APKs. */
 class SecretStore(context: Context) {
     private val prefs = context.getSharedPreferences("credentials", Context.MODE_PRIVATE)
+    private companion object { val keyCreationLock = Any() }
+
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        return (ks.getKey("mjwatch", null) as? SecretKey) ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+        (ks.getKey("mjwatch", null) as? SecretKey)?.let { return it }
+        // Two independent clients can be the first to write after a clean install.
+        return synchronized(keyCreationLock) {
+            (ks.getKey("mjwatch", null) as? SecretKey) ?: createKey()
+        }
+    }
+    private fun createKey(): SecretKey = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
             init(KeyGenParameterSpec.Builder("mjwatch", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
-    }
+
     fun put(name: String, value: String) = putAll(mapOf(name to value))
     internal fun putAll(values:Map<String,String>,removePrefix:String?=null) {
         val editor=prefs.edit()
@@ -228,5 +258,5 @@ class SecretStore(context: Context) {
         val bytes=Base64.decode(it, Base64.NO_WRAP); val c=Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0,12)))
         String(c.doFinal(bytes.copyOfRange(12, bytes.size)))
-    } ?: ""}.getOrElse {prefs.edit().remove(name).apply();""}
+    } ?: ""}.getOrDefault("") // A failed read must never delete a newer value or a temporarily unavailable key.
 }

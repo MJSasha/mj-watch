@@ -5,8 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlaybackRepositoriesTest {
-    @Test fun managedPlaybackDoesNotRequireJackett() {
-        val config = Config(connectionMode = "managed", managedUrl = "https://mjwatch.example/root")
+    @Test fun playbackUsesServerBasePathAndFileId() {
+        val config = Config(managedUrl = "https://mjwatch.example/root", serverId = "s", userId = "u")
         val secrets = SecretStore(InstrumentationRegistry.getInstrumentation().targetContext)
         val (_, gateway) = playbackRepositories(config, secrets)
         val file = TorrentFile(7, "Series.S01E02.mkv", 100)

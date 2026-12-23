@@ -26,7 +26,7 @@ class ManagedServerTest {
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
   val response=JSONObject(java.net.URL("http://127.0.0.1:18444/bootstrap").readText())
-  val config=Config(connectionMode="managed",managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),theme="dark")
+  val config=Config(managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),theme="dark")
   val secrets=SecretStore(context);secrets.put("ca:${endpoint(config.managedUrl).origin()}",response.getString("ca"));val api=ManagedApi(config,secrets);api.saveTokens(response)
   val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
   try {api.authorized("history","DELETE");db.syncDao().clearOutbox(config.scope);db.syncDao().clearEntities(config.scope);db.syncDao().clearCursor(config.scope);SyncEngine(api,db.syncDao()).sync()}finally{db.close()}
@@ -81,14 +81,14 @@ class ManagedServerTest {
 }
 
 @RunWith(AndroidJUnit4::class)
-class DirectPrivacyTest {
+class DemoPrivacyTest {
  @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource(){override fun before()=runBlocking {
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
-  Settings(context).save(Config(demo=true,connectionMode="direct"));Settings(context).destination("home")
+  Settings(context).save(Config(demo=true));Settings(context).destination("home")
  }}
  @get:Rule(order=1)val compose=createAndroidComposeRule<MainActivity>()
- @Test fun directOpeningAndPlayerNeverWriteHistory(){
+ @Test fun demoOpeningAndPlayerNeverWriteHistory(){
   val instrumentation=InstrumentationRegistry.getInstrumentation();val context=instrumentation.targetContext
   val db=Room.databaseBuilder(context,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
   val before=runBlocking{db.dao().library().first().map {it.id to it.openedAt} to db.dao().progress().first()}
@@ -96,10 +96,10 @@ class DirectPrivacyTest {
   instrumentation.runOnMainSync{context.startActivity(android.content.Intent(context,PlaybackActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("uri","asset:///demo.mp4").putExtra("releaseId","fixture:privacy").putExtra("path","privacy.mp4").putExtra("fileId",17))}
   var active:PlaybackActivity?=null;val deadline=System.currentTimeMillis()+20000
   while(System.currentTimeMillis()<deadline){instrumentation.runOnMainSync{active=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<PlaybackActivity>().firstOrNull{it.firstFrameSeen}};if(active!=null)break;Thread.sleep(200)}
-  Assert.assertNotNull("Direct demo first frame",active);instrumentation.runOnMainSync{active!!.finish()};Thread.sleep(1200)
+  Assert.assertNotNull("Demo first frame",active);instrumentation.runOnMainSync{active!!.finish()};Thread.sleep(1200)
   val after=runBlocking{db.dao().library().first().map {it.id to it.openedAt} to db.dao().progress().first()};Assert.assertEquals("No opening or progress writes",before,after)
-  runBlocking {Assert.assertNull("No hidden metadata opening timestamp",db.dao().metadata("direct:tmdb:movie:privacy"))}
-  Assert.assertEquals("No release URL persisted for direct opening","",SecretStore(context).get("release:fixture:privacy"));db.close()
+  runBlocking {Assert.assertNull("No hidden metadata opening timestamp",db.dao().metadata("demo:tmdb:movie:privacy"))}
+  Assert.assertEquals("No release URL persisted for demo opening","",SecretStore(context).get("release:fixture:privacy"));db.close()
   compose.runOnIdle{Assert.assertTrue(model.progress.value.isEmpty());Assert.assertTrue(model.library.value.all {it.openedAt==0L})}
  }
 }

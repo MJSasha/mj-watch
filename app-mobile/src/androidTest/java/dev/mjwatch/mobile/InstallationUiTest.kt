@@ -25,7 +25,7 @@ class InstallationUiTest {
   lateinit var model:WatchModel
   compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
   compose.waitUntil(10000){model.state.value.config.theme=="dark"&&model.state.value.page=="connection-choice"}
-  compose.runOnIdle{model.legacyHandled();model.page("server-install")}
+  compose.runOnIdle{model.handleLegacyHistory(false);model.page("server-install")}
   // Invalid host fails locally. No SSH request or real server is involved.
   compose.onNodeWithContentDescription("IP или домен сервера").performTextInput("https://fixture.invalid")
   compose.onNodeWithContentDescription("Пароль SSH").performTextInput("fixture-secret")

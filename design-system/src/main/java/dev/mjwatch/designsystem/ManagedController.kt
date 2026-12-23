@@ -22,20 +22,21 @@ class ManagedController(private val context:android.content.Context,private val 
  private val mutable=MutableStateFlow(ManagedState());val state=mutable.asStateFlow()
  val users=UsersController(scope,secrets,config)
  val qr=TvQrController(scope,secrets,config,this)
- fun storePreferences(c:Config){val prefs=context.getSharedPreferences("playback-preferences",0);val row=JSONObject().put("metadataProvider",if(c.managed)"none" else c.metadataProvider).put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null));context.getSharedPreferences("profile-playback-preferences",0).edit().putString(if(c.managed)c.scope else "direct",row.toString()).apply()}
- private suspend fun restorePreferences(c:Config){val server=if(c.historyEnabled)db.syncDao().entity(c.scope,"preferences","profile")?.takeUnless{it.deleted}?.json else null;val stored=context.getSharedPreferences("profile-playback-preferences",0).getString(if(c.managed)c.scope else "direct",null);if(!c.managed&&server==null&&stored==null)return;val value=JSONObject(server ?: stored ?: "{}");context.getSharedPreferences("playback-preferences",0).edit().putString("quality",value.optString("quality","Все")).putString("audio-language",value.optString("audioLanguage").takeIf{it.isNotBlank()&&it!="null"}).putString("subtitle-language",value.optString("subtitleLanguage").takeIf{it.isNotBlank()&&it!="null"&&it!="off"}).putBoolean("subtitles-off",value.optString("subtitleLanguage","off")=="off").apply()}
+ fun storePreferences(c:Config){val prefs=context.getSharedPreferences("playback-preferences",0);val row=JSONObject().put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null));context.getSharedPreferences("profile-playback-preferences",0).edit().putString(c.scope.ifBlank { c.profileKey },row.toString()).apply()}
+ private suspend fun restorePreferences(c:Config){val server=if(c.historyEnabled)db.syncDao().entity(c.scope,"preferences","profile")?.takeUnless{it.deleted}?.json else null;val stored=context.getSharedPreferences("profile-playback-preferences",0).getString(c.scope.ifBlank { c.profileKey },null);if(!c.historyEnabled&&server==null&&stored==null)return;val value=JSONObject(server ?: stored ?: "{}");context.getSharedPreferences("playback-preferences",0).edit().putString("quality",value.optString("quality","Все")).putString("audio-language",value.optString("audioLanguage").takeIf{it.isNotBlank()&&it!="null"}).putString("subtitle-language",value.optString("subtitleLanguage").takeIf{it.isNotBlank()&&it!="null"&&it!="off"}).putBoolean("subtitles-off",value.optString("subtitleLanguage","off")=="off").apply()}
  private val syncMutex=Mutex()
  private val ratings=TitleRatings(context)
  private val deviceProfileReporter = DeviceProfileReporter()
  private var syncJob:Job?=null;private var observer:Job?=null
- init {scope.launch {var previous:Config?=null;settings.config.collectLatest {c->if(previous?.scope!=c.scope||previous?.connectionMode!=c.connectionMode){previous?.let{storePreferences(it)};restorePreferences(c)};if(previous?.scope!=c.scope||previous?.managedUrl!=c.managedUrl)qr.cancelPhone();val moved=previous?.scope==c.scope&&previous?.managedUrl!=c.managedUrl
+ init {scope.launch {var previous:Config?=null;settings.config.distinctUntilChangedBy { it.connectionKey }.collectLatest {c->if(previous?.profileKey!=c.profileKey){previous?.let{storePreferences(it)};restorePreferences(c)};if(previous?.scope!=c.scope||previous?.managedUrl!=c.managedUrl)qr.cancelPhone();val moved=previous?.scope==c.scope&&previous?.managedUrl!=c.managedUrl
    val old=mutable.value
    val reauth=old.reauthRequired&&previous?.scope==c.scope&&previous?.managedUrl==c.managedUrl
    previous=c;users.reset(c.scope);syncJob?.cancel();observer?.cancel()
    mutable.value=ManagedState(scope=c.scope,me=old.me.takeIf {moved||reauth},moveStatus=old.moveStatus.takeIf {moved},reauthRequired=reauth)
    if(c.historyEnabled) {
    observer=launch {db.syncDao().observePending(c.scope).collect {rows->if(config().scope==c.scope)mutable.update {it.copy(pending=rows)}}}
-   syncJob=launch {
+   syncJob=launch(Dispatchers.IO) {
+    val connection = api(c)
     val wake=Channel<Unit>(Channel.CONFLATED)
     val connectivity=context.getSystemService(ConnectivityManager::class.java)
     val callback=object:ConnectivityManager.NetworkCallback(){
@@ -51,7 +52,9 @@ class ManagedController(private val context:android.content.Context,private val 
      try {connectivity.registerDefaultNetworkCallback(callback);registered=true}catch(_:RuntimeException){}
      var failures=0
      while(isActive) {
-      val success=sync(c)
+      val success = sync(c, connection)
+      // The initial network callback often arrives while the first sync is running.
+      if (success) wake.tryReceive()
       failures=if(success)0 else (failures+1).coerceAtMost(4)
       val pause=syncPauseMillis(failures)
       withTimeoutOrNull(pause+kotlin.random.Random.nextLong(0,3001)){wake.receive()}
@@ -81,7 +84,7 @@ class ManagedController(private val context:android.content.Context,private val 
  }
  fun login(url:String,name:String,password:String,invite:String="")=run {
   check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_switching_accounts)}
-  val c=config().copy(connectionMode="managed",managedUrl=url.trim(),demo=false,serverId="",userId="")
+  val c=config().copy(managedUrl=url.trim(),demo=false,serverId="",userId="")
   val api=api(c);val result=if(invite.isBlank()) api.request("auth/login","POST",JSONObject().put("name",name).put("password",password).put("device",android.os.Build.MODEL)) else api.request("auth/accept-invite","POST",JSONObject().put("invite",invite).put("password",password).put("device",android.os.Build.MODEL))
   connected(c,result)
  }
@@ -96,12 +99,11 @@ class ManagedController(private val context:android.content.Context,private val 
     appText(R.string.management_sign_in_to_the_same_account)
    }
   }
-  val saved=c.copy(serverId=me.getString("serverId"),userId=me.getString("userId"),metadataProvider="tmdb")
+  val saved=c.copy(serverId=me.getString("serverId"),userId=me.getString("userId"))
   // Snapshot establishes epochs before any local writes; old local history is imported only explicitly.
   val savedApi=ManagedApi(saved,secrets,caOverride)
   savedApi.saveTokens(result)
-  secrets.put("access:${api.base.origin()}:","")
-  secrets.put("refresh:${api.base.origin()}:","")
+  if (c.scope.isBlank()) api.clearSession()
   SyncEngine(savedApi,db.syncDao()).connect()
   if(caOverride!=null)secrets.put("ca:${api.base.origin()}",caOverride)
   settings.save(saved)
@@ -110,28 +112,37 @@ class ManagedController(private val context:android.content.Context,private val 
  }
  fun load(path:String)=run {
   val api=api();val me=api.authorized("me")
-  if(config().scope!=api.config.scope)throw CancellationException("Account changed")
-  if(config().scope!=api.config.scope)throw CancellationException("Account changed")
+  if (config().connectionKey != api.config.connectionKey) throw CancellationException("Account changed")
   val data=api.authorized(path)
-  if(config().scope!=api.config.scope)throw CancellationException("Account changed")
+  if (config().connectionKey != api.config.connectionKey) throw CancellationException("Account changed")
   mutable.update {it.copy(me=me,data=data,statusCheckedAt=if(path=="admin/status")System.currentTimeMillis() else it.statusCheckedAt)}
  }
  fun action(path:String,method:String,body:JSONObject=JSONObject(),revision:String?=null,reload:String?=null)=run {
   val api=api()
   val data=if(path=="history"&&method=="DELETE") SyncEngine(api,db.syncDao()).clearHistory()
    else api.authorized(path,method,body,revision)
-  if(config().scope!=api.config.scope)throw CancellationException("Account changed")
+  if (config().connectionKey != api.config.connectionKey) throw CancellationException("Account changed")
   mutable.update {it.copy(data=data,message=appText(R.string.management_operation_confirmed_by_the_server))}
-  if(reload!=null){val fresh=api.authorized(reload);mutable.update {it.copy(data=fresh)}}
+  if (reload != null) {
+   val fresh = api.authorized(reload)
+   if (config().connectionKey != api.config.connectionKey) throw CancellationException("Account changed")
+   mutable.update { it.copy(data = fresh) }
+  }
  }
  fun logout(clearCache:Boolean,onComplete:()->Unit={})=run {
   check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_signing_out)}
-  val c=config();syncJob?.cancel();observer?.cancel();runCatching {api(c).authorized("auth/logout","POST")};val origin=endpoint(c.managedUrl).origin();secrets.put("access:$origin:${c.scope}","");secrets.put("refresh:$origin:${c.scope}","")
-  if(clearCache) SyncEngine(api(c),db.syncDao()).clearCache()
-  settings.save(c.copy(connectionMode="direct",serverId="",userId=""));mutable.value=ManagedState(message=appText(R.string.management_you_signed_out))
+  val c = config()
+  syncJob?.cancel()
+  observer?.cancel()
+  val api = api(c)
+  try { api.authorized("auth/logout","POST") }
+  catch (e: CancellationException) { throw e }
+  catch (_: Exception) { /* Local logout must work offline. */ }
+  api.clearSession()
+  if(clearCache) SyncEngine(api,db.syncDao()).clearCache()
+  settings.save(c.copy(serverId="",userId=""));mutable.value=ManagedState(message=appText(R.string.management_you_signed_out))
   withContext(Dispatchers.Main.immediate) {onComplete()}
  }
- fun direct(deleteHistory:Boolean)=run {check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_changing_the_mode)};val c=config();if(c.managed){syncJob?.cancel();val origin=endpoint(c.managedUrl).origin();runCatching {api(c).authorized("auth/logout","POST")};secrets.put("access:$origin:${c.scope}","");secrets.put("refresh:$origin:${c.scope}","")};if(deleteHistory)db.dao().clearLegacyHistory();settings.handleLegacyHistory();val provider=if(c.managed)JSONObject(context.getSharedPreferences("profile-playback-preferences",0).getString("direct","{}") ?: "{}").optString("metadataProvider","none") else c.metadataProvider;settings.save(c.copy(connectionMode="direct",serverId="",userId="",metadataProvider=provider));mutable.value=ManagedState()}
  suspend fun record(c:Config,kind:String,key:String,json:JSONObject,operation:String="put") {
   if(!c.historyEnabled||config().scope!=c.scope)return
   try {SyncEngine(api(c),db.syncDao()).enqueue(kind,key,json,operation)}
@@ -139,10 +150,10 @@ class ManagedController(private val context:android.content.Context,private val 
   catch(e:Exception){mutable.update {it.copy(message=safeError(e))}}
  }
  private fun installationId():String {val prefs=context.getSharedPreferences("device-installation",0);return prefs.getString("id",null) ?: java.util.UUID.randomUUID().toString().also {prefs.edit().putString("id",it).commit()}}
- private suspend fun sync(c:Config):Boolean=syncMutex.withLock {
+ private suspend fun sync(c:Config, connection:ManagedApi? = null):Boolean=syncMutex.withLock {
   if(!c.historyEnabled||settings.config.first().let {it.scope!=c.scope||it.managedUrl!=c.managedUrl})return@withLock false
   try {
-   val api=api(c)
+   val api = connection ?: api(c)
    val me=api.authorized("me")
    val type = when {
     context.packageName.endsWith(".tv") -> "tv"
@@ -237,7 +248,7 @@ class ManagedController(private val context:android.content.Context,private val 
   dismissTvSetup();startPairing(setup.url)
  }
  fun exportTvSetup(uri:android.net.Uri)=run {
-  val c=config();require(c.managed)
+  val c=config();require(c.historyEnabled)
   val raw=encodeManagedTvSetup(c.managedUrl,secrets.get("ca:${endpoint(c.managedUrl).origin()}"))
   context.contentResolver.openOutputStream(uri)?.use {it.write(raw.toByteArray(Charsets.UTF_8))} ?: error(appText(R.string.management_could_not_save_the_file))
   mutable.update {it.copy(message=appText(R.string.management_tv_settings_saved_transfer_the_file))}
@@ -250,7 +261,7 @@ class ManagedController(private val context:android.content.Context,private val 
   pairingJob=scope.launch(Dispatchers.IO) {
    try {
     check(!PlaybackActivity.hasActivePlayback()) {appText(R.string.management_stop_playback_before_changing_the_connection)}
-    val c=config().copy(connectionMode="managed",managedUrl=url.trim(),demo=false,serverId="",userId="")
+    val c=config().copy(managedUrl=url.trim(),demo=false,serverId="",userId="")
     val api=api(c)
     val result=api.request("pairing","POST",JSONObject().put("device",android.os.Build.MODEL))
     mutable.update {it.copy(pairing=result,busy=false)}

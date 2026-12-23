@@ -21,8 +21,7 @@ class SettingsUiTest {
  @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
     val c=InstrumentationRegistry.getInstrumentation().targetContext
     c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).remove("manifest").commit()
-    Settings(c).save(Config(demo=true,jackett="https://search.example",indexers="2",theme="dark",torrServer="http://127.0.0.1:8090",localHttp=true));Settings(c).destination("settings")
-    SecretStore(c).put("torrPassword:http://127.0.0.1:8090","fixture-password")
+    Settings(c).save(Config(demo=true,theme="dark"));Settings(c).destination("settings")
  }}
  @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
  private fun screenshot(name:String) {
@@ -47,7 +46,7 @@ class SettingsUiTest {
     }
     row.performTouchInput {click()}
  }
- @Test fun independentConnectionPagesAndConsistentPreferenceRows() {
+ @Test fun demoSearchPreferencesHaveNoProviderEditors() {
     lateinit var model:WatchModel
     compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
     screenshot("settings")
@@ -56,31 +55,20 @@ class SettingsUiTest {
     screenshot("release-search-modes")
     compose.onNodeWithText("Без обработки").performClick()
     compose.onNodeWithText("Без обработки").assertIsSelected()
-    val searchSettings=compose.onNodeWithTag("settings-list")
-    searchSettings.performScrollToNode(hasText("Адрес Prowlarr"))
-    compose.onNodeWithText("Адрес Prowlarr").assertExists()
+    compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
     compose.onNodeWithText("Адрес TorrServer").assertDoesNotExist()
     compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить"))
     compose.onNodeWithText("Сохранить").performClick()
     compose.waitUntil(10000) {model.state.value.page=="settings"&&model.state.value.config.releaseSearchMode==ReleaseSearchMode.Raw}
-    Assert.assertEquals("prowlarr",model.state.value.config.releaseApi)
-    Assert.assertEquals("fixture-password",model.secrets.get("torrPassword:http://127.0.0.1:8090"))
-    compose.onNodeWithText("TorrServer").performClick()
-    compose.onNodeWithText("Адрес TorrServer").assertExists()
-    compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
-    screenshot("torrserver")
-    compose.onNodeWithText("Адрес TorrServer").performTextReplacement("http://127.0.0.1:8091")
+    compose.onNodeWithText("TorrServer").assertDoesNotExist()
+    compose.onNodeWithText("Поиск раздач").performClick()
+    compose.onNodeWithText("Сбалансированный").performClick()
     compose.onNodeWithContentDescription("Назад").performClick()
     compose.onNodeWithText("Сохранить изменения?").assertExists()
     compose.onNodeWithText("Не сохранять").performClick()
     compose.waitUntil(5000) {model.state.value.page=="settings"}
-    Assert.assertEquals("http://127.0.0.1:8090",model.state.value.config.torrServer)
-    compose.onNodeWithText("Каталог").performClick()
-    compose.onNode(hasText("Каталог TMDB") and isToggleable()).assertExists()
-    compose.onNodeWithText("Адрес TorrServer").assertDoesNotExist()
-    screenshot("catalog")
-    compose.onNodeWithContentDescription("Назад").performClick()
-    compose.waitUntil(5000) {model.state.value.page=="settings"}
+    Assert.assertEquals(ReleaseSearchMode.Raw, model.state.value.config.releaseSearchMode)
+    compose.onNodeWithText("Каталог TMDB").assertDoesNotExist()
     openSettingsRow("Субтитры")
     compose.onNode(hasText("Выключены") and isSelectable()).performClick()
     val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("playback-preferences",0)
@@ -98,9 +86,9 @@ class SettingsUiTest {
     lateinit var model:WatchModel
     compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
     val context=InstrumentationRegistry.getInstrumentation().targetContext
-    runBlocking {Settings(context).save(Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",
+    runBlocking {Settings(context).save(Config(managedUrl="https://127.0.0.1:1",
         serverId="source-tabs",userId="owner",theme="dark"))}
-    compose.waitUntil(10000){model.state.value.config.managed}
+    compose.waitUntil(10000){model.state.value.config.historyEnabled}
     compose.runOnIdle{model.page("settings-search")}
     val list=compose.onNodeWithTag("settings-list")
     val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."

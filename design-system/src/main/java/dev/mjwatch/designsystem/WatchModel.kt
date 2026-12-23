@@ -6,11 +6,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.mjwatch.core.*
+import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.Credentials
 
 internal enum class LibrarySection(val route: String, private val titleId: Int) {
     Continue("library-continue", R.string.watch_continue),
@@ -33,7 +33,7 @@ data class WatchState(val initializing:Boolean=true,val legacyHistoryRecords:Int
     val episodeTargetId:String?=null,val episodeDownload:Boolean=false,
     val nextReleaseCursor:String?=null,val loadingMore:Boolean=false,
     val preparation:PlaybackPreparation=PlaybackPreparation.Connecting,val automaticFileId:Int?=null,
-    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",val checkJackett:String=appText(R.string.watch_not_checked),val checkTorr:String=appText(R.string.watch_not_checked),val checkingJackett:Boolean=false,val checkingTorr:Boolean=false)
+    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="")
 data class LibraryRemoval(
     val profileKey:String,
     val entries:List<LibraryEntry>,
@@ -79,25 +79,37 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }
         val continuingTitleKeys=titles.filter {it.canContinue(latestProgress)}.mapTo(HashSet()) {it.key}
     }
-    private fun snapshot(c:Config,entries:List<LibraryEntry>,positions:List<Progress>,cache:List<CachedMetadata>):LibrarySnapshot {
-        val byId=cache.associateBy {it.id}
-        val metadata=entries.mapNotNull {it.metadataId}.distinct().mapNotNull {id->
-            (byId["${if(c.managed)c.scope else "direct"}:$id"] ?: if(!c.managed)byId[id] else null)
-                ?.let {runCatching {id to metadataFromJson(it.json)}.getOrNull()}
-        }.toMap()
-        return LibrarySnapshot(c.profileKey,entries,positions,metadata)
+    private data class LibraryRows(val entries: List<LibraryEntry>, val positions: List<Progress>)
+
+    private fun libraryRows(c: Config): Flow<LibraryRows> {
+        if (c.demo) return dao.library().map { rows ->
+            LibraryRows(rows.filter { it.bookmarked && it.id.startsWith("demo:") }.map { it.copy(openedAt = 0) }, emptyList())
+        }
+        return db.syncDao().libraryEntities(c.scope).distinctUntilChanged().map { rows ->
+            val favorites = rows.filter { it.kind == "favorite" }.mapNotNull { runCatching { it.libraryEntry() }.getOrNull() }
+                .filter { it.bookmarked }.associateBy { it.id }
+            val openings = rows.filter { it.kind == "opening" }.mapNotNull { runCatching { it.libraryEntry() }.getOrNull() }
+            val openedIds = openings.mapTo(HashSet()) { it.id }
+            val entries = openings.map { it.copy(bookmarked = it.id in favorites) } + favorites.values.filter { it.id !in openedIds }
+            val positions = rows.filter { it.kind == "progress" }.mapNotNull { runCatching { it.progress() }.getOrNull() }
+            LibraryRows(entries.sortedByDescending { it.openedAt }, positions)
+        }
     }
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val scopedLibrary:StateFlow<LibrarySnapshot> =settings.config.flatMapLatest {c->
-        if(c.historyEnabled) combine(db.syncDao().entities(c.scope),dao.metadataEntries()) {rows,cache->
-            val favorites=rows.filter {it.kind=="favorite"}.mapNotNull {runCatching {it.libraryEntry()}.getOrNull()}.filter {it.bookmarked}.associateBy {it.id}
-            val openings=rows.filter {it.kind=="opening"}.mapNotNull {runCatching {it.libraryEntry()}.getOrNull()}
-            val openedIds=openings.mapTo(HashSet()) {it.id}
-            snapshot(c,(openings.map {it.copy(bookmarked=favorites[it.id]?.bookmarked==true)}+favorites.values.filter {it.id !in openedIds}).sortedByDescending {it.openedAt},
-                rows.filter {it.kind=="progress"}.mapNotNull {runCatching {it.progress()}.getOrNull()},cache)
-        } else if(c.managed) flowOf(LibrarySnapshot(c.profileKey))
-        else combine(dao.library(),dao.metadataEntries()) {rows,cache->snapshot(c,rows.filter {it.bookmarked}.map {it.copy(openedAt=0)},emptyList(),cache)}
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5000),LibrarySnapshot())
+    val scopedLibrary: StateFlow<LibrarySnapshot> = settings.config.distinctUntilChangedBy { it.profileKey }.flatMapLatest { c ->
+        if (!c.historyEnabled && !c.demo) return@flatMapLatest flowOf(LibrarySnapshot(c.profileKey))
+        val namespace = c.scope.ifBlank { c.profileKey }
+        // Observe changes without materializing the entire catalogue or another account's cache.
+        combine(libraryRows(c), db.invalidationTracker.createFlow("metadataCache")) { rows, _ ->
+            val ids = rows.entries.mapNotNull { it.metadataId }.distinct()
+            val cached = dao.metadataById(ids.map { "$namespace:$it" })
+            val metadata = ids.mapNotNull { id ->
+                cached["$namespace:$id"]?.let { runCatching { id to metadataFromJson(it.json) }.getOrNull() }
+            }.toMap()
+            LibrarySnapshot(c.profileKey, rows.entries, rows.positions, metadata)
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibrarySnapshot())
     val library:StateFlow<List<LibraryEntry>> =scopedLibrary.map {it.entries}.stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
     val progress:StateFlow<List<Progress>> =scopedLibrary.map {it.positions}.stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
     private val mutable=MutableStateFlow(WatchState())
@@ -105,7 +117,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     val managed=ManagedController(app,viewModelScope,settings,secrets,db,updates){state.value.config}
     val invitation=InvitationController(app,viewModelScope,secrets,managed,{state.value.config})
     fun openRemoteContent(releaseId:String,title:String,metadataId:String) {
-        viewModelScope.launch {state.first {!it.initializing}
+        viewModelScope.launch {
+        if (!state.first { !it.initializing }.config.historyEnabled) return@launch
         if(metadataId.matches(Regex("tmdb:(movie|tv):[0-9]+")))metadata(Metadata(metadataId,title,null,null,kind=if(metadataId.startsWith("tmdb:tv:"))"tv" else "movie"))
         else if(releaseId.isNotBlank())open(Release(releaseId,title,"MJWatch"))
         }
@@ -114,10 +127,10 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         if (!id.matches(Regex("tmdb:(movie|tv):[0-9]+"))) return
         viewModelScope.launch {
             val config = state.first { !it.initializing }.config
-            if (profile != config.profileKey) return@launch
+            if (!config.historyEnabled || profile != config.profileKey) return@launch
             val kind = id.split(':')[1]
             val item = withContext(Dispatchers.IO) {
-                val namespace = if (config.managed) config.scope else "direct"
+                val namespace = config.scope.ifBlank { config.profileKey }
                 dao.metadata("$namespace:$id")?.let { runCatching { metadataFromJson(it.json) }.getOrNull() }
             } ?: Metadata(id, title, null, null, kind)
             if (state.value.config.profileKey != profile) return@launch
@@ -140,6 +153,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private fun openSharedTitle(shared: SharedTitle) {
         viewModelScope.launch {
             val current = state.first { !it.initializing }
+            if (!current.configured) { page("connection-choice"); return@launch }
             val id = shared.id
             val kind = shared.kind
             val demo = if (current.config.demo) DemoReleases.items.firstOrNull { it.id == id } else null
@@ -147,7 +161,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 demo != null -> open(demo, metadata = null, record = false)
                 id != null && kind != null && id.startsWith("tmdb:") -> {
                     val config = current.config
-                    val namespace = if (config.managed) config.scope else "direct"
+                    val namespace = config.scope.ifBlank { config.profileKey }
                     val cached = withContext(Dispatchers.IO) {
                         listOf("$namespace:artwork:$id", "$namespace:detail:$id", "$namespace:$id")
                             .firstNotNullOfOrNull { key ->
@@ -165,31 +179,34 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
 
     fun openInvitation(raw:String){invitation.open(raw);page("invitation-register")}
-    var draftConfig:Config?=null; var draftKey="";var draftUser="";var draftPassword="";var draftMetadata=""
     private var cachedConfig:Config?=null
     @Volatile private var cachedRepositories:Pair<ReleaseRepository,StreamGateway>?=null
     private var catalogJob:Job?=null
-    private var checkRevision=0;private val checkJobs=mutableMapOf<Boolean,Job>()
     private var work:Job?=null; private var generation=0;private var pageIndex=0
     private fun update(block:(WatchState)->WatchState) { mutable.update(block) }
     init {viewModelScope.launch {
         dao.pruneMetadata()
         if(!settings.legacyHistoryHandled.first()){val records=dao.library().first().count {it.openedAt>0}+dao.progress().first().size;update {it.copy(legacyHistoryRecords=records)}}
-        var first=true;var catalogSource:Triple<String,String,String>?=null
+        var first=true;var catalogSource:Pair<String,String>?=null
         combine(settings.config,settings.destination) {c,d->c to d}.collect {(c,d) ->
             val changed=state.value.config.profileKey!=c.profileKey
-            if(changed){tvSearchOrigin=null;discardDraft();this@WatchModel.cancel();catalogJob?.cancel();cachedRepositories=null;update{it.copy(query="",results=emptyList(),more=false,nextReleaseCursor=null,episodeTargetId=null,episodeDownload=false,releaseSeason=null,releaseEpisode=null,metadata=emptyList(),catalog=emptyList(),selected=null,selectedMetadata=null,handle=null,resumePath=null,removed=null,message="",focusKey="")}}
-            update {it.copy(initializing=false,config=c,configured=c.demo||c.torrServer.isNotBlank()||c.historyEnabled,page=if(first&&it.page!="invitation-register") if(!c.demo&&c.torrServer.isBlank()&&!c.historyEnabled) "connection-choice" else d else it.page)}
-            val source=Triple(c.profileKey,c.metadataProvider,c.managedUrl)
+            if(changed){tvSearchOrigin=null;this@WatchModel.cancel();catalogJob?.cancel();cachedRepositories=null;update{it.copy(query="",results=emptyList(),more=false,nextReleaseCursor=null,episodeTargetId=null,episodeDownload=false,releaseSeason=null,releaseEpisode=null,metadata=emptyList(),catalog=emptyList(),selected=null,selectedMetadata=null,handle=null,resumePath=null,removed=null,message="",focusKey="")}}
+            update {it.copy(initializing=false,config=c,configured=c.demo||c.historyEnabled,page=if(first&&it.page!="invitation-register") if(!c.demo&&!c.historyEnabled) "connection-choice" else d else it.page)}
+            val source=c.connectionKey
             if(catalogSource!=source) {catalogSource=source;refreshCatalog()}
             first=false
         }
     }}
     init {viewModelScope.launch {
-        combine(settings.config,scopedLibrary) {c,snapshot->Triple(c,snapshot.context,snapshot.entries.mapNotNull {it.metadataId}.distinct())}.distinctUntilChanged().collectLatest {(c,context,ids)->
-            if(context==c.profileKey&&c.metadataProvider=="tmdb"&&!c.demo) for(id in ids) {
-                try {withContext(Dispatchers.IO) {metadataRepository(c).details(id,refreshIncomplete=true)}}
-                catch(e:CancellationException){throw e}catch(_:Exception) { /* Cached title remains available offline. */ }
+        combine(settings.config.distinctUntilChangedBy { it.connectionKey },scopedLibrary) {c,snapshot->Triple(c,snapshot.context,snapshot.entries.mapNotNull {it.metadataId}.distinct())}.distinctUntilChanged().collectLatest {(c,context,ids)->
+            if (context != c.profileKey || !c.historyEnabled || ids.isEmpty()) return@collectLatest
+            withContext(Dispatchers.IO) {
+                val repository = metadataRepository(c)
+                for (id in ids) {
+                    try { repository.details(id, refreshIncomplete = true) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* Cached titles remain available offline. */ }
+                }
             }
         }
     }}
@@ -199,8 +216,6 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }
     }}
     fun preferencesChanged(){val c=state.value.config;val prefs=getApplication<Application>().getSharedPreferences("playback-preferences",0);managed.storePreferences(c);if(c.historyEnabled)viewModelScope.launch(Dispatchers.IO){managed.record(c,"preferences","profile",org.json.JSONObject().put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null)))}}
-    fun legacyHandled(){update {it.copy(legacyHistoryRecords=0)}}
-    fun discardDraft() {draftConfig=null;draftKey="";draftUser="";draftPassword="";draftMetadata=""}
     private var continueOrigin = "library"
 
     fun page(page:String) {
@@ -246,16 +261,14 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         work = viewModelScope.launch {
             val title = item.metadataId?.let { id ->
                 val cached = withContext(Dispatchers.IO) {
-                    val namespace = if (config.managed) config.scope else "direct"
-                    val row = dao.metadata("$namespace:$id") ?: if (config.managed) null else dao.metadata(id)
+                    val namespace = config.scope.ifBlank { config.profileKey }
+                    val row = dao.metadata("$namespace:$id")
                     row?.let { runCatching { metadataFromJson(it.json) }.getOrNull() }
                 }
                 cached ?: Metadata(id, item.title, null, null)
             }
             val release = if (title == null) withContext(Dispatchers.IO) {
-                val raw = secrets.get("release:${config.scope}:${item.releaseId}").ifBlank {
-                    if (config.managed) "" else secrets.get("release:${item.releaseId}")
-                }
+                val raw = secrets.get("release:${config.scope}:${item.releaseId}")
                 runCatching { releaseFromJson(raw) }.getOrNull() ?: Release(item.releaseId, item.title, "")
             } else null
             if (token != generation || state.value.config.profileKey != config.profileKey) return@launch
@@ -278,7 +291,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             return
         }
         if(s.page in setOf("preparing","files")&&s.hasAutomaticFileRequest) clearAutomaticFileRequest("")
-        val target=when {isTv&&!s.configured&&s.page in setOf("managed-login","server-install","settings-server","connections")->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page=="connections" -> "settings";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;s.page==LibrarySection.Continue.route -> continueOrigin;LibrarySection.fromRoute(s.page)!=null -> "library";else -> "home"}
+        val target=when {!s.configured->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;s.page==LibrarySection.Continue.route -> continueOrigin;LibrarySection.fromRoute(s.page)!=null -> "library";else -> "home"}
         showPage(target)
     }
     fun cancel() { generation++; work?.cancel(); update { it.copy(busy=false,loadingMore=false) } }
@@ -287,7 +300,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         if(c.demo) return DemoReleases to DemoGateway
         return playbackRepositories(c,secrets,diagnostics).also {cachedConfig=c;cachedRepositories=it}
     }
-    private fun metadataRepository(c:Config=state.value.config):MetadataRepository {return MetadataRepository(if(c.managed) ManagedMetadata(ManagedApi(c,secrets)) else TmdbAdapter(secrets.get("tmdb"),guardedClient(c)),dao,if(c.managed) c.scope else "direct")}
+    private fun metadataRepository(c:Config=state.value.config) =
+        MetadataRepository(ManagedMetadata(ManagedApi(c,secrets)),dao,c.scope)
     internal suspend fun cast(id: String, config: Config): List<CastMember> =
         withContext(Dispatchers.IO) { metadataRepository(config).cast(id) }
 
@@ -295,7 +309,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         withContext(Dispatchers.IO) { metadataRepository(config).actorFilmography(id) }
 
     suspend fun loadTitleFacts(item: Metadata, config: Config) {
-        if (config.demo || (!config.managed && config.metadataProvider != "tmdb") ||
+        if (!config.historyEnabled ||
             !item.id.matches(Regex("tmdb:(movie|tv):[0-9]+"))
         ) return
         val detail = try {
@@ -330,7 +344,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     fun refreshCatalog(force:Boolean=false) {
         catalogJob?.cancel()
-        if(state.value.config.metadataProvider!="tmdb") {update {it.copy(catalog=emptyList(),catalogBusy=false,catalogMessage="")};return}
+        if(!state.value.config.historyEnabled) {update {it.copy(catalog=emptyList(),catalogBusy=false,catalogMessage="")};return}
         update {it.copy(catalogBusy=true,catalogMessage="")}
         catalogJob=viewModelScope.launch {try {
             val result=withContext(Dispatchers.IO) {metadataRepository().home(force,state.value.catalogSection)}
@@ -347,7 +361,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         val partial = linkedMapOf<Triple<String, Int, String?>, List<Release>>()
         val lock = Mutex()
         return { query, page, cursor ->
-            if (repository is TorznabRepository) {
+            if (repository is ManagedReleases) {
                 val key = Triple(query, page, cursor)
                 val update: (suspend (List<Release>) -> Unit)? = publish?.let { display ->
                     { rows -> lock.withLock {
@@ -384,7 +398,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         work=viewModelScope.launch {
             if(!releasesOnly) delay(400)
             supervisorScope {
-                if(!releasesOnly&&config.metadataProvider=="tmdb") launch {
+                if(!releasesOnly&&config.historyEnabled) launch {
                     try {val result=withContext(Dispatchers.IO) {metadataRepository(config).search(term)};if(token==generation) update {it.copy(metadata=result.items,metadataCached=result.cached)}}
                     catch(e:CancellationException) {throw e} catch(_:Exception) {if(token==generation) update {it.copy(metadata=emptyList())}}
                 }
@@ -439,11 +453,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 }
                 val page=if(retryFailed) pageIndex else pageIndex+1
                 val result=withContext(Dispatchers.IO) {
-                    val repository=repositories(previous.config).first as? TorznabRepository ?: return@withContext null
+                    val repository=repositories(previous.config).first as? ManagedReleases ?: return@withContext null
                     val query=if(previous.config.releaseSearchMode==ReleaseSearchMode.Raw) previous.query else previous.query.trim()
-                    val next=repository.searchPage(query,page,
-                        if(retryFailed&&previous.nextReleaseCursor==null) previous.failures.map {it.substringBefore(':')}.toSet() else null,
-                        cursor=previous.nextReleaseCursor)
+                    val next=repository.searchPage(query,if(retryFailed && previous.nextReleaseCursor==null) 0 else page, cursor=previous.nextReleaseCursor)
                     if(previous.nextReleaseCursor!=null && next.releases.isEmpty() && next.failures.isNotEmpty()) {
                         next.copy(releases=previous.results,more=previous.more,nextCursor=previous.nextReleaseCursor)
                     } else next.copy(releases=rankReleaseQuery(query,previous.config.releaseSearchMode,
@@ -511,7 +523,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }
         return withContext(Dispatchers.IO) {
             if(!loadMore) fetch(item.title,0,null)
-            else if(previous?.nextCursor!=null && repository is TorznabRepository) {
+            else if(previous?.nextCursor!=null && repository is ManagedReleases) {
                 val next=repository.searchPage(item.title,page=1,cursor=previous.nextCursor)
                 if(next.releases.isEmpty() && next.failures.isNotEmpty()) previous.copy(failures=next.failures)
                 else next.copy(releases=(previous.releases+next.releases).distinctBy {it.hash ?: it.id})
@@ -558,11 +570,11 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         work=viewModelScope.launch {
             try {
                 val metadata=entry.metadataId?.let {id->withContext(Dispatchers.IO) {
-                    (dao.metadata("${if(c.managed)c.scope else "direct"}:$id") ?: if(!c.managed)dao.metadata(id) else null)?.let {metadataFromJson(it.json)}
+                    dao.metadata("${c.scope.ifBlank { c.profileKey }}:$id")?.let {metadataFromJson(it.json)}
                         ?: Metadata(id,entry.title,null,null,kind=if(id.startsWith("tmdb:tv:"))"tv" else "movie")
                 }}
                 val release=if(metadata!=null) null else withContext(Dispatchers.IO) {
-                    val raw=secrets.get("release:${c.scope}:${entry.id}").ifBlank {if(!c.managed)secrets.get("release:${entry.id}") else ""}
+                    val raw=secrets.get("release:${c.scope}:${entry.id}")
                     raw.takeIf {it.isNotBlank()}?.let(::releaseFromJson) ?: progress?.resumeRelease(entry.title,entry.source)
                 }
                 if(state.value.config.profileKey!=c.profileKey||generation!=token) return@launch
@@ -613,7 +625,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         val m=state.value.selectedMetadata;val r=state.value.selected
         val entry=if(m!=null) LibraryEntry(m.id,m.title,"TMDB",metadataId=m.id) else r?.let {LibraryEntry(it.id,it.title,it.source)} ?: return
         val c=state.value.config
-        viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled) {val old=scopedLibrary.value.takeIf{it.context==c.profileKey}?.entries?.firstOrNull {it.id==entry.id};managed.record(c,"favorite",entry.id,entry.copy(bookmarked=old?.bookmarked!=true).syncJson())} else {m?.let {dao.put(CachedMetadata("direct:${it.id}",it.json(),System.currentTimeMillis()))};r?.let {secrets.put("release::${it.id}",it.json())};dao.toggleBookmark(entry)}}
+        viewModelScope.launch(Dispatchers.IO) {if(c.historyEnabled) {val old=scopedLibrary.value.takeIf{it.context==c.profileKey}?.entries?.firstOrNull {it.id==entry.id};managed.record(c,"favorite",entry.id,entry.copy(bookmarked=old?.bookmarked!=true).syncJson())} else if(c.demo) {m?.let {dao.put(CachedMetadata("demo:${it.id}",it.json(),System.currentTimeMillis()))};r?.let {secrets.put("release::${it.id}",it.json())};dao.toggleBookmark(entry)}}
     }
     suspend fun playbackPosition(config:Config,releaseId:String,key:String):Long =
         if(config.historyEnabled) db.syncDao().resumeProgress(config.scope,releaseId,key)?.takeUnless {it.completed}?.positionMs ?: 0
@@ -748,8 +760,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                     result.releases.filter { release ->
                         ensureActive()
                         val seasons = seasonNumbers(release.title)
-                        (config.demo || !release.magnet.isNullOrBlank() || !release.download.isNullOrBlank() ||
-                            (!config.managed && release.hash != null)) &&
+                        (config.demo || !release.magnet.isNullOrBlank() || !release.download.isNullOrBlank()) &&
                             matcher?.match(release) != MovieReleaseMatch.Collection &&
                             (request.season == null || seasons.isEmpty() || request.season in seasons)
                     }.sortedWith(compareBy<Release> { matcher?.match(it) }
@@ -766,13 +777,13 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 withTimeout(60_000) {
                     for (release in candidates) {
                         val handle = try {
-                            withTimeoutOrNull(12_000) { withContext(Dispatchers.IO) { prepareHandle(gateway, release, config) } }
+                            withTimeoutOrNull(12_000) { withContext(Dispatchers.IO) { prepareHandle(gateway, release) } }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
                             null
                         } ?: continue
-                        val selected = if (config.managed) release else release.copy(hash = handle.hash)
+                        val selected = release
                         if (request.download) {
                             if (handle.files.none { it.canDownload && !it.sample }) continue
                             if (generation == token && state.value.config == config)
@@ -809,10 +820,10 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
 
     private suspend fun prepareHandle(
-        gateway: StreamGateway, release: Release, config: Config, previous: TorrentHandle? = null,
+        gateway: StreamGateway, release: Release, previous: TorrentHandle? = null,
         fallback: Release? = null, acknowledged: (TorrentHandle, Release) -> Unit = { _, _ -> },
     ): TorrentHandle {
-        val known = previous?.hash ?: release.hash.takeUnless { config.managed }
+        val known = previous?.hash
         var source = release
         var handle = try {
             if (known == null) gateway.add(release) else try {
@@ -844,9 +855,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         work=viewModelScope.launch {
             try { val handle=withContext(Dispatchers.IO) { withTimeout(60_000) {
                 val current = state.value
-                prepareHandle(repositories(current.config).second, release, current.config, current.handle, fallback) { h, source ->
+                prepareHandle(repositories(current.config).second, release, current.handle, fallback) { h, source ->
                     // Keep the acknowledged handle for retries after a metadata timeout.
-                    if(token==generation) update {it.copy(handle=h, selected=if(it.config.managed) source else source.copy(hash=h.hash))}
+                    if(token==generation) update {it.copy(handle=h, selected=source)}
                 }
             } }
                 if(token==generation) update { it.copy(handle=handle,page="files",busy=false,message="") }
@@ -872,67 +883,52 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     internal fun streamGateway(config:Config):StreamGateway = repositories(config).second
     internal fun releaseSpeedProbe(config: Config) = ReleaseSpeedProbe(config, secrets, streamGateway(config))
-    fun check(jackett:Boolean,c:Config,key:String,user:String,password:String) {
-        val revision=checkRevision;checkJobs[jackett]?.cancel()
-        update {if(jackett) it.copy(checkingJackett=true) else it.copy(checkingTorr=true)}
-        checkJobs[jackett]=viewModelScope.launch {
-            try { val result=withContext(Dispatchers.IO) {
-                if(c.demo) { if(jackett) DemoReleases.check() else DemoGateway.check() }
-                else if(jackett&&c.managed) repositories(c).first.check()
-                else {
-                    val c=if(jackett)c else c.copy(torrServer=normalizeDirectAddress(c.torrServer))
-                    if(jackett) endpoint(c.jackett) else endpoint(c.torrServer); val scoped=if(jackett) c.copy(torrServer="") else c.copy(jackett="",indexers="",torznabPaths=emptyMap());val client=guardedClient(scoped); val r=TorznabRepository(scoped,key,client)
-                    if(jackett) r.check() else TorrServerGateway(scoped,if(user.isBlank()) "" else Credentials.basic(user,password),client,r).check()
-                }
-            }; if(revision==checkRevision) update { if(jackett) it.copy(checkJackett=result,checkingJackett=false) else it.copy(checkTorr=result,checkingTorr=false) }
-            } catch(e:CancellationException) {throw e} catch(e:Exception) {
-                diagnostics.failure(Diagnostics.Event.CONNECTION_CHECK,e)
-                if(revision==checkRevision) update { if(jackett) it.copy(checkJackett=safeError(e),checkingJackett=false) else it.copy(checkTorr=safeError(e),checkingTorr=false) }
-            }
+    fun handleLegacyHistory(delete: Boolean) {
+        viewModelScope.launch {
+            if (delete) dao.clearLegacyHistory()
+            settings.handleLegacyHistory()
+            update { it.copy(legacyHistoryRecords = 0) }
         }
     }
-    fun invalidateChecks() {checkRevision++;checkJobs.values.forEach {it.cancel()}; update { it.copy(checkJackett=appText(R.string.watch_not_checked),checkTorr=appText(R.string.watch_not_checked),checkingJackett=false,checkingTorr=false) } }
-    fun validate(c:Config) {if(c.managed) {require(endpoint(c.managedUrl).scheme=="https");return}; if(!c.demo) { if(c.jackett.isNotBlank()) endpoint(c.jackett); if(c.torrServer.isNotBlank()) endpoint(c.torrServer); require(c.torrServer.isNotBlank()) { appText(R.string.watch_enter_a_torrserver_address) } } }
-    fun save(input:Config,key:String,user:String,password:String,metadataToken:String="",section:String?=null) {
-        val current=state.value.config
-        val merged=when(section) {
-            "search"->current.withSearchSettings(input)
-            "server"->current.copy(torrServer=input.torrServer,localHttp=input.localHttp)
-            "catalog"->current.copy(metadataProvider=input.metadataProvider)
-            else->input
+
+    fun startDemo() {
+        val current = state.value.config
+        if (current.historyEnabled || state.value.busy) return
+        if (PlaybackActivity.hasActivePlayback()) {
+            update { it.copy(message = appText(R.string.watch_stop_playback_before_changing_the_connection)) }
+            return
         }
-        val c=if(merged.managed)merged else merged.copy(torrServer=runCatching{normalizeDirectAddress(merged.torrServer)}.getOrDefault(merged.torrServer))
-        if(state.value.busy) return
-        if(dev.mjwatch.playback.PlaybackActivity.hasActivePlayback()) {update {it.copy(message=appText(R.string.watch_stop_playback_before_changing_the_connection))};return}
-        val target=if(c.managed&&!c.historyEnabled) "managed-login" else if(state.value.page.startsWith("settings-")) "settings" else "home"
-        update {it.copy(busy=true,message="")}
-        viewModelScope.launch { try {
-            android.util.Log.i("MJWatch", "Saving configuration (demo=${c.demo})")
-            if(section!="search") validate(c)
-            if(section=="search"&&!c.managed&&!c.demo&&c.releaseApi=="prowlarr") {
-                require(c.jackett.isNotBlank()) {appText(R.string.watch_enter_a_prowlarr_address)}
-            }
-            encodeConfig(c)
-            withContext(Dispatchers.IO) {
-                if(section==null||section=="catalog")secrets.put("tmdb",metadataToken)
-                if(section==null||section=="search"&&!c.managed)secrets.put("jackett:${c.jackett}",key)
-                if(section==null||section=="server") {
-                    secrets.put("torrAuth:${c.torrServer}",if(user.isBlank()) "" else Credentials.basic(user,password))
-                    secrets.put("torrUser:${c.torrServer}",user);secrets.put("torrPassword:${c.torrServer}",password)
+        viewModelScope.launch {
+            update { it.copy(busy = true, message = "") }
+            try {
+                settings.destination("home")
+                settings.save(current.copy(demo = true, serverId = "", userId = ""))
+                update { it.copy(page = "home", busy = false) }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { update { it.copy(busy = false, message = safeError(e)) } }
+        }
+    }
+
+    fun saveSearchSettings(draft: Config) {
+        val current = state.value.config
+        if (state.value.busy || current.profileKey != draft.profileKey) return
+        val config = current.withSearchSettings(draft)
+        viewModelScope.launch {
+            update { it.copy(busy = true, message = "") }
+            try {
+                settings.save(config, preserveManagedAddress = true)
+                if (current != config) {
+                    cachedRepositories = null
+                    tvSearchOrigin = null
+                    titleReleaseSearch = null
+                    pageIndex = 0
+                    update { it.copy(query = "", results = emptyList(), metadata = emptyList(), more = false,
+                        nextReleaseCursor = null, failures = emptyList()) }
                 }
-            }
-            android.util.Log.i("MJWatch", "Credentials saved"); cachedRepositories=null;settings.destination(target);settings.save(c,preserveManagedAddress=true); android.util.Log.i("MJWatch", "Configuration saved"); discardDraft()
-            val searchChanged=section=="search"&&current!=c
-            if(searchChanged) {
-                tvSearchOrigin=null
-                titleReleaseSearch=null
-                pageIndex=0
-            }
-            update {
-                val next=if(searchChanged) it.copy(query="",results=emptyList(),metadata=emptyList(),more=false,
-                    nextReleaseCursor=null,failures=emptyList()) else it
-                next.copy(page=target,busy=false,message=appText(R.string.watch_settings_saved_you_can_test_connections_separately))
-            }
-        } catch(e:Exception) { update { it.copy(busy=false,message=safeError(e)) } } }
+                update { it.copy(busy = false) }
+                page("settings")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { update { it.copy(busy = false, message = safeError(e)) } }
+        }
     }
 }

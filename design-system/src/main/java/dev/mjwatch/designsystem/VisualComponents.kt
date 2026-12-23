@@ -239,7 +239,7 @@ import kotlin.math.roundToInt
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         if(demo) Image(painterResource(R.drawable.demo_orbit),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop,alignment=alignment ?: if(backdrop) BiasAlignment(.38f,0f) else Alignment.CenterEnd)
         else {
-            val enabled = config.managed || config.metadataProvider == "tmdb"
+            val enabled = config.historyEnabled
             var showFallback by remember(config, metadata?.poster, metadata?.backdrop, backdrop) {
                 mutableStateOf(!enabled || metadata?.poster.isNullOrBlank() && (!backdrop || metadata?.backdrop.isNullOrBlank()))
             }

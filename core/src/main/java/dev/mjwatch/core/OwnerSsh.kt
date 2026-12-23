@@ -37,16 +37,6 @@ class OwnerSsh(private val context:Context,private val secrets:SecretStore) {
  }
  suspend fun identity(target:SshTarget)=session(target){JSONObject(exec(it,"/usr/local/sbin/mjwatchctl identity"))}
  suspend fun cancel(target:SshTarget)=session(target){exec(it,"touch /var/lib/mjwatch-install/cancel")}
- suspend fun read(target:SshTarget)=session(target){JSONObject(exec(it,"/usr/local/sbin/mjwatchctl torrserver settings read"))}
- suspend fun apply(target:SshTarget,body:JSONObject)=session(target){session->
-  val id=body.getString("operationId");val key="torrApply:${target.host}:${target.port}";secrets.put(key,body.toString())
-  fun result()=JSONObject(exec(session,"/usr/local/sbin/mjwatchctl torrserver operation",JSONObject().put("operationId",id).toString()))
-  val previous=result();if(previous.optString("state")=="complete"){secrets.put(key,"");return@session previous.getJSONObject("result")}
-  startOperation(session,"torr",body)
-  val deadline=System.currentTimeMillis()+90000;var state:JSONObject
-  do{Thread.sleep(500);state=result();if(state.optString("state")=="failed"){secrets.put(key,"");error(if(state.optString("code")=="cache_exceeds_available_memory")appTextOr(R.string.core_there_is_not_enough_free_memory_for, "Для такого RAM-кэша сейчас недостаточно свободной памяти. Перечитайте состояние и выберите рекомендованный размер.") else if(state.optString("code")=="unsupported_field")appTextOr(R.string.core_the_server_rejected_an_unsupported_field_reload, "Сервер отклонил неподдерживаемое поле. Прочитайте настройки заново и повторите применение.") else appTextOr(R.string.core_settings_could_not_be_applied, "Настройки не применены: ${state.optString("code")}", state.optString("code")))};check(System.currentTimeMillis()<deadline){appTextOr(R.string.core_the_result_is_unknown_check_the_operation, "Результат пока неизвестен. Проверьте состояние операции.")}}while(state.optString("state")!="complete")
-  secrets.put(key,"");state.getJSONObject("result")
- }
  private fun startOperation(session:Session,kind:String,body:JSONObject){
   val id=body.getString("operationId");require(id.matches(Regex("[A-Za-z0-9_-]{16,128}")));exec(session,"install -d -m 700 /var/lib/mjwatch-install/requests")
   val sftp=session.openChannel("sftp") as ChannelSftp;try{sftp.connect(10000);val path="/var/lib/mjwatch-install/requests/$id.json";sftp.put(body.toString().byteInputStream(),path);sftp.chmod(384,path)}finally{sftp.disconnect()}
@@ -63,7 +53,6 @@ class OwnerSsh(private val context:Context,private val secrets:SecretStore) {
   do{Thread.sleep(1000);state=result();if(state.optString("state")=="failed")throw MaintenanceFailure(state.optString("code"));check(System.currentTimeMillis()<deadline){appTextOr(R.string.core_the_operation_is_still_running_check_its, "Операция продолжается. Проверьте состояние после подключения.")}}while(state.optString("state")!="complete")
   check(state.optBoolean("verified")){appTextOr(R.string.core_the_maintenance_operation_was_not_confirmed, "Операция обслуживания не подтверждена")};return state
  }
- suspend fun restart(target:SshTarget)=session(target){exec(it,"/usr/local/sbin/mjwatchctl restart")}
  suspend fun install(target:SshTarget)=session(target){session->
   val state=exec(session,"systemctl is-active --quiet mjwatch-install.service && echo running || echo stopped")
   if(state.trim()!="running"){exec(session,"rm -f /var/lib/mjwatch-install/cancel");upload(session,target);exec(session,"systemd-run --unit=mjwatch-install --collect /bin/sh /var/lib/mjwatch-install/upload/install.sh")}

@@ -6,12 +6,12 @@ import org.json.JSONObject
 data class InstallationProgress(
  val stage:String="checking", val state:String="running", val code:String="", val updated:Long=0
 ) {
- val index:Int get()=stages.indexOf(stage).let {if(stage=="awaiting_app_verification")4 else it}
+ val index:Int get()=stages.indexOf(stage).let {if(stage=="awaiting_app_verification")stages.lastIndex else it}
  val terminal:Boolean get()=state in listOf("failed","cancelled")
  val attention:Boolean get()=terminal||state=="unreachable"
  val diagnostic:String get()="stage=$stage\nstate=$state\ncode=${code.ifBlank{"none"}}\nupdated=$updated"
  companion object {
-  val stages=listOf("checking","installing_torrserver","installing_mjwatch","securing","verifying")
+  val stages=listOf("checking","installing_torrserver","installing_mjwatch","securing","installing_search","verifying")
   fun from(json:JSONObject)=InstallationProgress(
    json.optString("stage").takeIf {it in stages+listOf("awaiting_app_verification","failed")} ?: "unknown",
    json.optString("state").takeIf {it in listOf("running","installed","failed","cancelled","unreachable")} ?: "unknown",

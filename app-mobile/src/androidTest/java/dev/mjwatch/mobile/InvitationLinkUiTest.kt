@@ -27,7 +27,7 @@ class InvitationLinkUiTest {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val data=JSONObject(java.net.URL("http://127.0.0.1:18544/bootstrap").readText())
         address=data.getString("url");ca=data.getString("ca")
-        val config=Config(connectionMode="managed",managedUrl=address,serverId=data.getString("serverId"),userId=data.getString("userId"))
+        val config=Config(managedUrl=address,serverId=data.getString("serverId"),userId=data.getString("userId"))
         val secrets=SecretStore(c);secrets.put("ca:${endpoint(address).origin()}",ca)
         owner=ManagedApi(config,secrets);owner.saveTokens(data)
         secrets.put("ca:${endpoint(address).origin()}","")

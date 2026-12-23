@@ -32,7 +32,7 @@ class ManagedOfflineDownloadTest {
         MockWebServer().use { server ->
             server.useHttps(tls.socketFactory, false)
             server.start()
-            val config = Config(connectionMode = "managed", managedUrl = server.url("/root").toString(), serverId = "server", userId = "viewer")
+            val config = Config(managedUrl = server.url("/root").toString(), serverId = "server", userId = "viewer")
             val secrets = SecretStore(app)
             val origin = endpoint(config.managedUrl).origin()
             val cert = Base64.encodeToString(keys.getCertificate("local-test-only").encoded, Base64.NO_WRAP)

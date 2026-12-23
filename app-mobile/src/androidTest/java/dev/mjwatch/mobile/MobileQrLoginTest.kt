@@ -83,7 +83,7 @@ class MobileQrLoginTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("mobileQrFixture")=="true")
         val model=open()
         val fixture=runBlocking(Dispatchers.IO) {JSONObject(java.net.URL("http://127.0.0.1:18644/bootstrap").readText())}
-        val actor=Config(connectionMode="managed",managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
+        val actor=Config(managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
         val api=ManagedApi(actor,model.secrets,fixture.getString("ca"))
         api.saveTokens(fixture)
         compose.onNodeWithText("Войти по QR с другого устройства").performScrollTo().performSemanticsAction(SemanticsActions.OnClick) {it()}

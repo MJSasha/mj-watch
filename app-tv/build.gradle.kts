@@ -2,6 +2,10 @@ plugins { alias(libs.plugins.android.application); alias(libs.plugins.kotlin.and
 android {
  namespace = "dev.mjwatch.tv"
  compileSdk = 36
+ sourceSets.getByName("androidTest") {
+  java.srcDir(rootProject.file("testing/managed/java"))
+  assets.srcDir(rootProject.file("testing/managed/assets"))
+ }
  defaultConfig { minSdk = 26; applicationId = "dev.mjwatch.tv"; targetSdk = 36; versionCode = providers.gradleProperty("mjwatchVersionCode").get().toInt(); versionName = providers.gradleProperty("mjwatchVersionName").get(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  buildFeatures { compose = true }

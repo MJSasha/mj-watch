@@ -24,6 +24,22 @@ class ManagementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             execute('jacred/exec', {'command': 'synthetic'})
 
+    def test_fresh_setup_installs_search_and_retries_preserve_running_service(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with (patch.multiple(prowlarr, CONTROL=root, ENV=root/'key', BINARY=root/'binary', UNIT=root/'unit'),
+                  patch.object(prowlarr, 'active', side_effect=lambda name: name == 'unit'),
+                  patch.object(prowlarr, 'install') as install,
+                  patch.object(prowlarr, 'publish_key') as publish):
+                prowlarr.main('setup')
+                install.assert_called_once()
+                publish.assert_not_called()
+                for name in ('key','binary','unit'):
+                    (root/name).touch()
+                prowlarr.main('setup')
+                install.assert_called_once()
+                publish.assert_called_once()
+
     def test_prowlarr_status_and_key_publication(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -214,6 +214,16 @@ def main(action):
         systemctl('stop', 'mjwatch-jacred-operation.service')
         return {}
 
+    if action == 'setup':
+        CONTROL.mkdir(mode=0o700, exist_ok=True)
+        if active(JOB):
+            return {}
+        if ENV.is_file() and UNIT.is_file() and BINARY.is_file() and active(UNIT.name):
+            publish_key()
+        else:
+            install()
+        return {}
+
     if action == 'install':
         CONTROL.mkdir(mode=0o700, exist_ok=True)
         if not active(JOB):

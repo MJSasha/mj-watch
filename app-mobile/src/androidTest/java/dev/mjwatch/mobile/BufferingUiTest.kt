@@ -33,12 +33,13 @@ class BufferingUiTest {
     @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource(){override fun before()=runBlocking {
         server.dispatcher=object:okhttp3.mockwebserver.QueueDispatcher() {
             override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):MockResponse =
-                if(request.path=="/echo")MockResponse().setBody("MatriX.145.2") else super.dispatch(request)
+                request.accountResponse() ?: if (request.requestUrl?.encodedPath == fixtureStreamPath)
+                    super.dispatch(request) else MockResponse().setResponseCode(404)
         }
-        server.start()
+        val config = server.startMjServer()
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
-        Settings(c).handleLegacyHistory();Settings(c).save(Config(torrServer=server.url("/").toString(),localHttp=true));Settings(c).destination("home")
+        Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("home")
     };override fun after(){
         InstrumentationRegistry.getInstrumentation().runOnMainSync {PlaybackActivity.stopActivePlayback()}
         server.shutdown()
@@ -47,7 +48,7 @@ class BufferingUiTest {
     @Test fun startupSplashAndRetryRendersARealFirstFrame() {
         val i=InstrumentationRegistry.getInstrumentation();val context=i.targetContext
         server.enqueue(MockResponse().setHeadersDelay(8,TimeUnit.SECONDS).setBody("not a video"))
-        context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("uri",server.url("/movie.mp4").toString()).putExtra("title","Проверка подгрузки").putExtra("releaseId","buffering-fixture").putExtra("path","movie.mp4"))
+        context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("uri",server.streamUrl(7)).putExtra("title","Проверка подгрузки").putExtra("releaseId","buffering-fixture").putExtra("path","movie.mp4"))
         compose.waitUntil(10000){compose.onAllNodesWithTag("playback-status").fetchSemanticsNodes().isNotEmpty()}
         UiDevice.getInstance(i).wait(androidx.test.uiautomator.Until.findObject(androidx.test.uiautomator.By.text(java.util.regex.Pattern.compile("(?i)got it"))),1000)?.click()
         Thread.sleep(500)
@@ -82,7 +83,8 @@ class BufferingUiTest {
         val deliverRemainingVideo = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                if (request.path != "/movie.mp4") return MockResponse().setResponseCode(404)
+                request.accountResponse()?.let { return it }
+                if (request.requestUrl?.encodedPath != fixtureStreamPath) return MockResponse().setResponseCode(404)
                 val offset = request.getHeader("Range")?.substringAfter("bytes=")
                     ?.substringBefore('-')?.toIntOrNull() ?: 0
                 val response = MockResponse()
@@ -100,7 +102,7 @@ class BufferingUiTest {
             }
         }
         val intent = Intent(context, PlaybackActivity::class.java)
-            .putExtra("uri", server.url("/movie.mp4").toString())
+            .putExtra("uri", server.streamUrl(7))
             .putExtra("path", "movie.mp4")
         ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
             val field = PlaybackActivity::class.java.getDeclaredField("player").apply { isAccessible = true }
@@ -173,13 +175,15 @@ class BufferingUiTest {
         val hash="0123456789012345678901234567890123456789"
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):MockResponse {
-                if(request.path=="/echo")return MockResponse().setBody("MatriX.145.2")
-                if(request.path=="/torrents") {
-                    val body=org.json.JSONObject(request.body.readUtf8())
-                    if(body.getString("action")=="get"&&lost.get())return MockResponse().setResponseCode(404)
-                    if(body.getString("action")=="add"){adds.incrementAndGet();lost.set(false)}
-                    return MockResponse().setBody("""{"hash":"$hash","file_stats":[{"id":7,"path":"movie.mp4","length":${data.size}}]}""")
+                request.accountResponse()?.let { return it }
+                when (request.requestUrl?.encodedPath) {
+                    playbackPath -> { adds.incrementAndGet(); lost.set(false) }
+                    "$playbackPath/$fixtureHandle" -> if (lost.get()) return MockResponse().setResponseCode(404)
+                    fixtureStreamPath -> Unit
+                    else -> return MockResponse().setResponseCode(404)
                 }
+                if (request.requestUrl?.encodedPath != fixtureStreamPath)
+                    return playbackResponse(hash, """[{"id":7,"path":"movie.mp4","length":${data.size}}]""")
                 calls.incrementAndGet()
                 if(mode.get()==-1) {
                     denied.incrementAndGet()
@@ -194,7 +198,7 @@ class BufferingUiTest {
                     .setBody(okio.Buffer().write(data,start,data.size-start))
             }
         }
-        context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("uri",server.url("/movie.mp4").toString()).putExtra("title","Recovery test").putExtra("path","movie.mp4").putExtra("torrentHandle",hash)
+        context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("uri",server.streamUrl(7)).putExtra("title","Recovery test").putExtra("path","movie.mp4").putExtra("torrentHandle",fixtureHandle)
             .putExtra("recoveryRelease",org.json.JSONObject().put("id","recovery").put("title","Recovery").put("source","fixture").put("hash",hash).put("magnet","magnet:?xt=urn:btih:$hash").toString()))
         var activity:PlaybackActivity?=null
         compose.waitUntil(45000){i.runOnMainSync {activity=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<PlaybackActivity>().firstOrNull {it.firstFrameSeen}};activity!=null}
@@ -214,7 +218,7 @@ class BufferingUiTest {
         try {
             i.runOnMainSync {
                 player.pause();mode.set(-1)
-                player.setMediaItem(androidx.media3.common.MediaItem.fromUri(server.url("/movie.mp4").toString()),2000)
+                player.setMediaItem(androidx.media3.common.MediaItem.fromUri(server.streamUrl(7)),2000)
                 player.prepare()
             }
             Assert.assertTrue("Player requests the stream while buffering",denyRequestStarted.await(10,TimeUnit.SECONDS))

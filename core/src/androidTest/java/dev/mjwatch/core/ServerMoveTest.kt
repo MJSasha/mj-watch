@@ -39,7 +39,7 @@ class ServerMoveTest {
                 }
                 val from=source.url("/")
                 val to=target.url("/")
-                val config=Config(connectionMode="managed",managedUrl=from.toString(),serverId=UUID.randomUUID().toString(),userId="viewer")
+                val config=Config(managedUrl=from.toString(),serverId=UUID.randomUUID().toString(),userId="viewer")
                 val secrets=SecretStore(app)
                 secrets.put("ca:${from.origin()}",ca)
                 val api=ManagedApi(config,secrets)

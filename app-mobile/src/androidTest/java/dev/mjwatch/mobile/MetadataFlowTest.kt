@@ -32,13 +32,15 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class MetadataFlowTest {
  private val item=Metadata("tmdb:movie:999999999","Тихая орбита",null,"Вымышленный фильм для fixture-проверки.",year=2026)
- @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
+ @get:Rule(order=0) val fixture = CatalogServerFixture()
+ private val config get() = fixture.config
+ @get:Rule(order=1) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
     val c=InstrumentationRegistry.getInstrumentation().targetContext
     val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()
-    try {db.dao().delete(item.id);db.dao().cacheMetadata("direct:home",listOf(item),System.currentTimeMillis(),"direct");db.dao().cacheMetadata("direct:search:${item.title}",listOf(item),System.currentTimeMillis(),"direct")} finally {db.close()}
-    Settings(c).save(Config(demo=true,metadataProvider="tmdb"));Settings(c).destination("home")
+    try {db.dao().delete(item.id);db.dao().cacheMetadata("${config.scope}:home",listOf(item),System.currentTimeMillis(),config.scope);db.dao().cacheMetadata("${config.scope}:search:${item.title}",listOf(item),System.currentTimeMillis(),config.scope)} finally {db.close()}
+    Settings(c).save(config);Settings(c).destination("home")
  }}
- @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+ @get:Rule(order=2) val compose=createAndroidComposeRule<MainActivity>()
  @Test fun homeFeaturedKeepsItsBoundsWhenCatalogArrives() {
     val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
     compose.waitUntil(10_000) { model.state.value.configured }
@@ -85,15 +87,18 @@ class MetadataFlowTest {
         val png = java.io.ByteArrayOutputStream()
         Assert.assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, png))
         bitmap.recycle()
+        server.dispatcher=object: okhttp3.mockwebserver.QueueDispatcher(){
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest)=request.accountResponse() ?: if(request.path=="/poster.png") super.dispatch(request) else MockResponse().setResponseCode(404)
+        }
         server.enqueue(MockResponse().setHeader("Content-Type", "image/png")
             .setBody(Buffer().write(png.toByteArray())).setBodyDelay(2500, TimeUnit.MILLISECONDS))
-        server.start()
+        val connected = server.startMjServer()
         val endpoint = server.url("/").toString()
         runBlocking {
-            Settings(context).save(Config(demo = true, metadataProvider = "tmdb", torrServer = endpoint, localHttp = true))
+            Settings(context).save(connected)
         }
         val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
-        compose.waitUntil(10_000) { model.state.value.config.torrServer.trimEnd('/') == endpoint.trimEnd('/') }
+        compose.waitUntil(10_000) { model.state.value.config.managedUrl.trimEnd('/') == endpoint.trimEnd('/') }
         val title = item.copy(poster = server.url("/poster.png").toString())
         compose.runOnIdle { model.metadata(title, cache = false) }
         val skeleton = compose.onNodeWithTag("artwork-loading", useUnmergedTree = true)
@@ -103,7 +108,7 @@ class MetadataFlowTest {
                 File(context.getExternalFilesDir(null), "artwork-skeleton-review.png"),
             ))
         }
-        Assert.assertEquals("/poster.png", server.takeRequest(5, TimeUnit.SECONDS)?.path)
+        Assert.assertTrue(generateSequence { server.takeRequest(5, TimeUnit.SECONDS) }.take(40).any { it.path == "/poster.png" })
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag("artwork-loading", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
         }
@@ -113,7 +118,7 @@ class MetadataFlowTest {
     val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
     val linked = item.copy(id = "tmdb:movie:999999998", poster = "https://image.tmdb.org/t/p/w500/fixture.jpg")
     runBlocking {
-        model.dao.cacheMetadata("direct:shared-link-fixture", listOf(linked), System.currentTimeMillis(), "direct")
+        model.dao.cacheMetadata("${config.scope}:shared-link-fixture", listOf(linked), System.currentTimeMillis(), config.scope)
     }
     compose.runOnIdle { model.openAppLink(sharedTitleLink(linked.title, linked.id, linked.year)) }
     compose.waitUntil(10_000) {
@@ -139,8 +144,8 @@ class MetadataFlowTest {
         val model=compose.runOnIdle {ViewModelProvider(compose.activity)[WatchModel::class.java]}
         compose.waitUntil(10000) {model.state.value.catalog.any {it.id==item.id}}
         runBlocking {
-            model.dao.cacheMetadata("direct:search:${item.title}",listOf(item.copy(poster=Uri.fromFile(poster).toString())),
-                System.currentTimeMillis(),"direct")
+            model.dao.cacheMetadata("${config.scope}:search:${item.title}",listOf(item.copy(poster=Uri.fromFile(poster).toString())),
+                System.currentTimeMillis(),config.scope)
         }
         compose.runOnIdle {model.search(item.title)}
         compose.waitUntil(10000) {model.state.value.metadata.any {it.id==item.id&&it.poster!=null}}
@@ -229,7 +234,7 @@ class MetadataFlowTest {
     compose.waitUntil(5000) {model.library.value.any {it.id==item.id&&it.bookmarked}}
     compose.onNodeWithText("Раздачи").performClick()
     val releases = compose.onNodeWithTag("release-list")
-    val expected = hasText(DemoReleases.items.first().title)
+    val expected = hasText(fixture.movieTitle)
     compose.waitUntil(10000) {
         try {
             releases.performScrollToNode(expected)
@@ -238,7 +243,7 @@ class MetadataFlowTest {
             false
         }
     }
-    compose.onNodeWithText(DemoReleases.items.first().title).performClick()
+    compose.onNodeWithText(fixture.movieTitle).performClick()
     compose.onNodeWithTag("source-continue").assertIsDisplayed()
     compose.runOnIdle { Assert.assertEquals("detail", model.state.value.page) }
     compose.runOnIdle {Assert.assertTrue(model.library.value.any {it.id==item.id&&it.bookmarked});Assert.assertFalse(model.library.value.any {it.id==DemoReleases.items.first().id});Assert.assertEquals(item.id,model.state.value.selectedMetadata?.id)}
@@ -247,6 +252,8 @@ class MetadataFlowTest {
     lateinit var model: WatchModel
     compose.runOnIdle { model = ViewModelProvider(compose.activity)[WatchModel::class.java] }
     compose.waitUntil(10000) { model.state.value.catalog.any { it.id == item.id } }
+    runBlocking { Settings(InstrumentationRegistry.getInstrumentation().targetContext).save(Config(demo=true,theme="dark")) }
+    compose.waitUntil(10000) { model.state.value.config.demo }
     val release = DemoReleases.items.single { it.id == "demo:series" }
     compose.runOnIdle {
         model.open(release, metadata = Metadata(release.id, "Тестовый сериал", null, null, kind = "tv"))

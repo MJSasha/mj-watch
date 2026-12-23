@@ -131,7 +131,6 @@
     <string name="management_users">"Users"</string>
     <string name="management_invite_family">"Invite family"</string>
     <string name="management_open_app">"Open app"</string>
-    <string name="management_set_up_the_release_source_separately">"Set up the release source separately"</string>
     <string name="management_invitation_not_recognized_ask_the_owner">"Invitation not recognized. Ask the owner for a new link."</string>
     <string name="management_passwords_don_t_match">"Passwords don’t match"</string>
     <string name="management_choose_a_password_of_at_least">"Choose a password of at least 10 characters"</string>
@@ -271,7 +270,6 @@
     <string name="management_operation_confirmed_by_the_server">"Operation confirmed by the server"</string>
     <string name="management_stop_playback_before_signing_out">"Stop playback before signing out"</string>
     <string name="management_you_signed_out">"You signed out"</string>
-    <string name="management_stop_playback_before_changing_the_mode">"Stop playback before changing the mode"</string>
     <string name="management_conflict_detected">"Conflict detected"</string>
     <string name="management_synced">"Synced"</string>
     <string name="management_saved_on_this_device">"Saved on this device"</string>
@@ -352,17 +350,10 @@
     <string name="management_checking_server_access_permissions">"Checking server access permissions."</string>
     <string name="management_management_is_available_to_server_administrators">"Management is available to server administrators."</string>
     <string name="management_how_to_connect">"How to connect"</string>
-    <string name="management_choose_how_to_watch_set_up">"Choose how to watch. Set up the release source separately."</string>
-    <string name="management_existing_torrserver">"Existing TorrServer"</string>
-    <string name="management_connect_by_ip_or_url_history">"Connect by IP or URL. History is unavailable."</string>
-    <string name="management_keep_your_previous_local_history_separately">"Keep your previous local history separately? Direct mode hides it and stops updating it."</string>
     <string name="management_sign_in_to_an_mjwatch_server">"Sign in to an MJWatch server"</string>
     <string name="management_history_and_catalog_across_your_devices">"History and catalog across your devices"</string>
     <string name="management_install_server">"Install server"</string>
-    <string name="management_requires_an_ip_address_root_and">"Requires an IP address, root, and SSH password"</string>
-    <string name="management_demo_import_and_export">"Demo, import, and export"</string>
-    <string name="management_delete_previous_local_history">"Delete previous local history"</string>
-    <string name="management_previous_viewing_activity_and_playback_positions">"Previous viewing activity and playback positions will be deleted. Favorites will be kept."</string>
+    <string name="management_requires_an_ip_address_root_and">"Install MJWatch, release search and video streaming over SSH"</string>
     <string name="management_the_session_expired_sign_in_to">"The session expired. Sign in to the same account."</string>
     <string name="management_connect_by_qr_code_2">"Connect by QR code"</string>
     <string name="management_connect_to_verify_the_certificate_fingerprint">"Connect to %1$s? Verify the certificate fingerprint with the owner: %2$s"</string>
@@ -476,7 +467,7 @@
     <string name="management_ssh_access_is_unlocked_on_this">"SSH access is unlocked on this page"</string>
     <string name="management_stop_requested_waiting_for_server_confirmation">"Stop requested. Waiting for server confirmation."</string>
     <string name="management_grant_ssh_access">"Grant SSH access"</string>
-    <string name="management_ssh_is_required_to_install_mjwatch">"SSH is required to install MJWatch."</string>
+    <string name="management_ssh_is_required_to_install_mjwatch">"MJWatch installs release search, TorrServer and the MJWatch service on your server. Installation requires SSH access."</string>
     <string name="management_resume_the_last_installation">"Resume the last installation"</string>
     <string name="management_unlock_saved_ssh_access">"Unlock saved SSH access"</string>
     <string name="management_enter_the_ssh_password_to_continue">"Enter the SSH password to continue"</string>
@@ -757,4 +748,5 @@
     <string name="management_loading_devices">"Loading devices…"</string>
     <string name="management_loading_backups">"Loading backups…"</string>
     <string name="management_loading_streams">"Loading active streams…"</string>
+    <string name="management_search_setup_incomplete">Check search setup</string>
 </resources>

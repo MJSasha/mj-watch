@@ -178,7 +178,7 @@ typealias WatchStartup = @Composable (
     val receiverActivity=androidx.activity.compose.LocalActivity.current
     LaunchedEffect(tv,state.config.profileKey,state.config.managedUrl) {if(tv&&receiverActivity!=null){dev.mjwatch.playback.RemoteReceiver.attach(receiverActivity);dev.mjwatch.playback.RemoteReceiver.start(receiverActivity.application,state.config)}}
     AutomaticUpdates(model.updates)
-    if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text(appText(R.string.watch_existing_local_history))},text={Text(appText(R.string.watch_found_1_viewing_history_and_progress_records, state.legacyHistoryRecords))},confirmButton={TextButton(onClick={model.managed.direct(false);model.legacyHandled()}){Text(appText(R.string.watch_keep_separately))}},dismissButton={TextButton(onClick={model.managed.direct(true);model.legacyHandled()}){Text(appText(R.string.watch_delete_local_history))}})
+    if(state.legacyHistoryRecords>0) AlertDialog(onDismissRequest={},title={Text(appText(R.string.watch_existing_local_history))},text={Text(appText(R.string.watch_found_1_viewing_history_and_progress_records, state.legacyHistoryRecords))},confirmButton={TextButton(onClick={model.handleLegacyHistory(false)}){Text(appText(R.string.watch_keep_separately))}},dismissButton={TextButton(onClick={model.handleLegacyHistory(true)}){Text(appText(R.string.watch_delete_local_history))}})
     val snackbar=remember {SnackbarHostState()}
     LaunchedEffect(model, snackbar) {
         model.downloadQueued.collectLatest {
@@ -201,7 +201,7 @@ typealias WatchStartup = @Composable (
         val invitation = link.getOrNull()
         val error = when {
             invitation == null -> R.string.watch_party_bad_link
-            !config.managed || config.userId.isBlank() || invitation.serverId != config.serverId ->
+            !config.historyEnabled || invitation.serverId != config.serverId ->
                 R.string.watch_party_same_server
             else -> try {
                 linkContext.openWatchParty(config, invitation.code, tv)
@@ -229,8 +229,8 @@ typealias WatchStartup = @Composable (
     val saved=rememberSaveableStateHolder();val searchScroll=rememberLazyListState()
     val context=LocalContext.current.applicationContext
     val imageConfig=state.config
-    val images=remember(imageConfig) {ImageLoader.Builder(context).okHttpClient {
-        if(imageConfig.managed) managedImageClient(imageConfig,model.secrets) else guardedClient(imageConfig)
+    val images=remember(imageConfig.connectionKey) {ImageLoader.Builder(context).okHttpClient {
+        managedImageClient(imageConfig,model.secrets)
     }.diskCache(dev.mjwatch.playback.ArtworkCache.get(context)).build()}
     DisposableEffect(images) {onDispose {images.shutdown()}}
     val focusClearance=with(LocalDensity.current) {8.dp.toPx()}
@@ -290,7 +290,7 @@ typealias WatchStartup = @Composable (
             val routeKey=route+when(route) {
                 "detail"->state.selectedMetadata?.id ?: state.selected?.id.orEmpty()
                 "releases"->releaseSelection
-                "files"->state.selected?.id.orEmpty()+state.config.torrServer+":${state.releaseSeason}:${state.releaseEpisode}"
+                "files"->state.selected?.id.orEmpty()+state.config.profileKey+":${state.releaseSeason}:${state.releaseEpisode}"
                 else->if(libraryPage) state.config.titleRatingScope else ""
             }
             val screenKey=if(handingOff) "preparing" else routeKey
@@ -313,7 +313,7 @@ typealias WatchStartup = @Composable (
                 top -> page
                 librarySection!=null || (nestedRail && LibrarySection.fromRoute(state.originPage)!=null) -> "library"
                 page.startsWith("settings-") || page.startsWith("managed-") || page.startsWith("server-") ||
-                    page in setOf("connections","connection-choice") -> "settings"
+                    page=="connection-choice" -> "settings"
                 else -> state.originPage
             }
             val railDestination=pendingRailPage ?: displayedRailDestination
@@ -371,7 +371,7 @@ typealias WatchStartup = @Composable (
                 if(returnTo!=page) model.page(returnTo)
                 railFocus.getValue(returnTo).requestFocus()
             }
-            val editorOwnsInitialFocus=page=="settings-search"||page=="settings-server"&&!state.config.managed
+            val editorOwnsInitialFocus=page=="settings-search"
             LaunchedEffect(screenKey,editorOwnsInitialFocus) {
                 if(tv&&!top&&!editorOwnsInitialFocus) {
                     withFrameNanos {}
@@ -551,7 +551,7 @@ typealias WatchStartup = @Composable (
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back))}
-                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"connections"->appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-server"->"TorrServer";"settings-catalog"->appText(R.string.watch_catalog);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
+                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
                                 val libraryOverview=page=="library"
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark(scaleWithFont = tv)} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
@@ -561,13 +561,13 @@ typealias WatchStartup = @Composable (
                                 else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f, tv) {
                                     backFocused=it
                                 }
-                                else if(state.config.demo&&page!="settings"&&page!="connections"&&!page.startsWith("settings-")) Badge(appText(R.string.watch_demo),accent=true)
+                                else if(state.config.demo&&page!="settings"&&!page.startsWith("settings-")) Badge(appText(R.string.watch_demo),accent=true)
                                 if(showTvHeader) tvHeader(false)
                             }
                         }
                         val inset=if(tv) tvUnit(40f) else 20.dp
                         if(state.config.historyEnabled&&reauthRequired&&
-                            (top||page in setOf("settings-server","server-overview","managed-account"))) {
+                            (top||page in setOf("server-overview","managed-account"))) {
                             Surface(
                                 Modifier.fillMaxWidth().padding(horizontal=inset,vertical=8.dp),
                                 shape=MaterialTheme.shapes.medium,color=colors.errorContainer,
@@ -590,8 +590,8 @@ typealias WatchStartup = @Composable (
                                 .then(if(edge) Modifier else Modifier.padding(horizontal=inset))
                                 .then(if(releaseSheet || movieConfirmation) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                         ) {
-                            val bounded=if(tv) page=="settings-search"||page=="settings-server"&&!state.config.managed
-                                else page in setOf("settings","connections","settings-search","settings-server","settings-catalog","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")&&!(page=="settings-server"&&state.config.managed)
+                            val bounded=if(tv) page=="settings-search"
+                                else page in setOf("settings","settings-search","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")
                             BoundedPane(bounded,maxWidth=if(tv) tvUnit(720f) else if(page=="releases"||page=="files") 840.dp else 640.dp) {
                             CompositionLocalProvider(LocalFloatingNavigationClearance provides clearance) {
                             if(page=="preparing") PreparingScreen(state.copy(busy=state.busy||handingOff),model,tv)
@@ -603,19 +603,16 @@ typealias WatchStartup = @Composable (
                                         CompositionLocalProvider(LocalWatchPreferences provides preferences) {
                                             SettingsOverview(state,model,tv,settingsSectionFocus,onExit={exitRequested=true})
                                         }
-                                    } else ServerScreen(state.copy(page="connection-choice"),model,tv,onBack={if(tv) exitRequested=true else model.back()},registerBack={editorBack=it})
+                                    } else ServerScreen(state.copy(page="connection-choice"),model,tv,onBack={exitRequested=true},registerBack={editorBack=it})
                                     "managed-account","managed-devices","managed-pairing"->AccountScreen(state,model,tv,scanQr)
                                     "settings-device"->DeviceSettings(model,tv)
                                     "settings-storage"->StorageSettings(model, snackbar)
                                     "settings-backdrop"->VideoBackdropSettings(tv)
                                     "server-users","server-user","server-user-create","server-user-invite","server-user-devices"->UsersScreen(state,model,tv)
                                     "connection-choice","managed-login","server-overview","server-resources","server-tmdb","server-history","server-retention","server-torr","server-prowlarr","server-install","server-maintenance","server-update","server-migration"->ServerScreen(state,model,tv,onBack={
-                                        if(tv&&!state.configured&&page=="connection-choice") exitRequested=true else model.back()
+                                        if(!state.configured&&page=="connection-choice") exitRequested=true else model.back()
                                     },registerBack={editorBack=it})
-                                    "connections"->SettingsScreen(state,model,tv,registerBack={editorBack=it})
-                                    "settings-search"->SettingsScreen(state,model,tv,showIntro=false,section="search",registerBack={editorBack=it})
-                                    "settings-server"->if(state.config.managed) ServerScreen(state.copy(page="server-overview"),model,tv,registerBack={editorBack=it}) else SettingsScreen(state,model,tv,showIntro=false,section="server",registerBack={editorBack=it})
-                                    "settings-catalog"->if(state.config.managed) Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(20.dp)){SettingsCard(appText(R.string.watch_catalog_and_artwork),Icons.Outlined.Movie,tv){SettingsHint(appText(R.string.watch_the_tmdb_catalog_uses_your_mjwatch_server));Action(appText(R.string.watch_check_catalog),tv,Modifier.fillMaxWidth(),loading=state.catalogBusy){model.refreshCatalog(true)};OperationMessage(state.catalogMessage);SettingsActionRow(Icons.Outlined.ManageAccounts,appText(R.string.watch_account_and_server),appText(R.string.watch_manage_connection),tv){model.page("managed-account")}}} else SettingsScreen(state,model,tv,showIntro=false,section="catalog",registerBack={editorBack=it})
+                                    "settings-search"->SearchSettings(state,model,tv,registerBack={editorBack=it})
                                     "settings-updates"->LazyColumn(Modifier.testTag("settings-list"),contentPadding=PaddingValues(vertical=16.dp)) {item {UpdateSection(model.updates,tv)}}
                                     "search"->BoundedPane(!tv,maxWidth=840.dp) {SearchScreen(state,model,tv,searchScroll,searchFieldFocus,!railFocused)}
                                     "library"->LibraryOverview(state,currentLibrary,model,tv,!railFocused)
@@ -707,14 +704,17 @@ typealias WatchStartup = @Composable (
 }
 
 @Composable
-internal fun EmptyStateHint(title: String, message: String, icon: ImageVector) {
+internal fun EmptyStateHint(title: String, message: String, icon: ImageVector, soften: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().background(colors.surfaceContainer, RoundedCornerShape(20.dp)).padding(16.dp),
+        Modifier.fillMaxWidth().background(
+            if (soften) colors.surfaceContainerLow else colors.surfaceContainer,
+            RoundedCornerShape(if (soften) 24.dp else 20.dp),
+        ).padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Box(
-            Modifier.size(44.dp).background(colors.primaryContainer, RoundedCornerShape(12.dp)),
+            Modifier.size(44.dp).background(colors.primaryContainer, if (soften) CircleShape else RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = null, tint = colors.onPrimaryContainer)
@@ -869,7 +869,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
     val hero=s.catalog.firstOrNull {it.id==backdropSelection} ?: entries.firstOrNull {it.metadata?.id==backdropSelection}?.metadata ?: s.catalog.firstOrNull()
     val continuing=remember(library) {entries.filter {it.isContinuing(library?.continuingTitleKeys.orEmpty())}}
     val inset=tvUnit(40f)
-    val hasCategories=s.config.metadataProvider=="tmdb"||s.config.demo
+    val hasCategories=s.configured
     val tabsFocus=remember {FocusRequester()}
     val shelfFocus=remember {FocusRequester()}
     var lastShelfFocus by remember(s.catalogSection) {mutableStateOf<FocusRequester?>(null)}
@@ -901,7 +901,7 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                 ArtScrim(Modifier.fillMaxSize(),true);ArtScrim(Modifier.fillMaxSize())
             }
             Column(Modifier.fillMaxSize()) {
-                if(s.config.metadataProvider=="tmdb"||s.config.demo) Row(
+                if(s.configured) Row(
                     Modifier.fillMaxWidth().testTag("home-categories").background(MaterialTheme.colorScheme.background.copy(alpha=.94f))
                         .padding(horizontal=inset,vertical=8.dp)
                         .focusProperties {down=lastShelfFocus ?: shelfFocus}.focusRestorer().focusGroup(),
@@ -935,7 +935,6 @@ private val releaseHdrBadge = Regex("""(?i)(?<![\p{L}\p{N}])(?:HDR10\+?|HDR|SDR)
                                         SectionTitle(appText(R.string.watch_your_collections))
                                         MediaSkeleton(appText(R.string.watch_loading_catalog), columns = 5)
                                     }
-                                    s.config.metadataProvider!="tmdb"->Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),true,appText(R.string.watch_release_search)) {model.page("search")}
                                     else->Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
                                         Heading(if(s.catalogMessage.isNotBlank())appText(R.string.watch_could_not_load_this_section) else appText(R.string.watch_this_section_is_empty))
                                         Text(appText(R.string.watch_1_is_unavailable_refresh_the_catalog_or, s.catalogSection.label))
@@ -982,7 +981,7 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
         val catalogueCardWidth = ((maxWidth - inset - 28.dp) / 2).coerceIn(120.dp, 200.dp)
         Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).testTag("home-list"),state=rememberLazyListState(),verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(bottom=24.dp+LocalFloatingNavigationClearance.current)) {
-            if(s.config.metadataProvider=="tmdb"||s.config.demo) item(key = "home-featured") {
+            if(s.configured) item(key = "home-featured") {
                     Column(Modifier.padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {CatalogSection.entries.forEach {section->Pill(section.label,s.catalogSection==section) {model.catalogSection(section)}}}
                         LoadingLayout(loading = !cinematic && s.catalogBusy, modifier = Modifier.testTag("home-featured-content")) {
@@ -1068,7 +1067,6 @@ private fun LibraryTitle.isContinuing(continuing:Set<String>) = entry.openedAt>0
                         }
                     }
             }
-            if(!cinematic&&s.config.metadataProvider!="tmdb") item {Box(Modifier.padding(horizontal=inset)) {Empty(appText(R.string.watch_movies_on_your_screen),appText(R.string.watch_search_for_a_release_by_title_enable),tv,appText(R.string.watch_release_search)) {model.page("search")}}}
             if(continuing.isNotEmpty()) {
                 item {Box(Modifier.padding(horizontal=inset)) {SectionTitle(appText(R.string.watch_continue), appText(R.string.watch_continue_see_all)) { model.page(LibrarySection.Continue.route) }}}
                 items(continuing.take(3).chunked(resumeColumns),key={"continue:${it.first().entry.id}"}) {row->
@@ -1171,7 +1169,7 @@ private fun releasePageFooter(cursor:String?) = "release-page-footer/${cursor.or
     val releasesTabLabel=appText(R.string.watch_releases)
     val rawSearch=s.config.releaseSearchMode==ReleaseSearchMode.Raw
     val awaitingQuery=s.query.trim().length < if (rawSearch) 1 else 2
-    val catalogEnabled = s.config.metadataProvider == "tmdb" || s.metadata.isNotEmpty()
+    val catalogEnabled = s.config.historyEnabled || s.metadata.isNotEmpty()
     val catalogPending = !awaitingQuery && catalogEnabled && s.busy && s.metadata.isEmpty()
     val showReleases = !catalogEnabled || (releasesTab ?: (!catalogPending && s.metadata.isEmpty()))
     val speedCheck = if (showReleases && !s.config.demo) rememberReleaseSpeedCheck(model, s.config, s.query) else null
@@ -1841,7 +1839,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             try {
                 val intent=withContext(Dispatchers.IO) {
                     val gateway=model.streamGateway(s.config)
-                    fun identity(f:TorrentFile)=if(s.config.managed) contentKey(requireNotNull(handle.contentHash),f.path,f.size) else ""
+                    fun identity(f:TorrentFile)=if(s.config.historyEnabled) contentKey(requireNotNull(handle.contentHash),f.path,f.size) else ""
                     val request=gateway.stream(handle,file)
                     val episodes = indexed.orEmpty().asSequence().filter { (file, _) -> file.video && !file.sample }
                         .map { (queuedFile, number) ->
@@ -2328,9 +2326,10 @@ private fun DownloadConfirmation(
         if (library == null) ListSkeleton(appText(R.string.watch_loading_library), rows = 2, thumbnail = true)
         else EmptyStateHint(
             appText(R.string.watch_keep_watching),
-            appText(if (state.config.managed) R.string.watch_movies_and_series_you_start_watching_will
+            appText(if (state.config.historyEnabled) R.string.watch_movies_and_series_you_start_watching_will
                 else R.string.watch_continue_with_server_hint),
             Icons.Outlined.PlayCircleOutline,
+            soften = !tv,
         )
     }
     val watchLaterCards: @Composable (Modifier, Dp) -> Unit = { modifier, spacing ->
@@ -2342,6 +2341,7 @@ private fun DownloadConfirmation(
             } else EmptyStateHint(
                 appText(R.string.watch_save_a_movie_or_series_for_later), appText(R.string.watch_add_to_watchlist_hint),
                 Icons.Outlined.BookmarkBorder,
+                soften = !tv,
             )
         }
     }
@@ -2406,6 +2406,7 @@ private fun DownloadConfirmation(
                             appText(R.string.watch_rate_a_title),
                             appText(if (tv) R.string.watch_rate_a_title_tv_hint else R.string.watch_rate_a_title_phone_hint),
                             Icons.Outlined.StarBorder,
+                            soften = !tv,
                         )
                         tv || expanded -> LibraryPreviewRow(top, columns = 2, gap = if (expanded) 12.dp else gap) { rated(it) }
                         else -> top.forEach { key(it.title.id) { rated(it) } }
@@ -2472,7 +2473,7 @@ private fun DownloadConfirmation(
                 if (bookmarkOnly) MediaSkeleton(label, columns, loadingItem())
                 else ListSkeleton(label, loadingItem(), thumbnail = true)
             }
-            else if(filtered.isEmpty()) item { Empty(appText(R.string.watch_nothing_here_yet),if(bookmarkOnly) appText(R.string.watch_save_a_movie_or_series_for_later) else if(!libraryState.config.managed) appText(R.string.watch_direct_connection_does_not_save_viewing_history) else appText(R.string.watch_what_you_watch_will_appear_here),tv,onClick={model.page("search")}) }
+            else if(filtered.isEmpty()) item { Empty(appText(R.string.watch_nothing_here_yet),if(bookmarkOnly) appText(R.string.watch_save_a_movie_or_series_for_later) else if(!libraryState.config.historyEnabled) appText(R.string.watch_continue_with_server_hint) else appText(R.string.watch_what_you_watch_will_appear_here),tv,onClick={model.page("search")}) }
             items(cards,key={it.first().key}) {row ->
                 Row(loadingItem().fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     row.forEach {e ->
@@ -2488,151 +2489,80 @@ private fun DownloadConfirmation(
         }
     }
 }
-@Composable private fun SettingsScreen(s:WatchState,model:WatchModel,tv:Boolean,showIntro:Boolean=true,section:String?=null,registerBack: (((() -> Unit)?) -> Unit)?=null) {
-    val context=LocalContext.current
-    val serverSearch=section=="search"&&s.config.managed
-    var c by remember { mutableStateOf(model.draftConfig?.takeIf {!serverSearch||it.profileKey==s.config.profileKey} ?: s.config) }
-    var metadataToken by remember { mutableStateOf(model.draftMetadata) }; var key by remember { mutableStateOf(model.draftKey) }; var user by remember { mutableStateOf(model.draftUser) }; var password by remember { mutableStateOf(model.draftPassword) }
-    var stopConfirmation by remember {mutableStateOf(false)}
-    fun applySettings() {
-        if(c.torrServer!=s.config.torrServer&&PlaybackActivity.hasActivePlayback()) stopConfirmation=true
-        else model.save(c,key,user,password,metadataToken,section)
+@Composable private fun SearchSettings(s:WatchState, model:WatchModel, tv:Boolean, registerBack: ((() -> Unit)?) -> Unit) {
+    var mode by rememberSaveable(s.config.profileKey) { mutableStateOf(s.config.releaseSearchMode) }
+    val draft = s.config.copy(releaseSearchMode = mode)
+    val dirty = mode != s.config.releaseSearchMode
+    var leave by remember { mutableStateOf(false) }
+    val requestBack = rememberUpdatedState<() -> Unit>({ if (dirty) leave = true else model.back() })
+    DisposableEffect(Unit) {
+        registerBack { requestBack.value() }
+        onDispose { registerBack(null) }
     }
-    if(stopConfirmation) AlertDialog(onDismissRequest={stopConfirmation=false},title={Text(appText(R.string.watch_stop_playback_and_apply_settings))},text={Text(appText(R.string.watch_the_torrserver_address_is_changing_your_viewing))},confirmButton={TextButton(onClick={stopConfirmation=false;PlaybackActivity.stopActivePlayback();model.save(c,key,user,password,metadataToken,section)}) {Text(appText(R.string.watch_stop_and_apply))}},dismissButton={TextButton(onClick={stopConfirmation=false}) {Text(appText(R.string.watch_cancel_2))}})
-    var leave by remember {mutableStateOf(false)}
-    var baseline by remember {mutableStateOf(listOf("","","",""))}
-    var preview by remember { mutableStateOf<Config?>(null) }; var importError by remember { mutableStateOf("") }
-    if(importError.isNotBlank()) {
-        AlertDialog(onDismissRequest={importError=""},title={Text(appText(R.string.watch_import_and_export))},text={Text(importError)},
-            confirmButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={importError=""}) {Text(appText(R.string.watch_got_it))}})
-    }
-    LaunchedEffect(Unit) { if(model.draftConfig==null) { metadataToken=model.secrets.get("tmdb"); key=model.secrets.get("jackett:${s.config.jackett}");user=model.secrets.get("torrUser:${s.config.torrServer}");password=model.secrets.get("torrPassword:${s.config.torrServer}") }; baseline=listOf(model.secrets.get("jackett:${s.config.jackett}"),model.secrets.get("torrUser:${s.config.torrServer}"),model.secrets.get("torrPassword:${s.config.torrServer}"),model.secrets.get("tmdb")) }
-    LaunchedEffect(c,key,user,password,metadataToken) {
-        model.draftConfig=c
-        if(!serverSearch) {model.draftKey=key;model.draftUser=user;model.draftPassword=password;model.draftMetadata=metadataToken}
-    }
-    val editorImeVisible=WindowInsets.ime.getBottom(LocalDensity.current)>0
-    val dirty=c!=s.config||(!serverSearch&&listOf(key,user,password,metadataToken)!=baseline)
-    val requestBack=rememberUpdatedState<()->Unit>({if(dirty) leave=true else {model.discardDraft();model.back()}})
-    DisposableEffect(Unit) {registerBack?.invoke {requestBack.value()};onDispose {registerBack?.invoke(null)}}
-    BackHandler((tv||dirty)&&!editorImeVisible) {requestBack.value()}
-    if(leave) AlertDialog(onDismissRequest={leave=false},title={Text(appText(R.string.watch_save_changes))},text={Text(appText(R.string.watch_your_changes_haven_t_been_applied_yet))},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=false;applySettings()}) {Text(appText(R.string.watch_save))}},dismissButton={Row {TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=false;model.discardDraft();model.back()}) {Text(appText(R.string.watch_discard))};TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=false}) {Text(appText(R.string.watch_cancel_2))}}})
-    val export=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> val uri=result.data?.data?.takeIf {result.resultCode==android.app.Activity.RESULT_OK}; if(uri!=null) context.contentResolver.openOutputStream(uri)?.use { it.write(encodeConfig(c.copy(torrServer=normalizeDirectAddress(c.torrServer)),includeAccount=false).toByteArray()) } }
-    val importer=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result -> val uri=result.data?.data?.takeIf {result.resultCode==android.app.Activity.RESULT_OK}; if(uri!=null) try {
-        val raw=context.contentResolver.openInputStream(uri)!!.use { String(it.readBytes().also { b -> require(b.size<65536) }) }; preview=decodeConfig(raw)
-    } catch(_:Exception) {importError=appText(R.string.watch_could_not_import_configuration)} }
-    fun urlError(raw:String)=raw.isNotBlank()&&runCatching {endpoint(raw)}.isFailure
-    fun changed(new:Config) { c=new; model.invalidateChecks() }
-    var setupStep by rememberSaveable {mutableIntStateOf(1)}
-    val setup=!tv&&!s.configured
-    val searchSettings=section=="search"
-    val editorScroll=rememberLazyListState()
-    val initialFormFocus=remember {FocusRequester()}
-    val editorWindow=LocalWindowInfo.current
-    LaunchedEffect(tv,section,editorWindow) {
-        if(tv&&(searchSettings||section=="server")) {
-            snapshotFlow { editorWindow.isWindowFocused }.first { it }
-            editorScroll.scrollToItem(0)
+    BackHandler(tv || dirty) { requestBack.value() }
+    if (leave) AlertDialog(
+        onDismissRequest = { leave = false },
+        title = { Text(appText(R.string.watch_save_changes)) },
+        text = { Text(appText(R.string.watch_your_changes_haven_t_been_applied_yet)) },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusRing(tv), onClick = {
+            leave = false
+            model.saveSearchSettings(draft)
+        }) { Text(appText(R.string.watch_save)) } },
+        dismissButton = { Row {
+            TextButton(modifier = Modifier.tvFocusRing(tv), onClick = { leave = false; model.back() }) {
+                Text(appText(R.string.watch_discard))
+            }
+            TextButton(modifier = Modifier.tvDialogStartFocus(tv).tvFocusRing(tv), onClick = { leave = false }) {
+                Text(appText(R.string.watch_cancel_2))
+            }
+        } },
+    )
+    val focus = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
+    LaunchedEffect(tv, window) {
+        if (tv) {
+            snapshotFlow { window.isWindowFocused }.first { it }
             withFrameNanos {}
-            initialFormFocus.requestFocus()
+            focus.requestFocus()
         }
     }
-    val canCheckSearch=c.managed||(!urlError(c.jackett)&&c.hasSearchIndexerIds()&&
-        (c.releaseApi!="prowlarr"||c.jackett.isNotBlank()))
-    BackHandler(setup&&setupStep==2&&!editorImeVisible) {setupStep=1}
-    Row(Modifier.fillMaxSize().then(if(tv&&!s.configured) Modifier.padding(horizontal=tvUnit(80f)) else Modifier),
-        horizontalArrangement=if(searchSettings) Arrangement.Center else Arrangement.spacedBy(32.dp)) {
-    if(tv&&showIntro) Column(Modifier.weight(.8f).padding(top=32.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
-        Wordmark();Spacer(Modifier.height(24.dp));Text(if(s.configured) appText(R.string.watch_set_up_nyour_sources) else appText(R.string.watch_your_movies_nyour_sources),fontSize=36.sp,lineHeight=44.sp,fontWeight=FontWeight.Bold)
-        Text(appText(R.string.watch_jackett_finds_releases_ntorrserver_prepares_the_stream),fontSize=18.sp,lineHeight=28.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Badge(appText(R.string.watch_connections),true)
-    }
-    LazyColumn(Modifier.weight(1f,fill=!searchSettings).then(if(searchSettings) Modifier.widthIn(max=760.dp).fillMaxWidth() else Modifier).testTag("settings-list"),
-        state=editorScroll,verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(horizontal=if(!tv&&!s.configured)20.dp else 0.dp,vertical=24.dp)) {
-        if(setup)item {Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text(appText(R.string.watch_step_1_of_2, setupStep),style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.primary)
-            Heading(if(setupStep==1)appText(R.string.watch_add_a_release_source) else appText(R.string.watch_connect_torrserver))
-        }} else if(section==null)item{Heading(appText(R.string.watch_connections))}
-        if(searchSettings) {
-            item {ReleaseSearchModeSettings(c,tv,initialFormFocus,::changed)}
-        }
-        if((!setup||setupStep==1)&&(section==null||searchSettings))item {SettingsCard(if(searchSettings) appText(R.string.watch_connection) else appText(R.string.watch_release_source),Icons.Outlined.Search,tv){
-            if(c.managed) {
+    val scope = rememberCoroutineScope()
+    var checking by remember { mutableStateOf(false) }
+    var result by remember(mode) { mutableStateOf("") }
+    LazyColumn(Modifier.fillMaxSize().testTag("settings-list"), verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(vertical = 24.dp)) {
+        item { ReleaseSearchModeSettings(draft, tv, focus) { mode = it.releaseSearchMode } }
+        if (s.config.historyEnabled) item {
+            SettingsCard(appText(R.string.watch_connection), Icons.Outlined.Search, tv) {
                 val account by model.managed.state.collectAsStateWithLifecycle()
                 SettingsHint(appText(R.string.watch_the_mjwatch_server_administrator_configures_the_available))
-                if(account.scope==c.scope&&account.me?.optString("role")=="admin") {
-                    Action(appText(R.string.watch_manage_search),tv,secondary=true,icon=Icons.Outlined.Tune){model.page("server-prowlarr")}
+                if (account.scope == draft.scope && account.me?.optString("role") == "admin") {
+                    Action(appText(R.string.watch_manage_search), tv, secondary = true, icon = Icons.Outlined.Tune) {
+                        model.page("server-prowlarr")
+                    }
                 }
-            } else {
-            if(!searchSettings) Text(appText(R.string.watch_search_finds_releases_to_watch),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            val addressLabel=when {
-                c.releaseApi=="prowlarr" -> appText(R.string.watch_prowlarr_address)
-                else -> appText(R.string.watch_search_provider_address)
+                Action(appText(R.string.watch_test_search), tv, Modifier.fillMaxWidth(), secondary = true,
+                    icon = Icons.Outlined.Refresh, enabled = !checking, loading = checking) {
+                    scope.launch {
+                        checking = true
+                        try {
+                            result = withContext(Dispatchers.IO) { ManagedReleases(ManagedApi(draft, model.secrets)).check() }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { result = safeError(e) }
+                        finally { checking = false }
+                    }
+                }
+                if (result.isNotBlank()) OperationMessage(result)
             }
-            NavigationTextField(c.jackett,{key="";changed(c.copy(jackett=it))},label={Text(addressLabel)},isError=urlError(c.jackett),supportingText={Text(when {
-                urlError(c.jackett) -> appText(R.string.watch_enter_an_http_or_https_address_without)
-                c.releaseApi=="prowlarr" -> appText(R.string.watch_enter_your_prowlarr_base_url)
-                c.releaseApi=="torznab" -> appText(R.string.watch_enter_your_jackett_base_url)
-                else -> appText(R.string.watch_enter_your_jackett_base_url)
-            })},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SecretField(key,{key=it;model.invalidateChecks()},appText(R.string.watch_api_key_if_required))
-            if(c.releaseApi=="prowlarr") {
-                NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_prowlarr_indexer_ids))},
-                    isError=c.indexers.isNotBlank()&&!c.hasSearchIndexerIds(),supportingText={Text(appText(R.string.watch_enter_numeric_ids_separated_by_commas_for))},
-                    modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            }
-            }
-            Action(appText(R.string.watch_test_search),tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,enabled=canCheckSearch,loading=s.checkingJackett){model.check(true,c,key,user,password)}
-            OperationMessage(s.checkJackett)
-        }}
-        if((!setup||setupStep==2)&&(section==null||section=="server"))item {SettingsCard(appText(R.string.watch_video_server),Icons.Outlined.Dns,tv){
-            NavigationTextField(c.torrServer,{user="";password="";changed(c.copy(torrServer=it))},label={Text(appText(R.string.watch_torrserver_address))},isError=runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank(),supportingText={Text(if(runCatching{endpoint(normalizeDirectAddress(c.torrServer))}.isFailure&&c.torrServer.isNotBlank())appText(R.string.watch_enter_an_http_or_https_url_without) else runCatching{appText(R.string.watch_resulting_address_1, normalizeDirectAddress(c.torrServer))}.getOrDefault(appText(R.string.watch_enter_an_ip_address_or_full_url)))},modifier=Modifier.fillMaxWidth().then(if(tv&&section=="server") Modifier.focusRequester(initialFormFocus) else Modifier).tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SettingsHint(appText(R.string.watch_ip_addresses_without_a_port_use_8090))
-            SettingsToggle(appText(R.string.watch_allow_local_http),c.localHttp,{changed(c.copy(localHttp=it))},description=appText(R.string.watch_for_a_server_on_your_local_network))
-            Action(appText(R.string.watch_test_torrserver),tv,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.Refresh,loading=s.checkingTorr){model.check(false,c,key,user,password)}
-            OperationMessage(s.checkTorr)
-        }}
-        if(searchSettings&&!c.managed)item {SettingsDisclosure(appText(R.string.watch_advanced_options),if(c.releaseApi=="prowlarr") appText(R.string.watch_local_http) else appText(R.string.watch_indexers_and_local_http),Icons.Outlined.Tune,tv){
-            if(c.releaseApi!="prowlarr") NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_indexers_optional))},supportingText={Text(appText(R.string.watch_leave_blank_to_use_all_sources))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
-            SettingsToggle(appText(R.string.watch_allow_local_http),c.localHttp,{changed(c.copy(localHttp=it))},description=appText(R.string.watch_for_a_source_on_your_local_network))
-        }}
-        if(section=="server")item {SettingsDisclosure(appText(R.string.watch_server_authentication),if(user.isNotBlank()||password.isNotBlank())appText(R.string.watch_authentication_configured) else appText(R.string.watch_basic_auth_credentials),Icons.Outlined.Lock,tv,initiallyOpen=user.isNotBlank()||password.isNotBlank()){
-            NavigationTextField(user,{user=it;model.invalidateChecks()},label={Text(appText(R.string.watch_basic_auth_username_optional))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SecretField(password,{password=it;model.invalidateChecks()},appText(R.string.watch_torrserver_password))
-            SettingsHint(appText(R.string.watch_leave_the_fields_blank_if_torrserver_does))
-        }}
-        if(section=="catalog")item {SettingsCard(appText(R.string.watch_catalog_and_artwork),Icons.Outlined.Movie,tv){
-            SettingsToggle(appText(R.string.watch_tmdb_catalog),c.metadataProvider=="tmdb",{changed(c.copy(metadataProvider=if(it)"tmdb" else "none"))},description=appText(R.string.watch_movies_series_descriptions_and_posters))
-            if(c.metadataProvider=="tmdb")SecretField(metadataToken,{metadataToken=it},"TMDB Read Access Token")
-            SettingsHint(appText(R.string.watch_release_search_works_without_the_catalog_the))
-        }}
-        if(section==null)item {SettingsCard(appText(R.string.watch_playback_mode),Icons.Outlined.PlayCircleOutline,tv){
-            SettingsToggle(appText(R.string.watch_demo_with_local_video),c.demo,{changed(c.copy(demo=it))},description=appText(R.string.watch_try_the_interface_and_player_without_connecting))
-        }}
-        if(setup&&setupStep==1&&!c.demo)item {Action(appText(R.string.watch_next_torrserver),false,Modifier.fillMaxWidth(),enabled=!urlError(c.jackett),icon=Icons.Outlined.ArrowForward){setupStep=2}}
-        if(section==null)item {SettingsDisclosure(appText(R.string.watch_advanced_settings),appText(R.string.watch_protocol_authentication_catalog_and_theme),Icons.Outlined.Tune,tv){
-            if(c.releaseApi!="prowlarr") NavigationTextField(c.indexers,{changed(c.copy(indexers=it))},label={Text(appText(R.string.watch_indexers_optional))},supportingText={Text(appText(R.string.watch_leave_blank_to_use_all_sources))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),shape=MaterialTheme.shapes.small)
-            NavigationTextField(user,{user=it;model.invalidateChecks()},label={Text(appText(R.string.watch_basic_auth_username_optional))},modifier=Modifier.fillMaxWidth().tvFieldNavigation(),singleLine=true,shape=MaterialTheme.shapes.small)
-            SecretField(password,{password=it;model.invalidateChecks()},appText(R.string.watch_torrserver_password))
-            SettingsToggle(appText(R.string.watch_tmdb_catalog),c.metadataProvider=="tmdb",{changed(c.copy(metadataProvider=if(it)"tmdb" else "none"))})
-            if(c.metadataProvider=="tmdb")SecretField(metadataToken,{metadataToken=it},"TMDB Read Access Token")
-            Text(appText(R.string.watch_appearance),style=MaterialTheme.typography.labelLarge)
-            Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf("system" to appText(R.string.watch_system_default),"dark" to appText(R.string.watch_dark),"light" to appText(R.string.watch_light)).forEach{(id,label)->Pill(label,c.theme==id,tv){c=c.copy(theme=id)}}}
-        }}
-        if(section!=null||!setup||setupStep==2||c.demo)item {Action(if(s.busy)appText(R.string.watch_saving) else if(section==null)appText(R.string.watch_save_and_continue) else appText(R.string.watch_save),tv,Modifier.fillMaxWidth(),enabled=!s.busy&&(!searchSettings||canCheckSearch),icon=Icons.Outlined.Check,loading=s.busy){applySettings()}}
-        if(s.message.isNotBlank())item {OperationMessage(s.message,error=true)}
-        if(section==null)item {SettingsCard(appText(R.string.watch_transfer_settings),Icons.Outlined.ImportExport,tv){
-            Action(appText(R.string.watch_import_configuration),tv,secondary=true,icon=Icons.Outlined.FileDownload) {try {val request=filePickerIntent(context,ActivityResultContracts.OpenDocument().createIntent(context,arrayOf("application/json")));if(request==null) importError=appText(R.string.watch_no_file_picker_is_available_connect_by) else importer.launch(request)} catch(_:android.content.ActivityNotFoundException) {importError=appText(R.string.watch_no_file_picker_is_available_connect_by)}}
-            TextButton(onClick={if(!urlError(c.jackett)&&(c.torrServer.isBlank()||runCatching {endpoint(normalizeDirectAddress(c.torrServer))}.isSuccess)) try {val request=filePickerIntent(context,ActivityResultContracts.CreateDocument("application/json").createIntent(context,"mjwatch-config.json"));if(request==null) importError=appText(R.string.watch_no_app_can_save_this_file_use) else export.launch(request)} catch(_:android.content.ActivityNotFoundException) {importError=appText(R.string.watch_no_app_can_save_this_file_use)} else importError=appText(R.string.watch_correct_the_addresses_before_exporting)}) {Text(appText(R.string.watch_export_configuration))}
-            SettingsHint(appText(R.string.watch_the_export_excludes_keys_and_passwords_you))
-        }}
-        if(section==null)item {Text(appText(R.string.watch_mjwatch_1_optional_tmdb_catalog_this_product, model.updates.versionName),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        }
+        item {
+            Action(appText(R.string.watch_save), tv, Modifier.fillMaxWidth(), enabled = !s.busy,
+                icon = Icons.Outlined.Check, loading = s.busy) { model.saveSearchSettings(draft) }
+        }
+        if (s.message.isNotBlank()) item { OperationMessage(s.message, error = true) }
     }
-    }
-    preview?.let { imported -> AlertDialog(onDismissRequest={preview=null},title={Text(appText(R.string.watch_apply_configuration))},text={Text(appText(R.string.watch_jackett_1_nindexers_2_ntorrserver_3_nenter, imported.jackett, imported.indexers, imported.torrServer))},confirmButton={TextButton(onClick={c=imported.copy(serverId="",userId="");key="";user="";password="";preview=null;model.invalidateChecks()}) {Text(appText(R.string.watch_fill_in_settings))}},dismissButton={TextButton(onClick={preview=null}) {Text(appText(R.string.watch_cancel_2))}}) }
 }
-@Composable private fun SecretField(value:String,onChange:(String)->Unit,label:String) =
-    ServerSecret(value,onChange,label,modifier=Modifier)
+
 internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
 
 @Composable private fun SettingsOverview(s:WatchState,model:WatchModel,tv:Boolean,sectionFocus:FocusRequester,onExit:()->Unit) {
@@ -2647,7 +2577,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         AppLanguageSetting(tv)
     }}
     if(tv) {
-        val sections = listOfNotNull(R.string.watch_connections, R.string.watch_account.takeIf { s.config.managed },
+        val sections = listOfNotNull(R.string.watch_connections, R.string.watch_account.takeIf { s.config.historyEnabled },
             R.string.watch_playback, R.string.watch_appearance, R.string.watch_about)
         val section = selectedSection.takeIf { it in sections } ?: sections.first()
         val panelFocus=remember {FocusRequester()}
@@ -2671,16 +2601,16 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 R.string.watch_account->AccountLinks(s,model,true)
                 R.string.watch_playback->{PlaybackPreferences(true,model);VideoBackdropSettings(true)}
                 R.string.watch_appearance->appearance()
-                else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.managed)DeviceSettingsLink(model,true);Text(appText(R.string.watch_optional_tmdb_catalog_this_product_uses_the))}
+                else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.historyEnabled)DeviceSettingsLink(model,true);Text(appText(R.string.watch_optional_tmdb_catalog_this_product_uses_the))}
             }}
         }
         return
     }
     LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
         item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
-        if(s.config.managed)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
+        if(s.config.historyEnabled)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
         item {PlaybackPreferences(false,model)}
-        if (!s.config.demo && s.config.metadataProvider == "tmdb") item {ReleaseNotificationSetting(s.config)}
+        if (!s.config.demo && s.config.historyEnabled) item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
             SettingsGroup(false) {
                 SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
@@ -2693,7 +2623,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
                 SettingsActionRow(Icons.Outlined.Storage,appText(R.string.watch_storage_and_cache),appText(R.string.watch_usage_and_cleanup),false){model.page("settings-storage")}
                 SettingsDivider()
                 UpdateLink(model,false)
-                if(!s.config.managed) {
+                if(!s.config.historyEnabled) {
                     SettingsDivider()
                     DeviceSettingsLink(model,false)
                 }
@@ -2775,24 +2705,16 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     else Surface(onClick=onClick,color=androidx.compose.ui.graphics.Color.Transparent,modifier=Modifier.fillMaxWidth()) {SettingsRow(icon,title,value,Modifier.padding(horizontal=16.dp,vertical=8.dp),expanded=expanded)}
 }
 @Composable private fun ConnectionLinks(s:WatchState,model:WatchModel,tv:Boolean) {
-    val account by model.managed.state.collectAsState()
-    val managed=account.takeIf {it.scope==s.config.scope}
-    val admin=managed?.me?.optString("role")=="admin"
     SettingsGroup(tv) {
-        SettingsActionRow(Icons.Outlined.Search,appText(R.string.watch_release_search),when {
-            s.config.demo -> appText(R.string.watch_demo_mode)
-            s.config.managed -> appText(R.string.watch_mjwatch_server)
-            else -> s.config.jackett
-        },tv) {model.page("settings-search")}
-        if(!s.config.managed) {
-            SettingsDivider()
-            SettingsActionRow(Icons.Outlined.Dns,"TorrServer",if(s.config.demo) appText(R.string.watch_local_demo_video) else s.config.torrServer,tv) {model.page("settings-server")}
-            SettingsDivider()
-            SettingsActionRow(Icons.Outlined.Movie,appText(R.string.watch_catalog),if(s.config.metadataProvider=="tmdb") "TMDB" else appText(R.string.watch_metadata_and_artwork),tv) {model.page("settings-catalog")}
+        SettingsActionRow(Icons.Outlined.Search, appText(R.string.watch_release_search),
+            appText(if (s.config.demo) R.string.watch_demo_mode else R.string.watch_mjwatch_server), tv) {
+            model.page("settings-search")
         }
-        SettingsDivider()
-        SettingsActionRow(Icons.Outlined.Cloud,appText(R.string.watch_connection_method),if(s.config.managed) appText(R.string.watch_mjwatch_server) else appText(R.string.watch_torrserver_no_history),tv){model.page("connection-choice")}
-
+        if (s.config.demo) {
+            SettingsDivider()
+            SettingsActionRow(Icons.Outlined.Cloud, appText(R.string.watch_mjwatch_server),
+                appText(R.string.management_how_to_connect), tv) { model.page("connection-choice") }
+        }
     }
 }
 @Composable private fun UpdateLink(model:WatchModel,tv:Boolean) {

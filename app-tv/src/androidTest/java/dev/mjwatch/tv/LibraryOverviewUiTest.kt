@@ -19,7 +19,7 @@ import org.junit.*
 
 class LibraryOverviewUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val config = Config(connectionMode = "managed", managedUrl = "https://127.0.0.1:1",
+    private val config = Config(managedUrl = "https://127.0.0.1:1",
         serverId = "library-overview", userId = "viewer", theme = "dark")
     private val movie = Metadata("tmdb:movie:91001", "Продолжаемый фильм", null, "Описание фильма", year = 2023)
     private val series = Metadata("tmdb:tv:91002", "Отложенный сериал", null, null, kind = "tv", year = 2024)

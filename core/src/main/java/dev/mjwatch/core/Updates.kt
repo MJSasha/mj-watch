@@ -47,7 +47,7 @@ fun verifyUpdateBytes(file:File,update:AppUpdate) {
     require(MessageDigest.isEqual(actual.toByteArray(),update.sha256.toByteArray())) {appTextOr(R.string.core_the_apk_checksum_does_not_match, "Контрольная сумма APK не совпала")}
 }
 
-/** Independent client: never uses Jackett/TorrServer credentials, cookies or their HTTP policy. */
+/** The updater never receives server credentials, trust overrides or cookies. */
 class GitHubUpdates(client:OkHttpClient=OkHttpClient()) {
     private val http=client.newBuilder().followRedirects(false).followSslRedirects(false).connectTimeout(10,TimeUnit.SECONDS).readTimeout(30,TimeUnit.SECONDS).callTimeout(0,TimeUnit.SECONDS).build()
     private fun safeUrl(raw:String):HttpUrl=raw.toHttpUrl().also {

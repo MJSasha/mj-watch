@@ -131,7 +131,6 @@
     <string name="management_users">"Пользователи"</string>
     <string name="management_invite_family">"Пригласить семью"</string>
     <string name="management_open_app">"Открыть приложение"</string>
-    <string name="management_set_up_the_release_source_separately">"Источник раздач настраивается отдельно"</string>
     <string name="management_invitation_not_recognized_ask_the_owner">"Приглашение не распознано. Попросите владельца отправить новую ссылку."</string>
     <string name="management_passwords_don_t_match">"Пароли не совпадают"</string>
     <string name="management_choose_a_password_of_at_least">"Придумайте пароль от 10 символов"</string>
@@ -271,7 +270,6 @@
     <string name="management_operation_confirmed_by_the_server">"Операция подтверждена сервером"</string>
     <string name="management_stop_playback_before_signing_out">"Остановите воспроизведение перед выходом"</string>
     <string name="management_you_signed_out">"Вы вышли из аккаунта"</string>
-    <string name="management_stop_playback_before_changing_the_mode">"Остановите воспроизведение перед сменой режима"</string>
     <string name="management_conflict_detected">"Есть конфликт"</string>
     <string name="management_synced">"Синхронизировано"</string>
     <string name="management_saved_on_this_device">"Сохранено на устройстве"</string>
@@ -352,17 +350,10 @@
     <string name="management_checking_server_access_permissions">"Проверяем права доступа к серверу."</string>
     <string name="management_management_is_available_to_server_administrators">"Управление доступно администратору сервера."</string>
     <string name="management_how_to_connect">"Как подключиться"</string>
-    <string name="management_choose_how_to_watch_set_up">"Выберите способ просмотра. Источник раздач настраивается отдельно."</string>
-    <string name="management_existing_torrserver">"Готовый TorrServer"</string>
-    <string name="management_connect_by_ip_or_url_history">"По IP или URL. Без истории."</string>
-    <string name="management_keep_your_previous_local_history_separately">"Сохранить прежнюю локальную историю отдельно? В direct она скрыта и не обновляется."</string>
     <string name="management_sign_in_to_an_mjwatch_server">"Войти на сервер MJWatch"</string>
     <string name="management_history_and_catalog_across_your_devices">"История и каталог на ваших устройствах"</string>
     <string name="management_install_server">"Установить сервер"</string>
-    <string name="management_requires_an_ip_address_root_and">"Нужны IP, root и SSH-пароль"</string>
-    <string name="management_demo_import_and_export">"Демонстрация, импорт и экспорт"</string>
-    <string name="management_delete_previous_local_history">"Удалить прежнюю локальную историю"</string>
-    <string name="management_previous_viewing_activity_and_playback_positions">"Будут удалены прежние открытия и позиции. Избранное сохранится."</string>
+    <string name="management_requires_an_ip_address_root_and">"Установить MJWatch, поиск и видеосервер по SSH"</string>
     <string name="management_the_session_expired_sign_in_to">"Сессия закончилась. Войдите в тот же аккаунт."</string>
     <string name="management_connect_by_qr_code_2">"Подключиться по QR"</string>
     <string name="management_connect_to_verify_the_certificate_fingerprint">"Подключиться к %1$s? Сверьте отпечаток сертификата с владельцем: %2$s"</string>
@@ -476,7 +467,7 @@
     <string name="management_ssh_access_is_unlocked_on_this">"SSH-доступ разблокирован на этой странице"</string>
     <string name="management_stop_requested_waiting_for_server_confirmation">"Остановка запрошена. Ожидаем подтверждение сервера."</string>
     <string name="management_grant_ssh_access">"Дайте SSH-доступ"</string>
-    <string name="management_ssh_is_required_to_install_mjwatch">"SSH нужен для установки MJWatch."</string>
+    <string name="management_ssh_is_required_to_install_mjwatch">"MJWatch установит на сервер поиск раздач, TorrServer и сервис MJWatch. Для установки нужен доступ по SSH."</string>
     <string name="management_resume_the_last_installation">"Продолжить последнюю установку"</string>
     <string name="management_unlock_saved_ssh_access">"Разблокируйте сохранённый SSH-доступ"</string>
     <string name="management_enter_the_ssh_password_to_continue">"Введите SSH-пароль для продолжения"</string>
@@ -757,4 +748,5 @@
     <string name="management_loading_devices">"Загружаем устройства…"</string>
     <string name="management_loading_backups">"Загружаем резервные копии…"</string>
     <string name="management_loading_streams">"Загружаем активные потоки…"</string>
+    <string name="management_search_setup_incomplete">Проверить настройку поиска</string>
 </resources>

@@ -94,10 +94,10 @@ private fun DetailContent(
         release?.id == "demo:series" -> Metadata(release.id, title, null, null, kind = "tv")
         else -> null
     }
-    val showEpisodes = series != null && (s.config.managed || s.config.metadataProvider == "tmdb" || series.id == "demo:series")
+    val showEpisodes = series != null && (s.config.historyEnabled || series.id == "demo:series")
     val about = if (series == null) appText(R.string.watch_about_the_movie) else appText(R.string.watch_about_the_series)
     val castTitle = metadata?.takeIf {
-        !offlineOnly && !s.config.demo && s.config.metadataProvider == "tmdb" &&
+        !offlineOnly && !s.config.demo && s.config.historyEnabled &&
             (it.id.startsWith("tmdb:movie:") || it.id.startsWith("tmdb:tv:"))
     }
     val castTab = appText(R.string.watch_cast)
@@ -109,7 +109,7 @@ private fun DetailContent(
     val tab = selectedTab.takeIf { it in tabs } ?: tabs.first()
     var loadingFacts by remember(id, s.config, offlineOnly) {
         mutableStateOf(metadata != null && !offlineOnly && !s.config.demo &&
-            (s.config.managed || s.config.metadataProvider == "tmdb"))
+            (s.config.historyEnabled))
     }
     LaunchedEffect(id, s.config, offlineOnly) {
         try {
@@ -289,7 +289,7 @@ private fun DetailHero(
         }
     }
     val demoArt = r?.id?.startsWith("demo:") == true
-    val art = !offlineOnly && (demoArt || ((state.config.managed || state.config.metadataProvider == "tmdb") && (m?.backdrop != null || m?.poster != null)))
+    val art = !offlineOnly && (demoArt || ((state.config.historyEnabled) && (m?.backdrop != null || m?.poster != null)))
     val configuration = LocalConfiguration.current
     val minHeight = when {
         !art -> 0.dp

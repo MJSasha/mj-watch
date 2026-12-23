@@ -57,18 +57,12 @@ class ReleaseNotifications : JobService() {
         val config = settings.config.first()
         val prefs = preferences(this)
         val enabledAt = prefs.getLong(config.profileKey, 0)
-        if (enabledAt == 0L || config.demo || config.metadataProvider != "tmdb" || !allowed(this)) return
+        if (enabledAt == 0L || !config.historyEnabled || !allowed(this)) return
         val secrets = SecretStore(this)
-        val api = if (config.historyEnabled) ManagedApi(config, secrets) else null
-        if (config.managed && api == null) return
-        val client = if (api != null && runCatching { endpoint(config.jackett).origin() == api.base.origin() }.getOrDefault(false))
-            api.client else guardedClient(config)
-        val tmdb = TmdbAdapter(secrets.get("tmdb"), guardedClient(config))
-        val repository = TorznabRepository(config, secrets.get("jackett:${config.jackett}"), client, api)
+        val api = ManagedApi(config, secrets)
+        val repository = ManagedReleases(api)
         val db = WatchDatabase.get(this)
-        val library = if (api == null) {
-            db.dao().library().first().filter { it.bookmarked } to emptyList()
-        } else {
+        val library = run {
             SyncEngine(api, db.syncDao()).sync()
             val rows = db.syncDao().entities(config.scope).first()
             val entries = rows.filter { it.kind == "opening" || it.kind == "favorite" }
@@ -109,7 +103,7 @@ class ReleaseNotifications : JobService() {
             prefs.edit().putLong("$key:checked", System.currentTimeMillis()).apply()
             try {
                 withTimeoutOrNull(45_000) {
-                    val info = api?.authorized("metadata/$kind/$id") ?: tmdb.titleJson("$kind/$id")
+                    val info = api.authorized("metadata/$kind/$id")
                     val item = info.releaseTitle(title.key, kind, title.entry.title)
                     val watched = positions.mapTo(HashSet()) { position ->
                         val number = episodeNumber(position.path)
@@ -118,7 +112,7 @@ class ReleaseNotifications : JobService() {
                     }
                     val trackedSince = LocalDate.ofEpochDay(prefs.getLong("$key:tracked-since", since.toEpochDay()))
                     val episodes = if (movie) emptyList() else airedEpisodes(info, maxOf(since, trackedSince), today) { season ->
-                        api?.authorized("metadata/tv/$id/seasons/$season") ?: tmdb.titleJson("tv/$id/season/$season")
+                        api.authorized("metadata/tv/$id/seasons/$season")
                     }.filter { it !in watched && episodeKey(it) !in sent }
                     if (!movie && episodes.isEmpty()) return@withTimeoutOrNull
                     val matches = TitleReleaseSearch.start(item, ReleaseSearchMode.Strict) { query, page, cursor ->
@@ -201,7 +195,7 @@ class ReleaseNotifications : JobService() {
 
         fun schedule(context: Context, config: Config) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
-            if (!enabled(context, config) || config.demo || config.metadataProvider != "tmdb") scheduler.cancel(ID)
+            if (!enabled(context, config) || !config.historyEnabled) scheduler.cancel(ID)
             else if (scheduler.getPendingJob(ID) == null) {
                 scheduler.schedule(JobInfo.Builder(ID, ComponentName(context, ReleaseNotifications::class.java))
                     .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)

@@ -31,7 +31,7 @@ class InvitationUiTest {
   lateinit var model:WatchModel
   compose.runOnIdle{model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
   compose.waitUntil(10000){model.state.value.config.theme=="dark"&&model.state.value.page=="connection-choice"}
-  compose.runOnIdle{model.legacyHandled();model.page("managed-login")}
+  compose.runOnIdle{model.handleLegacyHistory(false);model.page("managed-login")}
   compose.waitUntil(5000){compose.runOnUiThread{compose.activity.hasWindowFocus()}}
   compose.runOnIdle{
    val clipboard=instrumentation.targetContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager

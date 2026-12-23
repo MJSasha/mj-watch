@@ -30,7 +30,7 @@ class PairingTvUiTest {
         context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         SecretStore(context).put("ca:${endpoint(fixture.getString("url")).origin()}","")
         Settings(context).handleLegacyHistory()
-        Settings(context).save(Config(connectionMode="direct",managedUrl=fixture.getString("url"),theme="dark"))
+        Settings(context).save(Config(managedUrl=fixture.getString("url"),theme="dark"))
         Settings(context).destination("settings")
     }}
     @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
@@ -104,7 +104,7 @@ class PairingTvUiTest {
             compose.onNodeWithText(pair.getString("code")).assertIsDisplayed()
             screenshot("code-ready")
             runBlocking(Dispatchers.IO) {
-                val config=Config(connectionMode="managed",managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
+                val config=Config(managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
                 val phone=ManagedApi(config,model.secrets);phone.saveTokens(fixture)
                 val preview=phone.authorized("pairing/lookup","POST",JSONObject().put("code",pair.getString("code"))).getJSONObject("pairing")
                 Assert.assertEquals(android.os.Build.MODEL,preview.getString("device"))
@@ -143,12 +143,12 @@ class PairingTvUiTest {
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitUntil(5000){model.managed.state.value.pairing==null}
         runBlocking(Dispatchers.IO) {
-            val config=Config(connectionMode="managed",managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
+            val config=Config(managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"))
             val phone=ManagedApi(config,model.secrets);phone.saveTokens(fixture)
             phone.authorized("pairing/${pair.getString("code")}/approve","POST",JSONObject().put("code",pair.getString("code")))
         }
         Thread.sleep(3500)
-        Assert.assertFalse("Cancelled pairing cannot switch the account",model.state.value.config.managed)
+        Assert.assertFalse("Cancelled pairing cannot switch the account",model.state.value.config.historyEnabled)
         Assert.assertNull(model.managed.state.value.pairing)
     }
 

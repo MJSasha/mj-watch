@@ -31,7 +31,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
-import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.AssetDataSource
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -167,11 +167,20 @@ class PlaybackActivity : ComponentActivity() {
     private var stablePlayback:Job?=null
     private var retries=0
     private var panel: android.app.AlertDialog?=null
+    private var tvPanelShade: View? = null
     private var panelBack: (() -> Unit)? = null
     private var startedAt=0L
     private lateinit var diagnostics: Diagnostics
     private var decoderRecoveryPending: DecoderFallback.Recovery? = null
     private var playbackConfig:Config?=null
+    // One authenticated client per playback. Tokens are still read for each request.
+    private val playbackApi by lazy { ManagedApi(checkNotNull(playbackConfig), SecretStore(applicationContext)) }
+
+    private fun progressEngine(current: Config): SyncEngine {
+        val api = if (current.connectionKey == playbackApi.config.connectionKey) playbackApi
+            else ManagedApi(current, playbackApi.secrets)
+        return SyncEngine(api, db.syncDao())
+    }
     private var playbackSession=java.util.UUID.randomUUID().toString()
     private var streamView=java.util.UUID.randomUUID().toString()
     private var remoteContentId=""
@@ -228,6 +237,15 @@ class PlaybackActivity : ComponentActivity() {
                 torrentStats,streamBytesPerSecond,intent.getIntExtra("trackerSeeders",-1).takeIf {it>=0},streamBytesReceived),progress=startupProgress)
         }}
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
+        if (!intent.getBooleanExtra("mobile", true)) {
+            // Some TV window managers inset dialogs even with MATCH_PARENT. The
+            // shade must cover the video surface independently of the dialog.
+            tvPanelShade = View(this).apply {
+                visibility = View.INVISIBLE
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                root.addView(this, FrameLayout.LayoutParams(-1, -1))
+            }
+        }
         setContentView(root)
         if(backdrop!=null) scope.launch {
             while(isActive) {
@@ -260,12 +278,13 @@ class PlaybackActivity : ComponentActivity() {
             val config=Settings(applicationContext).config.first();playbackConfig=config
             val uri=intent.getStringExtra("uri") ?: return@launch finish()
             val joinedRoom = intent.getStringExtra(PARTY_EXTRA)?.let { raw ->
-                if (intent.getStringExtra(PARTY_PROFILE) != config.profileKey || !config.managed) {
+                if (intent.getStringExtra(PARTY_PROFILE) != config.profileKey || !config.historyEnabled) {
                     status = PlaybackStatus(appText(R.string.player_connection_changed))
                     return@launch
                 }
                 runCatching { PartyState.read(org.json.JSONObject(raw)) }.getOrElse { finish(); return@launch }
             }
+            val resumeGeneration = AtomicLong()
             val dataSource:DataSource.Factory
             if(offline) {
                 if(!isLocalFile(uri)) {
@@ -278,10 +297,12 @@ class PlaybackActivity : ComponentActivity() {
                 if(!validStreamUri(uri,config)) {
                     status=PlaybackStatus(appText(R.string.player_connection_changed),appText(R.string.player_select_release_again));return@launch
                 }
-                val managedApi=if(config.managed&&!uri.startsWith("asset:")) {
-                    try {
+                if (uri.startsWith("asset:")) {
+                    dataSource = DataSource.Factory { AssetDataSource(this@PlaybackActivity) }
+                } else {
+                    val managedApi = try {
                         withContext(Dispatchers.IO) {
-                            val api = ManagedApi(config,SecretStore(applicationContext))
+                            val api = playbackApi
                             api to (joinedRoom != null || api.authorized("me").optBoolean("watchParty"))
                         }.let { (api, supportsParty) ->
                             if (supportsParty) partyApi = api
@@ -293,18 +314,18 @@ class PlaybackActivity : ComponentActivity() {
                         status=PlaybackStatus(appText(R.string.player_session_unavailable),appText(R.string.player_check_account_connection))
                         return@launch
                     }
-                } else null
-                if(managedApi!=null) launch(Dispatchers.IO) {
-                    while(isActive) {delay(60_000);runCatching {managedApi.authorized("me")}}
+                    launch(Dispatchers.IO) {
+                        while(isActive) {delay(60_000);runCatching {managedApi.authorized("me")}}
+                    }
+                    val http = withContext(Dispatchers.IO) {
+                        val client = managedApi.playbackClient().newBuilder()
+                            .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+                        OkHttpDataSource.Factory(client).setTransferListener(streamTransferListener)
+                    }
+                    dataSource = DataSource.Factory {
+                        ResumeHttpDataSource(http.createDataSource(), resumeGeneration)
+                    }
                 }
-                val http=withContext(Dispatchers.IO) {
-                    val auth=if(!config.managed&&!uri.startsWith("asset:"))SecretStore(applicationContext).get("torrAuth:${config.torrServer}") else ""
-                    val client=managedApi?.playbackClient() ?: guardedClient(config.copy(jackett="",indexers="",metadataProvider="none",torznabPaths=emptyMap()))
-                    OkHttpDataSource.Factory(client.newBuilder().callTimeout(0,java.util.concurrent.TimeUnit.MILLISECONDS).build())
-                        .setDefaultRequestProperties(if(auth.isNotBlank())mapOf("Authorization" to auth) else emptyMap())
-                        .setTransferListener(streamTransferListener)
-                }
-                dataSource=DefaultDataSource.Factory(this@PlaybackActivity,http)
             }
             playbackSource = dataSource
             if(!offline) { loadArtwork(config); trackLoading(config) }
@@ -375,6 +396,9 @@ class PlaybackActivity : ComponentActivity() {
                     if (start != null && now - start >= STREAM_IDLE_TIMEOUT_MS && firstFrame &&
                         player.playbackState == Player.STATE_READY && !terminalError &&
                         (scheme == "https" || scheme == "http")) {
+                        // Mark already-open responses before waking the loader. A new
+                        // request after a seek or episode change starts at this generation.
+                        resumeGeneration.incrementAndGet()
                         loadControl.resumeLoading.set(true)
                     }
                 }
@@ -458,7 +482,7 @@ class PlaybackActivity : ComponentActivity() {
                         return
                     }
                     val http=generateSequence<Throwable>(error) {it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-                    if(!offline&&recoverablePlaybackError(error.errorCode,http,config.managed)&&retries<3) recoverPlayback(automatic=true)
+                    if(!offline&&recoverablePlaybackError(error.errorCode,http,config.historyEnabled)&&retries<3) recoverPlayback(automatic=true)
                     else showPlaybackFailure(error)
                 }
             })
@@ -527,11 +551,22 @@ class PlaybackActivity : ComponentActivity() {
             }
         }
     }
-    private fun validStreamUri(uri:String,config:Config):Boolean = uri.startsWith("asset:") ||
-        runCatching {uri.toHttpUrl().origin()==endpoint(if(config.managed) config.managedUrl else config.torrServer).origin()}.getOrDefault(false)
+    private fun validStreamUri(uri: String, config: Config): Boolean {
+        if (uri.startsWith("asset:///")) return true
+        if (!config.historyEnabled) return false
+        return runCatching {
+            val base = endpoint(config.managedUrl)
+            val stream = uri.toHttpUrl()
+            val prefix = base.child("api/v1/playback/").encodedPath
+            stream.isHttps && stream.origin() == base.origin() && stream.username.isEmpty() &&
+                stream.password.isEmpty() && stream.encodedPath.startsWith(prefix) &&
+                stream.encodedPath.removePrefix(prefix).matches(Regex("[A-Za-z0-9_-]{43}/stream")) &&
+                (stream.queryParameter("file")?.toIntOrNull() ?: 0) > 0
+        }.getOrDefault(false)
+    }
 
     private fun mediaItem(uri:String)=MediaItem.Builder().setUri(
-        if(!offline&&playbackConfig?.managed==true&&!uri.startsWith("asset:"))
+        if(!offline&&playbackConfig?.historyEnabled==true&&!uri.startsWith("asset:"))
             uri.toHttpUrl().newBuilder().setQueryParameter("view",streamView)
                 .setQueryParameter("title",intent.getStringExtra("title")?.take(160)).build().toString()
         else uri
@@ -614,14 +649,9 @@ class PlaybackActivity : ComponentActivity() {
                 }
             }
         }
+        if (!config.historyEnabled) return
         scope.launch {
-            val source = try {
-                withContext(Dispatchers.IO) { TorrentPlaybackStatsSource(config, SecretStore(applicationContext)) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return@launch
-            }
+            val source = TorrentPlaybackStatsSource(playbackApi)
             snapshotFlow { status?.loading == true }.collectLatest { loading ->
                 if (!loading) return@collectLatest
                 try {
@@ -646,7 +676,7 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun loadArtwork(config: Config) {
-        if (config.metadataProvider != "tmdb") return
+        if (!config.historyEnabled) return
         val metadataId = (intent.getStringExtra("artMetadataId") ?: intent.getStringExtra("metadataId"))
             ?.takeIf { it.matches(Regex("tmdb:(movie|tv):[0-9]+")) }
         val backdrop = intent.getStringExtra("artBackdrop")
@@ -655,18 +685,14 @@ class PlaybackActivity : ComponentActivity() {
         if (metadataId == null && backdrop == null && poster == null && logo == null && episodes.none { it.still != null }) return
         artworkJob = scope.launch {
             try {
-                val (secrets,client) = withContext(Dispatchers.IO) {
-                    val secrets=SecretStore(applicationContext)
-                    secrets to if (config.managed) managedImageClient(config, secrets) else guardedClient(config)
-                }
+                val client = withContext(Dispatchers.IO) { managedImageClient(config, playbackApi.secrets) }
                 val loader = ImageLoader.Builder(applicationContext).okHttpClient(client).memoryCache(null)
                     .diskCache(ArtworkCache.get(applicationContext)).build()
                 artwork = PlaybackArtwork(loader, backdrop, poster, logo)
                 if (logo == null && metadataId != null) {
                     val metadata = withContext(Dispatchers.IO) {
-                        val adapter = if (config.managed) ManagedMetadata(ManagedApi(config, secrets))
-                            else TmdbAdapter(secrets.get("tmdb"), client)
-                        MetadataRepository(adapter, db.dao(), if (config.managed) config.scope else "direct")
+                        val adapter = ManagedMetadata(playbackApi)
+                        MetadataRepository(adapter, db.dao(), config.scope)
                             .details(metadataId, withArtwork = true)
                     }
                     if (metadata != null) {
@@ -759,7 +785,7 @@ class PlaybackActivity : ComponentActivity() {
             val duration=player.duration
             try {
                 skipSegments=withContext(Dispatchers.IO) {
-                    loadSkipSegments(config,SecretStore(applicationContext),metadataId,currentPath,duration,season,episode) { primary ->
+                    loadSkipSegments(config,playbackApi.secrets,metadataId,currentPath,duration,season,episode) { primary ->
                         withContext(Dispatchers.Main.immediate) { skipSegments = primary }
                     }
                 }
@@ -939,9 +965,9 @@ class PlaybackActivity : ComponentActivity() {
                     val raw=intent.getStringExtra("recoveryRelease")
                     val previousHandle=intent.getStringExtra("torrentHandle")
                     val source=withContext(Dispatchers.IO) {
-                        val secrets=SecretStore(applicationContext)
+                        val secrets = playbackApi.secrets
                         if(Settings(applicationContext).config.first().profileKey!=config.profileKey)error(appText(R.string.player_connection_changed))
-                        val managedApi=if(config.managed)ManagedApi(config,secrets).also {it.authorized("me")} else null
+                        val managedApi = playbackApi.also {it.authorized("me")}
                         if(raw==null)null else {
                             val json=org.json.JSONObject(raw)
                             val hash=json.getString("hash")
@@ -1020,7 +1046,7 @@ class PlaybackActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     val current=Settings(applicationContext).config.first()
                     if(current.profileKey!=config.profileKey) return@withContext null
-                    SyncEngine(ManagedApi(current,SecretStore(applicationContext)),db.syncDao()).also {
+                    progressEngine(current).also {
                         it.recordPlayback(opening,progress,sessionId,sequence)
                     }
                 }
@@ -1110,7 +1136,7 @@ class PlaybackActivity : ComponentActivity() {
         val dialog = createPlaybackEpisodesMenu(this, appText(R.string.player_episodes_short), tv, items,
             seasons.keys.indexOf(activeSeason).coerceAtLeast(0), ::handlePanelBack,
             choose = { switchEpisode(it) }, imageLoader = artwork?.loader)
-        displayPlaybackPanel(dialog, null)
+        displayPlaybackPanel(dialog, null, tvShadeColor = 0x61090910)
     }
 
     private fun tracks(type: Int, focusAppearance: Boolean = false) {
@@ -1208,9 +1234,10 @@ class PlaybackActivity : ComponentActivity() {
             if (audioRecovery) restartWithAudioSelection()
             val c=playbackConfig
             if(c?.historyEnabled==true)scope.launch(Dispatchers.IO){
-                if(Settings(applicationContext).config.first().profileKey!=c.profileKey)return@launch
+                val current = Settings(applicationContext).config.first()
+                if (current.profileKey != c.profileKey) return@launch
                 val value=org.json.JSONObject().put("quality",preferences.getString("quality","Все")).put("audioLanguage",preferences.getString("audio-language",null)).put("subtitleLanguage",if(preferences.getBoolean("subtitles-off",false))"off" else preferences.getString("subtitle-language",null))
-                runCatching {val engine=SyncEngine(ManagedApi(c,SecretStore(applicationContext)),db.syncDao());engine.enqueue("preferences","profile",value);if(!offline)engine.sync()}
+                runCatching {val engine=progressEngine(current);engine.enqueue("preferences","profile",value);if(!offline)engine.sync()}
             }
         }
     }
@@ -1571,9 +1598,16 @@ class PlaybackActivity : ComponentActivity() {
         dialog: android.app.AlertDialog,
         parent: (() -> Unit)?,
         preview: Boolean = false,
+        tvShadeColor: Int = 0x52080910,
     ) {
         val mobile = intent.getBooleanExtra("mobile", true)
         val previous = panel
+        tvPanelShade?.apply {
+            animate().cancel()
+            setBackgroundColor(tvShadeColor)
+            alpha = 1f
+            visibility = View.VISIBLE
+        }
         panel = dialog
         panelBack = parent
         panelOpen = true
@@ -1584,6 +1618,12 @@ class PlaybackActivity : ComponentActivity() {
                 panel = null
                 panelBack = null
                 panelOpen = false
+                tvPanelShade?.apply {
+                    // Match playback_panel_exit. Replacing a nested menu keeps the shade up.
+                    animate().alpha(0f).setDuration(130L)
+                        .setInterpolator(android.view.animation.AccelerateInterpolator())
+                        .withEndAction { visibility = View.INVISIBLE }.start()
+                }
                 setSubtitlePreviewVisible(false)
                 if (mobile) overlay.requestFocus()
             }

@@ -40,7 +40,7 @@ import androidx.lifecycle.repeatOnLifecycle
         }
     }
     val status=when(online){true->appText(R.string.watch_server_online);false->appText(R.string.watch_server_offline);null->appText(R.string.watch_checking_server)}
-    IconButton(onClick={model.page("settings-server")},modifier=Modifier.size(48.dp).tvFocusRing(tv).background(MaterialTheme.colorScheme.surface,CircleShape)) {
+    IconButton(onClick={model.page("server-overview")},modifier=Modifier.size(48.dp).tvFocusRing(tv).background(MaterialTheme.colorScheme.surface,CircleShape)) {
         Box {
             Icon(Icons.Outlined.Dns,appText(R.string.watch_my_server_1, status))
             val dot=when(online){false->MaterialTheme.colorScheme.error;true->MaterialTheme.colorScheme.primary;null->MaterialTheme.colorScheme.onSurfaceVariant}

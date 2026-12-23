@@ -22,9 +22,10 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class IssueFixesUiTest {
-    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="issue-regression",userId="member",demo=true)
     private val item=Metadata("tmdb:tv:999999999","Тестовый сериал",null,"Описание сериала из кеша",kind="tv",year=2026)
-    @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
+    @get:Rule(order=0) val fixture = CatalogServerFixture()
+    private val config get() = fixture.config
+    @get:Rule(order=1) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         context.getSharedPreferences("playback-preferences",0).edit().clear().commit()
@@ -40,7 +41,7 @@ class IssueFixesUiTest {
             for(entry in entries)db.syncDao().put(SyncEntity(config.scope,"opening",entry.id,entry.syncJson().toString(),1))
         } finally {db.close()}
     }}
-    @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
+    @get:Rule(order=2) val compose=createAndroidComposeRule<MainActivity>()
     private fun model():WatchModel {
         lateinit var value:WatchModel
         compose.runOnIdle {value=ViewModelProvider(compose.activity)[WatchModel::class.java]}
@@ -53,14 +54,12 @@ class IssueFixesUiTest {
         val dir=File(i.targetContext.getExternalFilesDir(null),"issue-fixes").apply {mkdirs()}
         Assert.assertTrue(UiDevice.getInstance(i).takeScreenshot(File(dir,"$name.png")))
     }
-    @Test fun memberUsesServerSearchEvenWithOldDirectDraft() {
+    @Test fun memberUsesServerSearchOnly() {
         val model=model()
         compose.onNodeWithText("TorrServer").assertDoesNotExist()
         compose.onNodeWithText("Каталог").assertDoesNotExist()
         compose.onNodeWithText("Управление сервером").assertDoesNotExist()
         screenshot("member-settings")
-        // Reproduce a direct-mode draft left over before joining a managed server.
-        compose.runOnIdle {model.draftConfig=Config(jackett="",torrServer="")}
         compose.onNode(hasText("Поиск раздач") and hasClickAction()).performClick()
         val list=compose.onNodeWithTag("settings-list")
         val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."
@@ -100,13 +99,13 @@ class IssueFixesUiTest {
         compose.waitUntil(10000) {!model.state.value.busy&&model.state.value.results.size==2}
         compose.runOnIdle {model.page("releases")}
         compose.onNode(hasText("720p") and isSelectable()).performClick()
-        compose.onNodeWithText(DemoReleases.items.first().title).assertExists()
+        compose.onNodeWithText(fixture.movieTitle).assertExists()
         compose.onNodeWithText(DemoReleases.items.last().title).assertDoesNotExist()
         compose.onNodeWithText("Сезон 1").performClick()
         compose.onNodeWithText("Сбросить фильтры").performClick()
         compose.onNodeWithText("Сезон 1").performClick()
         compose.onNodeWithText(DemoReleases.items.last().title).assertExists()
-        compose.onNodeWithText(DemoReleases.items.first().title).assertDoesNotExist()
+        compose.onNodeWithText(fixture.movieTitle).assertDoesNotExist()
         screenshot("release-season-filter")
         compose.onNodeWithText(DemoReleases.items.last().title).performClick()
         compose.onNodeWithTag("source-continue").assertIsDisplayed()

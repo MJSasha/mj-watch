@@ -28,7 +28,7 @@ class DiagnosticsTest {
     @Test fun serverUploadRequiresNewConsentAndAnAccount() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val settings = Settings(app)
-        val config = Config(connectionMode = "managed", managedUrl = "https://127.0.0.1:1",
+        val config = Config(managedUrl = "https://127.0.0.1:1",
             serverId = "managed-fixture", userId = "viewer")
         val legacy = File(app.noBackupFilesDir, "diagnostics.txt").apply { writeText("old diagnostic") }
         settings.save(config)

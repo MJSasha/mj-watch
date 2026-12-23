@@ -51,8 +51,7 @@ class AdaptiveLayoutTest {
  @Test fun watchlistAlignsShortPostersToTheTopOfTheCard() {
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   val settings=Settings(context)
-  val config=Config(demo=true,theme="dark",metadataProvider="tmdb",connectionMode="managed",
-      managedUrl="https://127.0.0.1:1",serverId="poster-alignment",userId="fixture")
+  val config=Config(demo=false,theme="dark",managedUrl="https://127.0.0.1:1",serverId="poster-alignment",userId="fixture")
   val color=0xFF297BB5.toInt()
   val poster=File.createTempFile("short-watchlist-poster", ".png", context.cacheDir)
   val bitmap=Bitmap.createBitmap(120,140,Bitmap.Config.ARGB_8888)
@@ -94,7 +93,7 @@ class AdaptiveLayoutTest {
   Assume.assumeTrue(resources.configuration.screenWidthDp>=920 && resources.configuration.fontScale<=1f)
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   val settings=Settings(context)
-  val config=Config(demo=true,theme="dark",connectionMode="managed",managedUrl="https://127.0.0.1:1",
+  val config=Config(demo=false,theme="dark",managedUrl="https://127.0.0.1:1",
       serverId="adaptive-shelves",userId="fixture")
   val continuing=listOf("Ателье колдовских колпаков","Ходячие мертвецы","Медведь").mapIndexed { i,title ->
    LibraryEntry("resume-$i",title,"Тестовый каталог",openedAt=100L-i)
@@ -487,12 +486,11 @@ class AdaptiveLayoutTest {
   capture("02-settings")
   ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Выйти из приложения"))
   ui.onNodeWithText("Выйти из приложения").assertIsDisplayed()
-  ui.runOnIdle{model.page("settings-server")}
-  val field=ui.onNodeWithText("Адрес TorrServer").assertIsDisplayed()
+  ui.runOnIdle{model.page("settings-search")}
+  val field=ui.onNodeWithText("Без обработки").assertIsDisplayed()
   Assert.assertTrue("Form width",field.fetchSemanticsNode().boundsInRoot.width/density<=641)
-  field.performTextReplacement("http://192.0.2.1:8090")
-  capture("03-form-ime")
-  hideKeyboard()
+  field.performClick()
+  capture("03-search-mode")
   ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить"))
   ui.onNodeWithText("Сохранить").assertIsDisplayed()
   capture("04-form-scrolled")

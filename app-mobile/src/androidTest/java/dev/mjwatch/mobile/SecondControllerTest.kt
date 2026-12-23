@@ -17,7 +17,7 @@ class SecondControllerTest {
         Assume.assumeTrue(args.getString("isolatedRemote")=="true")
         val instrumentation=InstrumentationRegistry.getInstrumentation();val context=instrumentation.targetContext
         val response=withContext(Dispatchers.IO){JSONObject(java.net.URL("http://127.0.0.1:18444/bootstrap").readText())}
-        val config=Config(connectionMode="managed",managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),metadataProvider="none")
+        val config=Config(managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"))
         val secrets=SecretStore(context);secrets.put("ca:${endpoint(config.managedUrl).origin()}",response.getString("ca"))
         ManagedApi(config,secrets).saveTokens(response);Settings(context).save(config);Settings(context).destination("home");Settings(context).handleLegacyHistory()
         context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()

@@ -134,25 +134,17 @@ class UiAuditRegressionTest {
         compose.runOnIdle {model.back()}
         compose.onNodeWithText("Обновления").assertIsFocused()
     }
-    @Test fun missingDocumentProviderShowsRussianFallback() {
+    @Test fun searchPreferencesFocusTheSelectedModeWithoutShowingKeyboard() {
         val model=model()
-        val instrumentation=InstrumentationRegistry.getInstrumentation()
-        val context=instrumentation.targetContext
-        val intent=androidx.activity.result.contract.ActivityResultContracts.OpenDocument().createIntent(context,arrayOf("application/json"))
-        val realHandlers=context.packageManager.queryIntentActivities(intent,0).filter {it.activityInfo.packageName!="com.android.tv.frameworkpackagestubs"}
-        Assume.assumeTrue("This case needs a TV without a document provider",realHandlers.isEmpty())
-        compose.runOnIdle {model.page("connections")}
-        compose.onNodeWithText("Адрес Prowlarr").assertIsFocused()
+        compose.runOnIdle { model.page("settings-search") }
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasText("Сбалансированный") and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
+        compose.onNodeWithText("Импорт конфигурации").assertDoesNotExist()
         compose.runOnIdle {
             Assert.assertFalse(compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true)
         }
-        compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Импорт конфигурации"))
-        compose.onNodeWithText("Импорт конфигурации").performSemanticsAction(SemanticsActions.OnClick) {it()}
-        compose.onNodeWithText("На устройстве нет приложения для выбора файлов. Подключитесь по QR или введите настройки вручную.").assertIsDisplayed()
-        compose.onNodeWithText("Понятно").assertIsFocused()
-        val dir=java.io.File(context.getExternalFilesDir(null),"ui-audit-089").apply {mkdirs()}
-        compose.waitForIdle();Thread.sleep(350)
-        Assert.assertTrue(androidx.test.uiautomator.UiDevice.getInstance(instrumentation).takeScreenshot(java.io.File(dir,"picker-fallback.png")))
     }
     @Test fun initialQrActionIsFullyOnScreen() {
         val model=model()

@@ -428,6 +428,70 @@ class TvPlayerBehaviorTest {
         image.recycle()
     }
 
+    @Test fun panelShadeCoversTheVideoEvenWhenTvInsetsTheDialog() {
+        val activity = launch(series = true)
+        val back = KeyEvent.KEYCODE_BACK
+        val ok = KeyEvent.KEYCODE_DPAD_CENTER
+        key(back) // Dismiss the next-episode offer.
+        // Use a solid frame to measure the actual composited shade at all four edges.
+        instrumentation.runOnMainSync {
+            val controls = field(activity, "overlay") as View
+            val root = controls.parent as android.view.ViewGroup
+            val white = View(activity).apply { setBackgroundColor(android.graphics.Color.WHITE) }
+            root.addView(white, root.indexOfChild(controls), android.widget.FrameLayout.LayoutParams(-1, -1))
+        }
+
+        fun checkFrame(name: String, verify: (android.graphics.Bitmap) -> Unit) {
+            evidence(name)
+            val file = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "player-states/$name.png")
+            val image = android.graphics.BitmapFactory.decodeFile(file.path)
+            try { verify(image) } finally { image.recycle() }
+        }
+        fun checkShade(name: String, tint: Int) {
+            var inset = false
+            compose.waitUntil("Visible player dialog", 5_000) {
+                instrumentation.runOnMainSync {
+                    val window = (field(activity, "panel") as? android.app.AlertDialog)?.window
+                    if (window?.decorView?.hasWindowFocus() == true) {
+                        val host = activity.window.decorView
+                        window.setLayout(host.width * 92 / 100, host.height * 90 / 100)
+                        inset = true
+                    }
+                }
+                inset
+            }
+            val expected = androidx.core.graphics.ColorUtils.compositeColors(tint, android.graphics.Color.WHITE)
+            checkFrame(name) { pixels ->
+                val w = pixels.width
+                val h = pixels.height
+                for (x in listOf(w / 100, w / 2, w - w / 100)) {
+                    for (y in listOf(h / 100, h / 2, h - h / 100)) {
+                        if (x == w / 2 && y == h / 2) continue
+                        val actual = pixels.getPixel(x, y)
+                        for (shift in listOf(0, 8, 16)) {
+                            Assert.assertEquals("$name ($x, $y)", ((expected shr shift) and 255).toDouble(),
+                                ((actual shr shift) and 255).toDouble(), 3.0)
+                        }
+                    }
+                }
+            }
+        }
+        focus(compose.onNodeWithTag("player-tracks"))
+        key(ok)
+        checkShade("shade-cc", 0x52080910)
+        key(ok)
+        checkShade("shade-appearance", 0x52080910)
+        key(back)
+        key(back)
+        focus(compose.onNodeWithTag("player-episodes"))
+        key(ok)
+        checkShade("shade-episodes", 0x61090910)
+        key(back)
+        checkFrame("shade-closed") { pixels ->
+            Assert.assertEquals(android.graphics.Color.WHITE, pixels.getPixel(pixels.width / 2, pixels.height / 2))
+        }
+    }
+
     @Test fun settingsAndTransportFollowRemotePrototype() {
         val a = launch(series = true, title = "Тихая орбита", label = "Demo.S01E04.mp4")
         val player = field(a, "player") as Player
@@ -786,18 +850,20 @@ class TvPlayerBehaviorTest {
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    val bytes = fixtures[request.path?.removePrefix("/")]
+                    request.accountResponse()?.let { return it }
+                    val index = request.requestUrl?.queryParameter("file")?.toIntOrNull() ?: 0
+                    val bytes = fixtures[files.getOrNull(index - 1)]
                         ?: return MockResponse().setResponseCode(404)
                     return MockResponse().setHeader("Content-Type", "video/x-matroska")
                         .setBody(Buffer().write(bytes))
                 }
             }
-            server.start()
+            val config = server.startMjServer()
             runBlocking {
-                Settings(context).save(Config(torrServer = server.url("/").toString(), localHttp = true))
+                Settings(context).save(config)
             }
             val episodes = files.mapIndexed { index, name ->
-                PlaybackEpisode(server.url("/$name").toString(), name, index + 1)
+                PlaybackEpisode(server.streamUrl(index + 1), name, index + 1)
             }
             fun openRelease() {
                 val first = episodes.first()

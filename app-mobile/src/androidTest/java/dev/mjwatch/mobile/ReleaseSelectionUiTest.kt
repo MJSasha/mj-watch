@@ -16,7 +16,7 @@ import java.io.File
 
 class ReleaseSelectionUiTest {
     private val args get()=InstrumentationRegistry.getArguments()
-    private val config get()=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="release-style",userId="viewer",demo=true,theme=args.getString("theme") ?: "dark")
+    private val config get()=Config(managedUrl="https://127.0.0.1:1",serverId="release-style",userId="viewer",demo=false,theme=args.getString("theme") ?: "dark")
     private val releases=listOf(
         Release("fixture:series-a","Тихая орбита S01-S02 1080p RUS LostFilm WEB-DL-AVC HDRezka Studio","Источник A",seeds=42),
         Release("fixture:series-b","Тихая орбита S01 2160p HDR10+ RUS NewStudio","Источник B",seeds=0),

@@ -13,7 +13,7 @@ class TransportSecurityTest {
   Assume.assumeTrue("Explicit isolated fixture required",InstrumentationRegistry.getArguments().getString("isolatedManaged")=="true")
   val context=InstrumentationRegistry.getInstrumentation().targetContext;val secrets=SecretStore(context)
   val fixture=JSONObject(java.net.URL("http://127.0.0.1:18444/bootstrap").readText())
-  val config=Config(connectionMode="managed",managedUrl=fixture.getString("url"))
+  val config=Config(managedUrl=fixture.getString("url"))
   val key="ca:${endpoint(config.managedUrl).origin()}";val previous=secrets.get(key)
   try {
    secrets.put(key,"");Assert.assertTrue("Unknown private CA rejected",runCatching{ManagedApi(config,secrets).request("me")}.exceptionOrNull()?.message?.contains("TLS")==true)

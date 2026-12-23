@@ -63,9 +63,18 @@ class ManagedContractsTest {
   assertFalse(HttpFailure(401,responseBody="<html>Unauthorized</html>").isLoginRequired())
  }
 
+ @Test fun unavailableSecretReadDoesNotEraseStoredCredentials() {
+  val context = RuntimeEnvironment.getApplication()
+  val prefs = context.getSharedPreferences("credentials", android.content.Context.MODE_PRIVATE)
+  val key = "access:example"
+  prefs.edit().putString(key, "not-yet-readable").commit()
+  assertEquals("", SecretStore(context).get(key))
+  assertEquals("not-yet-readable", prefs.getString(key, null))
+ }
+
  @Test fun incompleteSessionResponseLeavesExistingCredentialsAlone() {
   val context=RuntimeEnvironment.getApplication()
-  val config=Config(connectionMode="managed",managedUrl="https://session.example",serverId="server",userId="viewer")
+  val config=Config(managedUrl="https://session.example",serverId="server",userId="viewer")
   val prefs=context.getSharedPreferences("credentials",android.content.Context.MODE_PRIVATE)
   val key="refresh:${endpoint(config.managedUrl).origin()}:${config.scope}"
   prefs.edit().putString(key,"existing-encrypted-value").commit()
@@ -79,17 +88,10 @@ class ManagedContractsTest {
   assertEquals("existing-encrypted-value",prefs.getString(key,null))
  }
 
- @Test fun oldConfigDefaultsToDirectAndExportsNeverTransferAccountTrust(){
-  val old=decodeConfig("{\"schemaVersion\":1,\"torrServer\":\"http://192.168.1.2:8090\"}")
-  assertEquals("direct",old.connectionMode);assertFalse(old.historyEnabled)
-  val managed=old.copy(connectionMode="managed",managedUrl="https://server.example:8443",serverId="server",userId="user")
-  assertTrue(managed.historyEnabled);val export=JSONObject(encodeConfig(managed,includeAccount=false));assertEquals("",export.getString("serverId"));assertEquals("",export.getString("userId"));assertFalse(export.toString().contains("accessToken"));assertFalse(export.toString().contains("sshPassword"))
-  assertFalse(managed.copy(userId="").historyEnabled);assertFalse(Config(demo=true).historyEnabled)
- }
- @Test fun directAddressNormalizationPreservesExplicitUrlsAndPorts(){
-  assertEquals("http://192.168.1.2:8090",normalizeDirectAddress("192.168.1.2"));assertEquals("http://192.168.1.2:80",normalizeDirectAddress("192.168.1.2:80"))
-  assertEquals("https://host.test/reverse/proxy/",normalizeDirectAddress("https://host.test/reverse/proxy/"));assertEquals("http://[::1]:8090",normalizeDirectAddress("::1"))
-  for(raw in listOf("127.0.0.1?key=secret","user:password@127.0.0.1","file:///tmp/movie")){assertTrue(runCatching{endpoint(normalizeDirectAddress(raw))}.isFailure)}
+ @Test fun incompleteProfilesHaveNoHistory() {
+  assertFalse(decodeConfig("""{"schemaVersion":1,"torrServer":"http://192.168.1.2:8090"}""").historyEnabled)
+  assertFalse(Config(managedUrl="https://server.example:8443",serverId="server").historyEnabled)
+  assertFalse(Config(demo=true).historyEnabled)
  }
  @Test fun contentIdentityIncludesHashNormalizedPathAndSize(){
   val hash="0123456789abcdef0123456789abcdef01234567"
@@ -116,11 +118,38 @@ class ManagedContractsTest {
   val context=RuntimeEnvironment.getApplication()
   val db=Room.inMemoryDatabaseBuilder(context,WatchDatabase::class.java).build()
   try {
-   val c=Config(connectionMode="managed",managedUrl="https://fixture.invalid",serverId="server",userId="user");val dao=db.syncDao()
+   val c=Config(managedUrl="https://fixture.invalid",serverId="server",userId="user");val dao=db.syncDao()
    dao.put(SyncCursor(c.scope,"epoch",7));dao.put(SyncEntity(c.scope,"progress","key","{}",5,true))
    SyncEngine(ManagedApi(c,SecretStore(context)),dao).enqueue("progress","key",JSONObject().put("positionMs",1000))
    val queued=dao.pending(c.scope).single();assertEquals("restore",queued.operation);assertEquals(5L,queued.baseRevision);assertEquals(7L,queued.historyEpoch)
   }finally{db.close()}
+ }
+
+ @Test fun nonAdvancingSyncPageIsRejectedBeforeItCanLoopOrChangeHistory() = runBlocking {
+  val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), WatchDatabase::class.java).build()
+  try {
+   val dao = db.syncDao()
+   val cursor = SyncCursor("stalled:viewer", "epoch", 1, 7)
+   dao.put(cursor)
+   val me = JSONObject("""{"serverEpoch":"epoch","historyEpoch":1}""")
+   var requests = 0
+   val engine = SyncEngine(cursor.scope, dao) { _, _, _ ->
+    requests++
+    // Cap the faulty fixture itself, even on a client that loops.
+    JSONObject("""{"serverEpoch":"epoch","historyEpoch":1,"cursor":7,"entities":[{"kind":"progress","entityKey":"old","revision":2,"value":{}}]}""")
+     .put("more", requests < 3)
+   }
+   val failure = runCatching { engine.sync(me) }.exceptionOrNull()
+   assertEquals("Requests to a stalled cursor", 1, requests)
+   assertTrue(failure is IllegalStateException)
+   assertNull(dao.entity(cursor.scope, "progress", "old"))
+   assertEquals(cursor, dao.cursor(cursor.scope))
+   // A healthy idle page can legitimately keep its cursor and must still work after the error.
+   SyncEngine(cursor.scope, dao) { _, _, _ ->
+    JSONObject("""{"serverEpoch":"epoch","historyEpoch":1,"cursor":7,"more":false,"entities":[]}""")
+   }.sync(me)
+   assertEquals(cursor, dao.cursor(cursor.scope))
+  } finally { db.close() }
  }
 
  @Test fun slowMutationDoesNotBlockLocalPlaybackWritesOrReplaceTheirPosition()=runBlocking {

@@ -122,17 +122,11 @@ class IssueRegressionsTest {
         assertEquals("Серия 7",label("Серия 07.mp4"))
         assertNull(label("Movie.2026.mkv"))
     }
-    @Test fun parserEditorPreservesManagedAccountAndHasUsableDefault() {
-        val current=Config(connectionMode="managed",managedUrl="https://watch.example",serverId="server",userId="user",metadataProvider="tmdb")
-        val draft=Config(jackett=" https://custom.example ",releaseApi="prowlarr",
-            releaseSearchMode=ReleaseSearchMode.Raw)
+    @Test fun searchModeDraftCannotChangeServerOrAccount() {
+        val current=Config(managedUrl="https://watch.example",serverId="server",userId="viewer")
+        val draft=Config(demo=true,releaseSearchMode=ReleaseSearchMode.Raw)
         val saved=current.withSearchSettings(draft)
-        assertEquals(current.scope,saved.scope);assertEquals(current.managedUrl,saved.managedUrl)
-        assertEquals("tmdb",saved.metadataProvider);assertEquals(current.jackett,saved.jackett)
-        assertEquals(ReleaseSearchMode.Raw,saved.releaseSearchMode)
-        assertEquals("https://custom.example",Config().withSearchSettings(draft).jackett)
+        assertEquals(current.copy(releaseSearchMode=ReleaseSearchMode.Raw),saved)
         assertEquals(saved,decodeConfig(encodeConfig(saved)))
-        assertEquals("",decodeConfig("{}").jackett)
-        assertEquals("",decodeConfig("""{"jackett":{"baseUrl":""}}""").jackett)
     }
 }

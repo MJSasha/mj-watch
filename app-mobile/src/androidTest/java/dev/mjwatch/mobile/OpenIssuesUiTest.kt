@@ -17,7 +17,7 @@ import org.junit.*
 import java.io.File
 
 class OpenIssuesUiTest {
-    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="open-issues",userId="fixture",demo=true,theme="dark")
+    private val config=Config(managedUrl="https://127.0.0.1:1",serverId="open-issues",userId="fixture",demo=false,theme="dark")
     @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
@@ -74,14 +74,14 @@ class OpenIssuesUiTest {
         ui.onNodeWithText("Устройства").assertIsDisplayed()
         capture("account")
     }
-    @Test fun directConnectionHidesServerShortcut() {
+    @Test fun signedOutHidesServerShortcut() {
         lateinit var model:WatchModel
         ui.runOnIdle {model=ViewModelProvider(ui.activity)[WatchModel::class.java]}
-        val url="http://127.0.0.1:1/"
-        runBlocking {Settings(ui.activity).save(Config(torrServer=url,localHttp=true,theme="dark"))}
-        ui.waitUntil(10000) {model.state.value.config.torrServer==url}
-        ui.runOnIdle {model.page("home")}
-        ui.onNodeWithTag("home-list").assertExists()
+        runBlocking {Settings(ui.activity).save(Config(theme="dark"))}
+        ui.waitUntil(10000) {!model.state.value.configured}
+        ui.runOnIdle {model.page("connection-choice")}
+        ui.onNodeWithText("Демонстрация с локальным видео").assertExists()
+        ui.onNodeWithTag("home-list").assertDoesNotExist()
         ui.onNodeWithContentDescription("Мой сервер",substring=true).assertDoesNotExist()
     }
     private fun capture(name:String) {

@@ -3,7 +3,6 @@ package dev.mjwatch.core
 import android.util.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -11,16 +10,6 @@ import kotlin.math.roundToLong
 
 private data class CachedSkipResponse(val json: JSONObject, val expiresAt: Long)
 private val skipCache = LruCache<String, CachedSkipResponse>(256)
-private const val SKIP_DB = "https://api.skipdb.tv"
-private val skipClient by lazy {
-    guardedClient(Config(jackett = SKIP_DB, torrServer = "")).newBuilder().callTimeout(5, TimeUnit.SECONDS).build()
-}
-private const val ANIME_MAPPINGS = "https://api.ani.zip"
-private const val ANIME_SKIP = "https://api.aniskip.com"
-private val animeSkipClient by lazy {
-    guardedClient(Config(jackett = ANIME_MAPPINGS, torrServer = ANIME_SKIP)).newBuilder()
-        .callTimeout(5, TimeUnit.SECONDS).build()
-}
 private val tmdbSeriesId = Regex("tmdb:tv:([1-9][0-9]{0,9})")
 private val imdbSeriesId = Regex("tt[0-9]{7,12}")
 private val animeEpisode = Regex("""\s[-–]\s([0-9]{1,3})(?:v[0-9]+)?(?:\s*[\[(]|\s*$)""", RegexOption.IGNORE_CASE)
@@ -40,18 +29,10 @@ suspend fun loadSkipSegments(
     val episode = number.episode ?: episodeHint ?: animeEpisode.find(path.substringAfterLast('/').substringBeforeLast('.'))
         ?.groupValues?.get(1)?.toIntOrNull() ?: return emptyList()
     if (episode !in 1..9999 || durationMs < 1_000) return emptyList()
-    if (!config.managed && config.metadataProvider != "tmdb") return emptyList()
-
-    val series = cachedSkipResponse("series:$id") {
-        if (config.managed) {
-            ManagedApi(config, secrets).authorized("metadata/tv/$id?external=1")
-        } else {
-            val client = guardedClient(config.copy(jackett = "", torrServer = ""))
-            val url = endpoint("https://api.themoviedb.org").child("3/tv/$id").newBuilder()
-                .addQueryParameter("append_to_response", "external_ids").build()
-            JSONObject(String(client.bytes(Request.Builder().url(url)
-                .header("Authorization", "Bearer ${secrets.get("tmdb")}").build(), limit = 512 * 1024L)))
-        }
+    if (!config.historyEnabled) return emptyList()
+    val api = ManagedApi(config, secrets)
+    val series = cachedSkipResponse("${config.scope}:series:$id") {
+        api.authorized("metadata/tv/$id?external=1")
     }
     val imdb = series.optJSONObject("external_ids")?.optString("imdb_id")
         ?.takeIf(imdbSeriesId::matches) ?: return emptyList()
@@ -59,13 +40,8 @@ suspend fun loadSkipSegments(
         ?: return emptyList()
     if (season !in 1..999) return emptyList()
     val seconds = (durationMs + 500) / 1_000
-    val response = cachedSkipResponse("skip:$imdb:$season:$episode:$seconds") {
-        val url = endpoint(SKIP_DB).child("api/segments").newBuilder()
-            .addQueryParameter("imdb_id", imdb)
-            .addQueryParameter("season", season.toString())
-            .addQueryParameter("episode", episode.toString())
-            .addQueryParameter("duration", seconds.toString()).build()
-        JSONObject(String(skipClient.bytes(Request.Builder().url(url).build(), limit = 16 * 1024L)))
+    val response = cachedSkipResponse("${config.scope}:skip:$imdb:$season:$episode:$seconds") {
+        api.authorized("metadata/segments/series/$imdb/$season/$episode/$seconds")
     }
     val primary = parseSkipSegments(response, durationMs)
     val genres = series.optJSONArray("genres")
@@ -75,7 +51,7 @@ suspend fun loadSkipSegments(
 
     if (primary.isNotEmpty()) onPrimary(primary)
     val fallback = try {
-        withTimeoutOrNull(8_000) { loadAnimeSkipSegments(id, imdb, season, episode, durationMs) }.orEmpty()
+        withTimeoutOrNull(8_000) { loadAnimeSkipSegments(api, id, imdb, season, episode, durationMs) }.orEmpty()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -85,18 +61,14 @@ suspend fun loadSkipSegments(
 }
 
 private suspend fun loadAnimeSkipSegments(
-    tmdb: String, imdb: String, season: Int, episode: Int, durationMs: Long,
+    api: ManagedApi, tmdb: String, imdb: String, season: Int, episode: Int, durationMs: Long,
 ): List<SkipSegment> {
-    val catalogue = cachedSkipResponse("anime:$imdb") {
-        val url = endpoint(ANIME_MAPPINGS).child("mappings").newBuilder().addQueryParameter("imdb_id", imdb).build()
-        JSONObject(String(animeSkipClient.bytes(Request.Builder().url(url).build(), limit = 512 * 1024L)))
+    val catalogue = cachedSkipResponse("${api.config.scope}:anime:$imdb") {
+        api.authorized("metadata/segments/mappings/$imdb")
     }
     val mal = animeSkipId(catalogue, tmdb, imdb, season, episode) ?: return emptyList()
-    val response = cachedSkipResponse("aniskip:$mal:$episode:$durationMs") {
-        val url = endpoint(ANIME_SKIP).child("v2/skip-times/$mal/$episode").newBuilder()
-            .addQueryParameter("types[]", "op").addQueryParameter("types[]", "ed")
-            .addQueryParameter("episodeLength", (durationMs / 1000.0).toString()).build()
-        JSONObject(String(animeSkipClient.bytes(Request.Builder().url(url).build(), limit = 16 * 1024L)))
+    val response = cachedSkipResponse("${api.config.scope}:aniskip:$mal:$episode:$durationMs") {
+        api.authorized("metadata/segments/anime/$mal/$episode/$durationMs")
     }
     return parseAnimeSkipSegments(response, durationMs)
 }

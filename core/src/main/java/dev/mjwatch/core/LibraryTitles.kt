@@ -30,11 +30,7 @@ fun libraryTitles(entries:List<LibraryEntry>,metadata:Map<String,Metadata>):List
     }.sortedByDescending {it.entry.openedAt}
 
 /** A section editor cannot replace the current account with an old draft. */
-fun Config.withSearchSettings(draft:Config): Config {
-    val preferences = copy(releaseSearchMode=draft.releaseSearchMode)
-    return if (managed) preferences else preferences.copy(jackett=draft.jackett.trim().ifBlank {Config().jackett},
-        indexers=draft.indexers,releaseApi=draft.releaseApi,torznabPaths=draft.torznabPaths,localHttp=draft.localHttp)
-}
+fun Config.withSearchSettings(draft:Config) = copy(releaseSearchMode=draft.releaseSearchMode)
 
 val Progress.canResume get() = positionMs > 0 && !completed
 

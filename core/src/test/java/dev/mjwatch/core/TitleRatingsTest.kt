@@ -17,29 +17,29 @@ import org.robolectric.RuntimeEnvironment
 class TitleRatingsTest {
     @Test fun localRatingsSupportEditingRemovalAndProfileIsolation() = runBlocking {
         val ratings = TitleRatings(RuntimeEnvironment.getApplication())
-        val direct = Config()
-        val managed = Config(connectionMode = "managed", serverId = "server", userId = "user")
+        val demo = Config(demo = true)
+        val managed = Config(managedUrl = "https://ratings.example", serverId = "server", userId = "user")
         val first = Metadata("tmdb:movie:42", "Film", null, null, year = 2026)
         val second = Metadata("tmdb:movie:43", "Another film", null, null)
 
-        ratings.setRating(direct, first, 2)
-        ratings.setRating(direct, second, 7)
-        ratings.setRating(direct, first, 10)
+        ratings.setRating(demo, first, 2)
+        ratings.setRating(demo, second, 7)
+        ratings.setRating(demo, first, 10)
         ratings.setRating(managed, first, 1)
-        assertEquals(listOf(10, 7), ratings.observe(direct).first().map { it.score })
-        assertEquals(first, ratings.observe(direct).first().first().title)
+        assertEquals(listOf(10, 7), ratings.observe(demo).first().map { it.score })
+        assertEquals(first, ratings.observe(demo).first().first().title)
         assertEquals(1, ratings.observeRating(managed, first.id).first()?.score)
-        assertTrue(ratings.observe(direct.copy(demo = true)).first().isEmpty())
-        ratings.setRating(direct, first, null)
-        assertNull(ratings.observeRating(direct, first.id).first())
-        assertEquals(listOf(7), ratings.observe(direct).first().map { it.score })
-        assertTrue(runCatching { ratings.setRating(direct, second, 11) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(ratings.observe(Config()).first().isEmpty())
+        ratings.setRating(demo, first, null)
+        assertNull(ratings.observeRating(demo, first.id).first())
+        assertEquals(listOf(7), ratings.observe(demo).first().map { it.score })
+        assertTrue(runCatching { ratings.setRating(demo, second, 11) }.exceptionOrNull() is IllegalArgumentException)
         assertFalse(isRateableMovie("tmdb:tv:42"))
     }
 
     @Test fun aSeriesHasOneEditableRatingInTheSameTopAsMovies() = runBlocking {
         val ratings = TitleRatings(RuntimeEnvironment.getApplication())
-        val config = Config(connectionMode = "managed", serverId = "ratings-test", userId = "viewer")
+        val config = Config(managedUrl = "https://ratings.example", serverId = "ratings-test", userId = "viewer")
         val series = Metadata("tmdb:tv:42", "Series", null, null, kind = "tv")
         val movie = Metadata("tmdb:movie:42", "Film", null, null)
         ratings.setRating(config, series, 7)
@@ -69,7 +69,7 @@ class TitleRatingsTest {
 
     @Test fun legacyAccountRatingUploadsAndAppearsOnAnotherDevice() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val config = Config(connectionMode = "managed", managedUrl = "https://ratings.example",
+        val config = Config(managedUrl = "https://ratings.example",
             serverId = "ratings-server", userId = "viewer")
         val movie = Metadata("tmdb:movie:58", "Film", null, null)
         val legacy = TitleRatings(context)
@@ -125,7 +125,7 @@ class TitleRatingsTest {
             val series = Metadata("tmdb:tv:42", "Series", null, null, kind = "tv", tmdbRating = 8.3)
             val unrated = series.copy(id = "tmdb:tv:43", tmdbRating = null)
             val legacy = JSONObject(series.json()).apply { remove("tmdbRating") }.toString()
-            db.dao().put(CachedMetadata("direct:${series.id}", legacy, System.currentTimeMillis()))
+            db.dao().put(CachedMetadata("demo:${series.id}", legacy, System.currentTimeMillis()))
             var requests = 0
             val adapter = object : MetadataAdapter {
                 override suspend fun search(query: String) = emptyList<Metadata>()
@@ -134,7 +134,7 @@ class TitleRatingsTest {
                     return if (id == series.id) series else unrated
                 }
             }
-            val repository = MetadataRepository(adapter, db.dao(), "direct")
+            val repository = MetadataRepository(adapter, db.dao(), "demo")
             assertNull(repository.details(series.id)?.tmdbRating)
             assertEquals(series, repository.details(series.id, refreshIncomplete = true))
             assertEquals(series, repository.details(series.id, refreshIncomplete = true))
@@ -150,12 +150,12 @@ class TitleRatingsTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), WatchDatabase::class.java).build()
         try {
             val movie = Metadata("tmdb:movie:42", "Film", null, null, tmdbRating = 7.6)
-            db.dao().put(CachedMetadata("direct:artwork:${movie.id}", movie.json(), 0))
+            db.dao().put(CachedMetadata("demo:artwork:${movie.id}", movie.json(), 0))
             val unavailable = object : MetadataAdapter {
                 override suspend fun search(query: String) = emptyList<Metadata>()
                 override suspend fun details(id: String): Metadata? = throw IOException("provider unavailable")
             }
-            val repository = MetadataRepository(unavailable, db.dao(), "direct")
+            val repository = MetadataRepository(unavailable, db.dao(), "demo")
             assertEquals(movie, repository.titleFacts(movie.id, withArtwork = true))
             assertNull(repository.titleFacts("tmdb:movie:43", withArtwork = true))
         } finally {

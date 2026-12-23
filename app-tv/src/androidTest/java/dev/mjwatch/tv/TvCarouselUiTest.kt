@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TvCarouselUiTest {
-    private val config=Config(connectionMode="managed",managedUrl="https://127.0.0.1:1",serverId="carousel-test",userId="fixture",metadataProvider="tmdb",demo=false,theme="dark")
+    private val config=Config(managedUrl="https://127.0.0.1:1",serverId="carousel-test",userId="fixture",demo=false,theme="dark")
     @get:Rule(order=0) val testName=org.junit.rules.TestName()
     @get:Rule(order=1) val seed=object:org.junit.rules.ExternalResource() {
         override fun before()=runBlocking {

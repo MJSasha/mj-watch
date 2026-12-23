@@ -40,7 +40,7 @@ class WatchPartyTest {
         override fun before() = runBlocking(Dispatchers.IO) {
             assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedManaged") == "true")
             val boot = JSONObject(URL("http://127.0.0.1:18444/bootstrap").readText())
-            config = Config(connectionMode = "managed", managedUrl = boot.getString("url"),
+            config = Config(managedUrl = boot.getString("url"),
                 serverId = boot.getString("serverId"), userId = boot.getString("userId"), theme = "dark")
             val secrets = SecretStore(context)
             secrets.put("ca:${endpoint(config.managedUrl).origin()}", boot.getString("ca"))

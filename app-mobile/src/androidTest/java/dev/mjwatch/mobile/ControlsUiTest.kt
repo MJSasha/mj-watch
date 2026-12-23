@@ -108,15 +108,11 @@ class ControlsUiTest {
         screenshot("light-updates")
     }
 
-    @Test fun checkboxRowTogglesWithoutChangingSettingsBeforeSave() {
+    @Test fun searchModeChangesOnlyAfterSave() {
         val model=model()
-        compose.runOnIdle {model.page("settings-server")}
-        val row=compose.onNode(hasText("Разрешить локальный HTTP") and isToggleable())
-        row.assertIsOff().assertHeightIsAtLeast(48.dp)
-        row.performTouchInput {click(Offset(width-24f,centerY))}
-        row.assertIsOn()
-        compose.runOnIdle {Assert.assertFalse(model.state.value.config.localHttp)}
-        row.performClick().assertIsOff()
+        compose.runOnIdle {model.page("settings-search")}
+        compose.onNodeWithText("Без обработки").performClick().assertIsSelected()
+        compose.runOnIdle {Assert.assertEquals(dev.mjwatch.core.ReleaseSearchMode.Balanced,model.state.value.config.releaseSearchMode)}
     }
 
     @Test fun longActionWrapsWithoutClippingAtDoubleFontInBothThemes() {
@@ -135,7 +131,7 @@ class ControlsUiTest {
             runBlocking {Settings(context).save(Config(demo=true,theme=theme))}
             compose.waitUntil(10000) {model.state.value.config.theme==theme}
             compose.runOnIdle {model.page("connection-choice")}
-            val label="Демонстрация, импорт и экспорт"
+            val label="Демонстрация с локальным видео"
             compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
             val layouts=mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(label,useUnmergedTree=true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {it(layouts)}

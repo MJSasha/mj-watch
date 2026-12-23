@@ -38,6 +38,8 @@ data class OutboxEntry(@PrimaryKey val id:String,val scope:String,val kind:Strin
 data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val historyEpoch:Long,val cursor:Long=0)
 @Dao interface SyncDao {
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND deleted=0") fun entities(scope:String):Flow<List<SyncEntity>>
+ @Query("SELECT * FROM syncEntity WHERE scope=:scope AND deleted=0 AND kind IN ('favorite','opening','progress')")
+ fun libraryEntities(scope:String): Flow<List<SyncEntity>>
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='rating'") fun ratings(scope:String):Flow<List<SyncEntity>>
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='rating' AND entityKey=:id") fun rating(scope:String,id:String):Flow<SyncEntity?>
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='progress' AND deleted=0") suspend fun activeProgress(scope:String):List<SyncEntity>
@@ -189,11 +191,11 @@ private fun OutboxEntry.timestampedConflictServer(body:String):SyncEntity? = run
 private fun JSONObject.syncEntity(scope:String)=SyncEntity(scope,getString("kind"),getString("entityKey"),
  getJSONObject("value").toString(),getLong("revision"),optBoolean("deleted"))
 
-/** The private CA is scoped to the managed origin; other integrations keep system trust. */
+/** Private CA trust is scoped to the selected MJWatch origin. */
 fun managedClient(c:Config,secrets:SecretStore,caOverride:String?=null):OkHttpClient {
- require(c.managed&&endpoint(c.managedUrl).scheme=="https") {appTextOr(R.string.core_mjwatch_requires_https, "MJWatch требует HTTPS")}
+ require(!c.demo&&endpoint(c.managedUrl).scheme=="https") {appTextOr(R.string.core_mjwatch_requires_https, "MJWatch требует HTTPS")}
  val origin=endpoint(c.managedUrl).origin()
- val builder=guardedClient(c.copy(jackett="",torrServer="",metadataProvider="none")).newBuilder()
+ val builder=guardedClient(c).newBuilder()
  val ca=caOverride ?: secrets.get("ca:$origin")
  if(ca.isNotBlank()) {
   val cert=CertificateFactory.getInstance("X.509").generateCertificate(ca.byteInputStream())
@@ -203,8 +205,13 @@ fun managedClient(c:Config,secrets:SecretStore,caOverride:String?=null):OkHttpCl
   val ssl=SSLContext.getInstance("TLS").apply {init(null,arrayOf(manager),null)}
   builder.sslSocketFactory(ssl.socketFactory,manager)
  }
- return builder.addInterceptor {chain -> val request=chain.request();val token=secrets.get("access:$origin:${c.scope}")
-  chain.proceed(if(request.url.origin()==origin&&c.scope.isNotBlank()&&request.header("Authorization")==null&&token.isNotBlank()) request.newBuilder().header("Authorization","Bearer $token").build() else request)
+ return builder.addInterceptor { chain ->
+  val request = chain.request()
+  if (c.scope.isBlank() || request.header("Authorization") != null || request.url.origin() != origin) {
+   return@addInterceptor chain.proceed(request)
+  }
+  val token = secrets.get("access:$origin:${c.scope}")
+  chain.proceed(if (token.isBlank()) request else request.newBuilder().header("Authorization", "Bearer $token").build())
  }.build()
 }
 
@@ -214,6 +221,7 @@ internal fun managedArtworkPath(url:HttpUrl):String? =
     if(url.isHttps&&url.encodedQuery==null)managedImagePath.find(url.encodedPath)?.value else null
 
 fun managedImageClient(config: Config, secrets: SecretStore): OkHttpClient {
+    if (!config.historyEnabled) return guardedClient(Config())
     val base = endpoint(config.managedUrl)
     val builder = managedClient(config, secrets).newBuilder()
     // Cached artwork stores absolute URLs. Rebase recognized image paths before the origin check.
@@ -236,8 +244,12 @@ internal fun HttpFailure.isLoginRequired():Boolean =
  status==401 && runCatching {JSONObject(responseBody.orEmpty()).optString("code")}.getOrNull()=="login_required"
 
 class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=null) {
- companion object {private val refreshMutex=Mutex()}
- val client=managedClient(config,secrets,caOverride)
+ companion object {
+  private val refreshMutex = Mutex()
+  // Login and sign-out must not wait for a pending refresh response.
+  private val sessionWrites = Any()
+ }
+ val client by lazy { managedClient(config,secrets,caOverride) }
  private val longRequestClient by lazy {
   client.newBuilder().readTimeout(35, java.util.concurrent.TimeUnit.SECONDS)
    .callTimeout(38, java.util.concurrent.TimeUnit.SECONDS).build()
@@ -316,11 +328,18 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
    }
   } finally {cancelCall.cancel()}
  }
- private fun access()=secrets.get("access:${base.origin()}:${config.scope}")
- private suspend fun refreshIfCurrent(previous:String)=refreshMutex.withLock {
-  if(access()!=previous) return@withLock
+ private val sessionKey = "${base.origin()}:${config.scope}"
+ private fun access() = secrets.get("access:$sessionKey")
+ private fun expiring() = secrets.get("expires:$sessionKey").toLongOrNull()
+  ?.let { System.currentTimeMillis() + 60_000 >= it } == true
+
+ private suspend fun refreshIfCurrent(previous: String, onlyIfExpiring: Boolean = false) = refreshMutex.withLock {
+  val refreshToken = synchronized(sessionWrites) {
+   if (access() != previous || (onlyIfExpiring && !expiring())) return@withLock
+   secrets.get("refresh:$sessionKey")
+  }
   val result=try {
-   request("auth/refresh","POST",JSONObject().put("refreshToken",secrets.get("refresh:${base.origin()}:${config.scope}")))
+   request("auth/refresh","POST",JSONObject().put("refreshToken", refreshToken))
   } catch(e:HttpFailure) {
    if(e.isLoginRequired()) {
     if(access()!=previous) return@withLock
@@ -328,22 +347,28 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
    }
    throw e
   }
-  saveTokens(result)
+  synchronized(sessionWrites) {
+   if (access() == previous && secrets.get("refresh:$sessionKey") == refreshToken) persistTokens(result)
+  }
  }
- suspend fun refresh()=refreshIfCurrent(access())
- fun saveTokens(result:JSONObject) {
+ suspend fun refresh() = refreshIfCurrent(access())
+ fun clearSession() = synchronized(sessionWrites) {
+  secrets.putAll(mapOf("refresh:$sessionKey" to "", "access:$sessionKey" to "", "expires:$sessionKey" to ""))
+ }
+ fun saveTokens(result: JSONObject) = synchronized(sessionWrites) { persistTokens(result) }
+ private fun persistTokens(result:JSONObject) {
   val refresh=result.opt("refreshToken") as? String
   val access=result.opt("accessToken") as? String
   if(refresh.isNullOrBlank()||access.isNullOrBlank()) throw IOException(appTextOr(R.string.core_the_server_returned_incomplete_session_data, "Сервер вернул неполные данные сессии"))
-  val key="${base.origin()}:${config.scope}"
+  val key = sessionKey
   val expires=System.currentTimeMillis()+result.optLong("expiresIn",900)*1000
   secrets.putAll(mapOf("refresh:$key" to refresh,"access:$key" to access,"expires:$key" to expires.toString()))
  }
  /** Preserve rotated credentials when handing a verified bootstrap session to the account scope. */
- fun sessionTokens():JSONObject {
-  val key="${base.origin()}:${config.scope}"
+ fun sessionTokens():JSONObject = synchronized(sessionWrites) {
+  val key = sessionKey
   val remaining=((secrets.get("expires:$key").toLongOrNull() ?: 0)-System.currentTimeMillis())/1000
-  return JSONObject().put("accessToken",access()).put("refreshToken",secrets.get("refresh:$key")).put("expiresIn",remaining.coerceAtLeast(0))
+  JSONObject().put("accessToken",access()).put("refreshToken",secrets.get("refresh:$key")).put("expiresIn",remaining.coerceAtLeast(0))
  }
  suspend fun authorized(path:String,method:String="GET",body:JSONObject?=null,revision:String?=null):JSONObject =
   withAuthorization {token->request(path,method,body,revision,headers=mapOf("Authorization" to "Bearer $token"))}
@@ -402,8 +427,7 @@ class ManagedApi(val config:Config,val secrets:SecretStore,caOverride:String?=nu
  }
 
  private suspend fun <T> withAuthorization(send:suspend (String)->T):T {
-  val expiry=secrets.get("expires:${base.origin()}:${config.scope}").toLongOrNull()
-  if(expiry!=null&&System.currentTimeMillis()+60000>=expiry) refresh()
+  if (expiring()) refreshIfCurrent(access(), onlyIfExpiring = true)
   val previous=access()
   return try {send(previous)} catch(e:HttpFailure) {if(e.status!=401)throw e;refreshIfCurrent(previous);send(access())}
  }
@@ -422,10 +446,10 @@ internal suspend fun copyBackup(input:InputStream,out:OutputStream,expectedSize:
  }
  if(remaining!=0L) throw IOException(appTextOr(R.string.core_the_backup_download_is_incomplete, "Резервная копия скачана не полностью"))
 }
-class ManagedGateway(private val api:ManagedApi,private val releases:TorznabRepository):StreamGateway {
+class ManagedGateway(private val api:ManagedApi,private val releases:ManagedReleases):StreamGateway {
  override suspend fun check():String {api.authorized("me");return appTextOr(R.string.core_mjwatch_connection_verified, "MJWatch: подключение проверено")}
  private fun parse(j:JSONObject):TorrentHandle {val torrent=j.getJSONObject("torrent");val files=torrent.optJSONArray("file_stats") ?: JSONArray();return TorrentHandle(j.getString("id"),(0 until files.length()).map {val f=files.getJSONObject(it);TorrentFile(f.getInt("id"),f.getString("path"),f.optLong("length"))},j.getString("hash"))}
- override suspend fun add(release:Release):TorrentHandle {val input=release.magnet?.let {validateMagnet(it);TorrentInput.Magnet(it)} ?: releases.resolve(release,api);val json=when(input){is TorrentInput.Magnet->JSONObject().put("magnet",input.link);is TorrentInput.File->JSONObject().put("torrent",android.util.Base64.encodeToString(input.bytes,android.util.Base64.NO_WRAP))};val bytes=when(input){is TorrentInput.Magnet->input.link.toByteArray();is TorrentInput.File->input.bytes};val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)};val key="playbackRequest:${api.config.scope}:${release.id}:$digest";val id=api.secrets.get(key).ifBlank {java.util.UUID.randomUUID().toString().also {api.secrets.put(key,it)}};json.put("requestId",id);val response=try {api.authorized("playback","POST",json)}catch(e:HttpFailure){if(e.status!=404)throw e;val next=UUID.randomUUID().toString();api.secrets.put(key,next);api.authorized("playback","POST",json.put("requestId",next))};return parse(response).also {api.secrets.put("playbackHandle:${api.config.scope}:${it.hash}",key)}}
+ override suspend fun add(release:Release):TorrentHandle {val input=release.magnet?.let {validateMagnet(it);TorrentInput.Magnet(it)} ?: releases.resolve(release);val json=when(input){is TorrentInput.Magnet->JSONObject().put("magnet",input.link);is TorrentInput.File->JSONObject().put("torrent",android.util.Base64.encodeToString(input.bytes,android.util.Base64.NO_WRAP))};val bytes=when(input){is TorrentInput.Magnet->input.link.toByteArray();is TorrentInput.File->input.bytes};val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)};val key="playbackRequest:${api.config.scope}:${release.id}:$digest";val id=api.secrets.get(key).ifBlank {java.util.UUID.randomUUID().toString().also {api.secrets.put(key,it)}};json.put("requestId",id);val response=try {api.authorized("playback","POST",json)}catch(e:HttpFailure){if(e.status!=404)throw e;val next=UUID.randomUUID().toString();api.secrets.put(key,next);api.authorized("playback","POST",json.put("requestId",next))};return parse(response).also {api.secrets.put("playbackHandle:${api.config.scope}:${it.hash}",key)}}
  override suspend fun status(hash:String):TorrentHandle=try {parse(api.authorized("playback/$hash"))}catch(e:HttpFailure){if(e.status==404){val release=api.secrets.get("playbackHandle:${api.config.scope}:$hash");if(release.startsWith("playbackRequest:${api.config.scope}:"))api.secrets.put(release,"")};throw e}
  override fun stream(handle:TorrentHandle,file:TorrentFile)=StreamRequest(api.base.child("api/v1/playback/${handle.hash}/stream").newBuilder().addQueryParameter("file",file.serverFileId.toString()).build().toString())
 }
@@ -587,6 +611,10 @@ class SyncEngine internal constructor(
    if(current.serverEpoch!=next.serverEpoch||current.historyEpoch!=next.historyEpoch||next.cursor<current.cursor) {
     snapshot(fresh=true)
     return@withLock
+   }
+   // A final empty page may repeat the cursor. A continuation must advance it.
+   check(!result.optBoolean("more") || next.cursor > current.cursor) {
+    appTextOr(R.string.core_invalid_history_page, "Некорректная страница истории")
    }
    current=next
    val rows=parse(result)

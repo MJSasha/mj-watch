@@ -18,13 +18,17 @@ sealed interface TorrentInput {
 data class TorrentHandle(val hash: String, val files: List<TorrentFile>,val contentHash:String?=null) {
     internal val fileIds by lazy {files.mapTo(HashSet()) {it.serverFileId}}
 }
-data class StreamRequest(val uri: String, val headers: Map<String, String> = emptyMap())
+data class StreamRequest(val uri: String)
 data class SearchResult(val releases: List<Release>, val failures: List<String> = emptyList(),
     val more: Boolean = false, val nextCursor: String? = null)
-data class Config(val schemaVersion: Int = 1, val jackett: String = "", val indexers: String = "",
-    val torrServer: String = "", val localHttp: Boolean = false, val demo: Boolean = false,
-    val theme: String = "system", val metadataProvider: String = "none", val torznabPaths: Map<String,String> = emptyMap(), val releaseApi:String="prowlarr", val connectionMode:String="direct", val managedUrl:String="", val serverId:String="", val userId:String="",
-    val releaseSearchMode: ReleaseSearchMode = ReleaseSearchMode.Balanced)
+data class Config(
+    val demo: Boolean = false,
+    val theme: String = "system",
+    val managedUrl: String = "",
+    val serverId: String = "",
+    val userId: String = "",
+    val releaseSearchMode: ReleaseSearchMode = ReleaseSearchMode.Balanced,
+)
 
 enum class ReleaseSearchMode(val id: String) { Balanced("balanced"), Strict("strict"), Raw("raw") }
 
@@ -49,7 +53,6 @@ interface MetadataAdapter {
 }
 data class CastMember(val id: Long, val name: String, val character: String, val profile: String?)
 data class Metadata(val id: String, val title: String, val poster: String?, val overview: String?, val kind:String="movie", val year:Int?=null, val backdrop:String?=null, val animation:Boolean=false, val originalLanguage:String?=null, val genre:String?=null, val runtimeMinutes:Int?=null, val logo:String?=null, val originalTitle:String?=null, val tmdbRating:Double?=null)
-object NoMetadata : MetadataAdapter { override suspend fun search(query: String) = emptyList<Metadata>() }
 object DemoReleases : ReleaseRepository {
     val items get(): List<Release> {
         val source = appTextOr(R.string.core_local_fixture, "Локальный fixture")
@@ -74,12 +77,15 @@ object DemoGateway : StreamGateway {
     override fun stream(handle: TorrentHandle, file: TorrentFile) = StreamRequest("asset:///demo.mp4")
 }
 
-val Config.managed get()=connectionMode=="managed"
-val Config.scope get()=if(managed&&serverId.isNotBlank()&&userId.isNotBlank()) "$serverId:$userId" else ""
-val Config.historyEnabled get()=managed&&scope.isNotBlank()
+val Config.scope get() = if (!demo && managedUrl.isNotBlank() && serverId.isNotBlank() && userId.isNotBlank()) "$serverId:$userId" else ""
+val Config.historyEnabled get() = scope.isNotBlank()
+val Config.profileKey get() = when {
+    demo -> "demo"
+    historyEnabled -> "managed:$scope"
+    else -> "signed-out"
+}
+
+/** Theme and search ranking do not change the account, origin or server connection. */
+val Config.connectionKey get() = profileKey to managedUrl
 
 fun contentKey(hash:String,path:String,size:Long):String {require(hash.matches(Regex("[a-fA-F0-9]{40}")));val normalized=path.replace('\\','/').split('/').filter {it.isNotEmpty()&&it!="."}.joinToString("/");require(normalized.split('/').none {it==".."});return "${hash.lowercase()}|$normalized|$size"}
-
-fun normalizeDirectAddress(raw:String):String {val value=raw.trim();if(value.isEmpty()||value.contains("://"))return value;require(value.none {it in "/?#@ \t\r\n"});val host=if(value.count {it==':'}>1&&!value.startsWith("[")) "[$value]" else value;val url=endpoint("http://$host");val port=if(url.port==80&&!Regex(":([0-9]+)$").containsMatchIn(host))8090 else url.port;val address=if(url.host.contains(':'))"[${url.host}]" else url.host;return "http://$address:$port"}
-
-val Config.profileKey get()="$connectionMode:$scope"

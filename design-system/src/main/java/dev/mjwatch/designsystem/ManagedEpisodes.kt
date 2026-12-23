@@ -75,17 +75,11 @@ private fun JSONObject.rows(key: String): List<JSONObject> {
 private suspend fun fetchTvMetadata(item: Metadata, config: Config, model: WatchModel, season: Int? = null): JSONObject {
     val id = item.id.removePrefix("tmdb:tv:")
     require(id.matches(Regex("[0-9]+")))
-    if (config.managed) {
-        return ManagedApi(config, model.secrets).authorized("metadata/tv/$id" + (season?.let { "/seasons/$it" } ?: ""))
-    }
-    return TmdbAdapter(model.secrets.get("tmdb"), guardedClient(config))
-        .titleJson("tv/$id" + (season?.let { "/season/$it" } ?: ""))
+    return ManagedApi(config, model.secrets).authorized("metadata/tv/$id" + (season?.let { "/seasons/$it" } ?: ""))
 }
 
-private fun episodeStill(path: String, config: Config): String? {
-    if (config.managed) return path.takeIf { it.startsWith("/api/v1/metadata/images/") }?.let { endpoint(config.managedUrl).child(it.drop(1)).toString() }
-    return path.takeIf { it.matches(Regex("/[A-Za-z0-9._-]+")) }?.let { "https://image.tmdb.org/t/p/w500$it" }
-}
+private fun episodeStill(path: String, config: Config): String? =
+    path.takeIf { it.startsWith("/api/v1/metadata/images/") }?.let { endpoint(config.managedUrl).child(it.drop(1)).toString() }
 
 @Composable internal fun ManagedEpisodes(
     item: Metadata, config: Config, model: WatchModel, tv: Boolean, progress: List<Progress> = emptyList(),

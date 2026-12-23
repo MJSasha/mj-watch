@@ -100,8 +100,8 @@ suspend fun invitationCa(link:InvitationLink,storedCa:String):String {
     }
     val trust=InvitationTrust(link.pin)
     val ssl=SSLContext.getInstance("TLS").apply {init(null,arrayOf(trust),null)}
-    val c=Config(connectionMode="managed",managedUrl=link.url)
-    val client=guardedClient(c.copy(jackett="")).newBuilder().sslSocketFactory(ssl.socketFactory,trust).build()
+    val c=Config(managedUrl=link.url)
+    val client=guardedClient(c).newBuilder().sslSocketFactory(ssl.socketFactory,trust).build()
     // No invitation, account token or password is sent by this bootstrap request.
     client.newCall(Request.Builder().url(endpoint(link.url).child("api/v1/capabilities")).get().build()).execute().use {response->
         check(!response.isRedirect){appTextOr(R.string.core_the_server_returned_a_redirect_ask_the, "Сервер перенаправляет запрос. Попросите владельца проверить адрес.")}

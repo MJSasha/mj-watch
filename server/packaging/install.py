@@ -64,6 +64,17 @@ def check_platform(os_release):
  return arch
 def check_resources():
  if os.sysconf('SC_PHYS_PAGES')*os.sysconf('SC_PAGE_SIZE')<500_000_000 or shutil.disk_usage('/var/lib').free<2*1024**3:raise RuntimeError('insufficient_resources')
+def install_search(release):
+ # The signed helper owns provider credentials, conflict detection and the loopback unit.
+ # A failed provider download must not prevent signing in to retry it through the admin API.
+ helper=release/'prowlarr.py'
+ if not helper.is_file():return
+ status('installing_search')
+ try:
+  run('/usr/bin/python3','-B',str(helper),'setup',timeout=480)
+ except (subprocess.SubprocessError,OSError):
+  return
+
 def main():
  if os.geteuid()!=0:raise RuntimeError('root_required')
  ROOT.mkdir(mode=0o700,exist_ok=True)
@@ -173,6 +184,7 @@ def main():
    run('ufw','allow',str(plan['apiPort'])+'/tcp','comment','MJWatch HTTPS')
    for proto in ['tcp','udp']:run('ufw','allow',str(plan['peerPort'])+'/'+proto,'comment','MJWatch peers')
   run('systemctl','enable','--now','mjwatch.service')
+  install_search(release)
   status('verifying')
   for name in ['mjwatch.service','mjwatch-torrserver.service']:run('systemctl','is-active','--quiet',name);run('systemctl','is-enabled','--quiet',name)
   for attempt in range(30):

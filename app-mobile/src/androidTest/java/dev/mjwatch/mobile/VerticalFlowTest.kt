@@ -21,14 +21,12 @@ class VerticalFlowTest {
       UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(java.io.File(dir,"mobile-$label.png"))
     }
     compose.waitForIdle()
-    compose.waitUntil(10000){compose.onAllNodesWithText("Демонстрация, импорт и экспорт").fetchSemanticsNodes().isNotEmpty()}
-    compose.onNodeWithText("Демонстрация, импорт и экспорт").performClick()
-    compose.waitUntil(10000){compose.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty()}
-    val demoSwitch=hasText("Демонстрация с локальным видео") and isToggleable()
-    compose.onNodeWithTag("settings-list").performScrollToNode(demoSwitch)
-    compose.onNode(demoSwitch).performClick()
-    compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить и продолжить"))
-    compose.onNodeWithText("Сохранить и продолжить").performClick()
+    val demo = "Демонстрация с локальным видео"
+    compose.waitUntil(10000){compose.onAllNodesWithText(demo).fetchSemanticsNodes().isNotEmpty()}
+    compose.onNodeWithText("Адрес TorrServer").assertDoesNotExist()
+    compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
+    capture("connection-choice")
+    compose.onNodeWithText(demo).performClick()
     compose.waitUntil(15000) {compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty()}
     compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("hero-open"))
     capture("home")
@@ -61,9 +59,9 @@ class VerticalFlowTest {
     Thread.sleep(1000)
     UiDevice.getInstance(instrumentation).pressBack()
     compose.waitForIdle()
-    compose.runOnIdle {val model=androidx.lifecycle.ViewModelProvider(compose.activity)[dev.mjwatch.designsystem.WatchModel::class.java];Assert.assertTrue("Direct does not expose saved positions",model.progress.value.isEmpty());Assert.assertTrue(model.library.value.all {it.openedAt==0L})}
+    compose.runOnIdle {val model=androidx.lifecycle.ViewModelProvider(compose.activity)[dev.mjwatch.designsystem.WatchModel::class.java];Assert.assertTrue("Demo does not expose saved positions",model.progress.value.isEmpty());Assert.assertTrue(model.library.value.all {it.openedAt==0L})}
     compose.onNodeWithTag("detail-resume").assertDoesNotExist()
-    capture("direct-no-history")
+    capture("demo-no-history")
 
  }
 }

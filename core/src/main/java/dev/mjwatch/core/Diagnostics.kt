@@ -43,7 +43,7 @@ class Diagnostics private constructor(private val app: Context) {
             AtomicFile(File(app.noBackupFilesDir, "diagnostics.txt")).delete()
             combine(settings.config, settings.diagnosticsUploadScope) { config, consent ->
                 val target = config.takeIf { it.historyEnabled }?.let {
-                    Config(connectionMode = "managed", managedUrl = it.managedUrl, serverId = it.serverId, userId = it.userId)
+                    Config(managedUrl = it.managedUrl, serverId = it.serverId, userId = it.userId)
                 }
                 target to (target != null && consent == target.scope)
             }.distinctUntilChanged().collectLatest { (target, allowed) ->

@@ -1,6 +1,6 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.40**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**; artifacts and hashes are in `supply.lock.json`.
+Go + embedded SQLite WAL. Server version **0.1.41**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**. See `supply.lock.json` for artifacts and hashes.
 
 ## Build and trust
 
@@ -9,7 +9,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.40
+export MJWATCH_SERVER_VERSION=0.1.41
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug
@@ -68,9 +68,9 @@ Open the player's video settings to create a room and share its link or eight-di
 
 ## Managed release search
 
-Open **My server → Release search** as the owner and install Prowlarr. Choose **Add tracker** to search the indexer catalog, then fill in the selected tracker's settings and test its connection. Select a configured tracker to edit or delete it. Search uses Prowlarr as soon as a compatible tracker is enabled. Some trackers require an interactive third-party sign-in. If the tracker supports a cookie or key, enter it in the native form.
+New installations provision Prowlarr with MJWatch and TorrServer. Open **My server → Release search** as the owner. This screen also supports repair and older installations. Choose **Add tracker** to search the indexer catalog, then fill in the selected tracker's settings and test its connection. Select a configured tracker to edit or delete it. Search uses Prowlarr as soon as a compatible tracker is enabled. Some trackers require an interactive third-party sign-in. If the tracker supports a cookie or key, enter it in the native form.
 
-The installer verifies the upstream Prowlarr archive for Linux x64 or arm64 and runs a separate systemd service on loopback. Upgrades disable the legacy JacRed services and keep their data on disk. Tracker credentials need to be configured in Prowlarr.
+The installer verifies the upstream Prowlarr archive for Linux x64 or arm64 and runs a separate systemd service on loopback. Upgrades disable the legacy JacRed services and keep their data on disk. Set tracker credentials through the MJWatch administration screen.
 
 ## Resource profiles and diagnostics (0.1.7)
 

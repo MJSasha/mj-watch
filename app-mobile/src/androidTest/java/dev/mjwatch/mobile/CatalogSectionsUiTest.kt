@@ -25,10 +25,10 @@ class CatalogSectionsUiTest {
             for(section in CatalogSection.entries) {
                 val item=Metadata("tmdb:${if(section==CatalogSection.SERIES)"tv" else "movie"}:${900000+section.ordinal}","Карточка: ${section.key}",null,"Описание ${section.key}",kind=if(section==CatalogSection.SERIES)"tv" else "movie",animation=section in listOf(CatalogSection.ANIME,CatalogSection.CARTOONS),originalLanguage=if(section==CatalogSection.ANIME)"ja" else "ru")
                 val suffix=if(section==CatalogSection.FOR_YOU)"" else ":${section.key}"
-                db.dao().cacheMetadata("direct:home$suffix",listOf(item),System.currentTimeMillis(),"direct")
+                db.dao().cacheMetadata("cache:viewer:home$suffix",listOf(item),System.currentTimeMillis(),"cache:viewer")
             }
         }finally {db.close()}
-        Settings(c).handleLegacyHistory();Settings(c).save(Config(demo=true,metadataProvider="tmdb"));Settings(c).destination("home")
+        Settings(c).handleLegacyHistory();Settings(c).save(Config(managedUrl="https://127.0.0.1:1",serverId="cache",userId="viewer"));Settings(c).destination("home")
     }}
     @get:Rule(order=1) val compose=createAndroidComposeRule<MainActivity>()
     private fun shot(name:String) {

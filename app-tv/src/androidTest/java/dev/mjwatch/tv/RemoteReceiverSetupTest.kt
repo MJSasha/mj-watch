@@ -12,7 +12,7 @@ class RemoteReceiverSetupTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedRemote")=="true")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val result=JSONObject(java.net.URL("http://127.0.0.1:18444/bootstrap").readText())
-        val config=Config(connectionMode="managed",managedUrl=result.getString("url"),serverId=result.getString("serverId"),userId=result.getString("userId"),metadataProvider="none",theme="dark")
+        val config=Config(managedUrl=result.getString("url"),serverId=result.getString("serverId"),userId=result.getString("userId"),theme="dark")
         val secrets=SecretStore(context);secrets.put("ca:${endpoint(config.managedUrl).origin()}",result.getString("ca"))
         val api=ManagedApi(config,secrets);api.saveTokens(result)
         api.authorized("devices/${result.getString("deviceId")}","PATCH",JSONObject().put("name",InstrumentationRegistry.getArguments().getString("receiverName") ?: "Тестовый ТВ"))

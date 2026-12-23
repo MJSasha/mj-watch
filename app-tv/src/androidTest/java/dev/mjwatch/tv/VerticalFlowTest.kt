@@ -29,15 +29,12 @@ class VerticalFlowTest {
       UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(java.io.File(dir,"tv-$label.png"))
     }
     compose.waitForIdle()
-    compose.waitUntil(10000){compose.onAllNodesWithText("Демонстрация, импорт и экспорт").fetchSemanticsNodes().isNotEmpty()}
-    remoteClick("Демонстрация, импорт и экспорт")
-    compose.waitUntil(10000){compose.onAllNodesWithTag("settings-list").fetchSemanticsNodes().isNotEmpty()}
-    val demoSwitch=hasText("Демонстрация с локальным видео") and isToggleable()
-    compose.onNodeWithTag("settings-list").performScrollToNode(demoSwitch)
-    compose.onNode(demoSwitch).performSemanticsAction(SemanticsActions.RequestFocus)
-    compose.onNode(demoSwitch).performKeyInput {pressKey(Key.DirectionCenter)}
-    compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить и продолжить"))
-    remoteClick("Сохранить и продолжить")
+    val demo = "Демонстрация с локальным видео"
+    compose.waitUntil(10000){compose.onAllNodesWithText(demo).fetchSemanticsNodes().isNotEmpty()}
+    compose.onNodeWithText("Адрес TorrServer").assertDoesNotExist()
+    compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
+    capture("connection-choice")
+    remoteClick(demo)
     compose.waitUntil(15000) {compose.onAllNodesWithTag("home-list").fetchSemanticsNodes().isNotEmpty()}
     val filmCard=hasText("Тестовый сериал S01 • 1080p") and hasClickAction()
     compose.waitUntil(5000) {compose.onAllNodes(filmCard).fetchSemanticsNodes().size==1}
@@ -70,9 +67,9 @@ class VerticalFlowTest {
     Thread.sleep(6000)
     UiDevice.getInstance(instrumentation).pressBack()
     compose.waitForIdle()
-    compose.runOnIdle {val model=androidx.lifecycle.ViewModelProvider(compose.activity)[dev.mjwatch.designsystem.WatchModel::class.java];Assert.assertTrue("Direct does not expose saved positions",model.progress.value.isEmpty());Assert.assertTrue(model.library.value.all {it.openedAt==0L})}
+    compose.runOnIdle {val model=androidx.lifecycle.ViewModelProvider(compose.activity)[dev.mjwatch.designsystem.WatchModel::class.java];Assert.assertTrue("Demo does not expose saved positions",model.progress.value.isEmpty());Assert.assertTrue(model.library.value.all {it.openedAt==0L})}
     compose.onNodeWithTag("detail-resume").assertDoesNotExist()
-    capture("direct-no-history")
+    capture("demo-no-history")
 
  }
 }

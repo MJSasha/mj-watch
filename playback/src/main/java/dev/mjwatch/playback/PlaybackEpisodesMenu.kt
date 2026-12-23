@@ -185,7 +185,7 @@ internal fun createPlaybackEpisodesMenu(
         }
     }
     val page = FrameLayout(themed).apply {
-        setBackgroundColor(if (tv) 0x61090910 else 0x5705080F)
+        if (!tv) setBackgroundColor(0x5705080F)
         isFocusable = false
         setOnClickListener { back() }
         addView(panel, FrameLayout.LayoutParams(

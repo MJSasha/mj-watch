@@ -26,14 +26,17 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-class OfflineDownloads private constructor(private val app: Context) {
+class OfflineDownloads internal constructor(
+    private val app: Context,
+    private val schedule: OfflineDownloads.() -> Unit,
+) {
     companion object {
         const val OPEN_DOWNLOADS = "dev.mjwatch.action.OPEN_DOWNLOADS"
 
         @Volatile private var instance: OfflineDownloads? = null
 
         fun get(context: Context): OfflineDownloads = instance ?: synchronized(this) {
-            instance ?: OfflineDownloads(context.applicationContext).also { instance = it }
+            instance ?: OfflineDownloads(context.applicationContext) { scheduleWithAndroid() }.also { instance = it }
         }
     }
 
@@ -70,9 +73,7 @@ class OfflineDownloads private constructor(private val app: Context) {
         }
     }
 
-    private fun eligible(config: Config) = supported && !config.demo &&
-        if (config.managed) config.scope.isNotBlank() && config.managedUrl.isNotBlank()
-        else config.torrServer.isNotBlank()
+    private fun eligible(config: Config) = supported && config.historyEnabled
 
     suspend fun enqueue(
         config: Config, release: Release, handle: TorrentHandle, file: TorrentFile,
@@ -92,9 +93,9 @@ class OfflineDownloads private constructor(private val app: Context) {
         require(files.isNotEmpty() && files.all { it.video && it.size > 0 && it.serverFileId > 0 &&
             byId[it.serverFileId]?.singleOrNull() == it }) { appTextOr(R.string.core_choose_video_files_with_a_known_size, "Выберите видеофайлы с известным размером") }
         require(handle.hash.matches(Regex("[a-zA-Z0-9_-]+")))
-        val hash = if (config.managed) requireNotNull(handle.contentHash) else handle.hash
-        val profile = profile(config)
+        val hash = requireNotNull(handle.contentHash)
         val source = source(config)
+        val profile = profile(config, source)
         val posterPath = metadata?.poster?.let { offlinePosterPath(config, it) }
         val createdAt = System.currentTimeMillis()
         val records = files.map { file ->
@@ -103,13 +104,14 @@ class OfflineDownloads private constructor(private val app: Context) {
                 .joinToString("") { "%02x".format(it) }
             val number = episodeNumber(file.path)
             val item = OfflineDownload(id, release.id, metadata?.title ?: release.title, metadata?.id,
-                file.serverFileId, file.path, if (config.managed) key else "", number.season ?: season,
+                file.serverFileId, file.path, key, number.season ?: season,
                 number.episode ?: episode, 0, file.size, OfflineState.QUEUED, null)
             OfflineRecord(item, profile, source, handle.hash, createdAt, posterPath)
         }.distinctBy { it.item.id }
         commands.withLock {
+            val existing = dao.recordsById(profile, records.map { it.item.id })
             val queue = records.filterNot { row ->
-                val previous = dao.get(profile, row.item.id)?.item
+                val previous = existing[row.item.id]?.item
                 previous != null && (previous.state in pending ||
                     previous.state == OfflineState.READY && verifiedFile(previous) != null)
             }.map { row -> row.copy(item = row.item.copy(bytesDownloaded = partial(row.item.id).length())) }
@@ -167,7 +169,9 @@ class OfflineDownloads private constructor(private val app: Context) {
     }
 
     suspend fun localPoster(config: Config, ids: List<String>, allowNetwork: Boolean): File? = withContext(Dispatchers.IO) {
-        val rows = ids.mapNotNull { entry(config, it) }
+        if (!eligible(config) || ids.isEmpty()) return@withContext null
+        val byId = dao.recordsById(profile(config), ids)
+        val rows = ids.mapNotNull(byId::get)
         rows.firstNotNullOfOrNull { row -> existingPoster(row.item.id) }
             ?: if (allowNetwork) {
                 val row = rows.firstOrNull { it.posterPath != null }
@@ -198,21 +202,22 @@ class OfflineDownloads private constructor(private val app: Context) {
 
     private val pending = setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING)
     private fun source(config: Config):String {
-        val url=endpoint(if(config.managed)config.managedUrl else config.torrServer)
-        return if(config.managed)secrets.get(downloadSourceKey(url,config.scope)).ifBlank {url.toString()} else url.toString()
+        val url=endpoint(config.managedUrl)
+        return secrets.get(downloadSourceKey(url,config.scope)).ifBlank {url.toString()}
     }
-    private fun profile(config: Config) = if (config.managed) "${config.profileKey}@${source(config)}" else config.profileKey
-    private fun matches(config: Config, row: OfflineRecord) = !config.demo &&
-        runCatching { profile(config) == row.profile && source(config) == row.source &&
-            (endpoint(row.source).isHttps || config.localHttp) }.getOrDefault(false)
+    private fun profile(config: Config, source: String = source(config)) = "${config.profileKey}@$source"
+    private fun matches(config: Config, row: OfflineRecord) = eligible(config) && runCatching {
+        val source = source(config)
+        profile(config, source) == row.profile && source == row.source && endpoint(row.source).isHttps
+    }.getOrDefault(false)
     private suspend fun entry(config: Config, id: String) =
-        if (supported && !config.demo && (!config.managed || config.scope.isNotBlank())) dao.get(profile(config), id) else null
+        if (eligible(config)) dao.get(profile(config), id) else null
 
     private suspend fun stopTransfer(id: String) {
         active?.takeIf { it.first == id }?.second?.cancelAndJoin()
     }
 
-    private fun schedule() {
+    private fun scheduleWithAndroid() {
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 val scheduler = app.getSystemService(JobScheduler::class.java)
@@ -270,7 +275,7 @@ class OfflineDownloads private constructor(private val app: Context) {
                 coroutineScope {
                     val monitor = launch {
                         val updated=configs.first { !matches(it,row)||it.managedUrl!=config.managedUrl }
-                        if(config.managed&&matches(updated,row))throw DownloadServerChanged()
+                        if(matches(updated,row))throw DownloadServerChanged()
                         throw OfflineProblem(appTextOr(R.string.core_the_connection_changed_during_the_download, "Подключение изменилось во время загрузки"))
                     }
                     try {
@@ -322,21 +327,13 @@ class OfflineDownloads private constructor(private val app: Context) {
         val id = row.item.id
         val target = poster(id)
         existingPoster(id)?.let { return@withLock it }
-        val api = if (config.managed) ManagedApi(config, secrets) else null
+        val api = ManagedApi(config, secrets)
         val path = row.posterPath ?: run {
             val metadataId = row.item.metadataId?.takeIf { tmdbDownloadId.matches(it) } ?: return@withLock null
-            val adapter = if (api != null) ManagedMetadata(api) else {
-                val token = secrets.get("tmdb").takeIf { it.isNotBlank() && config.metadataProvider == "tmdb" }
-                    ?: return@withLock null
-                TmdbAdapter(token, guardedClient(config))
-            }
+            val adapter = ManagedMetadata(api)
             adapter.details(metadataId)?.poster?.let { offlinePosterPath(config, it) } ?: return@withLock null
         }
-        val bytes = if (api != null) api.poster(path) else {
-            require(posterImagePath.matches(path))
-            val url = endpoint("https://image.tmdb.org").child("t/p/$path")
-            guardedClient(config.copy(metadataProvider = "tmdb")).bytes(Request.Builder().url(url).build(), limit = 2L * 1024 * 1024)
-        }
+        val bytes = api.poster(path)
         val image = android.graphics.BitmapFactory.Options().also { it.inJustDecodeBounds = true }
         android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, image)
         if (image.outWidth <= 0 || image.outHeight <= 0) return@withLock null
@@ -370,37 +367,30 @@ class OfflineDownloads private constructor(private val app: Context) {
 
     internal suspend fun fetch(config: Config, row: OfflineRecord, part: File, progress: suspend (Long) -> Unit) {
         val secrets = SecretStore(app)
-        val api = if (config.managed) ManagedApi(config, secrets) else null
+        val api = ManagedApi(config, secrets)
         // Refresh credentials and verify the account before opening a managed stream.
-        api?.authorized("me")
-        val client = (api?.client ?: guardedClient(config.copy(jackett = "", metadataProvider = "none")))
-            .newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
-        val resolverClient = if (api != null && config.jackett.isNotBlank() &&
-            endpoint(config.jackett).origin() == api.base.origin()) api.client else guardedClient(config)
-        val resolver = TorznabRepository(config, secrets.get("jackett:${config.jackett}"), resolverClient)
-        val gateway = if (api != null) ManagedGateway(api, resolver) else
-            TorrServerGateway(config, secrets.get("torrAuth:${config.torrServer}"), client, resolver)
+        api.authorized("me")
+        val client = api.client.newBuilder().callTimeout(0, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
+        val gateway = ManagedGateway(api, ManagedReleases(api))
         val file = TorrentFile(row.item.fileId, row.item.path, row.item.totalBytes)
-        val hash = if (config.managed) row.item.contentKey.substringBefore('|') else row.handle
+        val hash = row.item.contentKey.substringBefore('|')
         var handle = TorrentHandle(row.handle, listOf(file))
         var selected = file
         var reopened = false
         var refreshed = false
-        val view = if (api != null) java.util.UUID.randomUUID().toString() else null
+        val view = java.util.UUID.randomUUID().toString()
         while (true) {
             val stream = gateway.stream(handle, selected)
-            val url = if (view == null) stream.uri else stream.uri.toHttpUrl().newBuilder()
+            val url = stream.uri.toHttpUrl().newBuilder()
                 .setQueryParameter("view", view).setQueryParameter("download", "1")
                 .setQueryParameter("title", row.item.title.take(160)).build().toString()
-            val request = Request.Builder().url(url).apply {
-                stream.headers.forEach { (key, value) -> header(key, value) }
-            }.build()
+            val request = Request.Builder().url(url).build()
             try {
                 transferOfflineFile(client, request, part, file.size, progress)
                 return
             } catch (e: HttpFailure) {
                 when {
-                    e.status == 401 && api != null && !refreshed -> {
+                    e.status == 401 && !refreshed -> {
                         api.refresh()
                         refreshed = true
                     }
@@ -425,15 +415,12 @@ class OfflineDownloads private constructor(private val app: Context) {
 }
 
 // Keep existing download IDs and source isolation after a verified managed-server move.
-private val posterImagePath = Regex("[a-zA-Z0-9_-]+/[a-zA-Z0-9._-]+\\.(jpg|jpeg|png|webp)", RegexOption.IGNORE_CASE)
 private val tmdbDownloadId = Regex("tmdb:(movie|tv):[1-9][0-9]{0,9}")
 
 internal fun offlinePosterPath(config: Config, raw: String): String? {
     val url = raw.toHttpUrlOrNull() ?: return null
-    if (config.managed) return managedArtworkPath(url)?.removePrefix(MANAGED_IMAGE_PREFIX)
-    if (url.origin() != "https://image.tmdb.org:443" || url.encodedQuery != null) return null
-    return url.encodedPath.takeIf { it.startsWith("/t/p/") }?.removePrefix("/t/p/")
-        ?.takeIf { posterImagePath.matches(it) }
+    if (!config.historyEnabled) return null
+    return managedArtworkPath(url)?.removePrefix(MANAGED_IMAGE_PREFIX)
 }
 
 private suspend fun <T> optionalOfflineMetadata(load: suspend () -> T): T? = withTimeoutOrNull(8_000) {

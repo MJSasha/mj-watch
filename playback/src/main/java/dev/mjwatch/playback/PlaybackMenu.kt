@@ -502,7 +502,7 @@ internal fun createPlaybackMenu(
         isFocusable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         val scrim = View(themed).apply {
-            setBackgroundColor(if (tv) 0x52080910 else 0x5705080F)
+            if (!tv) setBackgroundColor(0x5705080F)
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             setOnClickListener { close() }

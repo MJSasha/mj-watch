@@ -23,7 +23,7 @@ class TvSetupUiTest {
         val control=InstrumentationRegistry.getArguments().getString("pairingControlPort") ?: "18544"
         fixture=JSONObject(java.net.URL("http://127.0.0.1:$control/bootstrap").readText())
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
-        val config=Config(connectionMode="managed",managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"),theme="dark")
+        val config=Config(managedUrl=fixture.getString("url"),serverId=fixture.getString("serverId"),userId=fixture.getString("userId"),theme="dark")
         val secrets=SecretStore(c);secrets.put("ca:${endpoint(config.managedUrl).origin()}",fixture.getString("ca"));ManagedApi(config,secrets).saveTokens(fixture)
         Settings(c).handleLegacyHistory();Settings(c).save(config);Settings(c).destination("settings")
     }}

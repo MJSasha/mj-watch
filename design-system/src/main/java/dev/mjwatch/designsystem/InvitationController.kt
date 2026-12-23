@@ -32,7 +32,7 @@ class InvitationController(private val context:Context,private val scope:Corouti
                 withContext(Dispatchers.IO) {
                     val ca=invitationCa(link,secrets.get("ca:${endpoint(link.url).origin()}"))
                     ensureActive();check(config().profileKey==previous){appText(R.string.management_the_account_has_changed_open_the)}
-                    val c=config().copy(connectionMode="managed",managedUrl=link.url,demo=false,serverId="",userId="")
+                    val c=config().copy(managedUrl=link.url,demo=false,serverId="",userId="")
                     val api=ManagedApi(c,secrets,ca)
                     val result=api.request("auth/accept-invite","POST",JSONObject().put("invite",link.token).put("password",password).put("device",android.os.Build.MODEL))
                     ensureActive();check(config().profileKey==previous){appText(R.string.management_the_account_has_changed_open_the)}

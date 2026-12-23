@@ -47,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.40"
+var Version = "0.1.41"
 
 type Server struct {
 	maxStreams         int
@@ -307,6 +307,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.clearHistory(w, r, i)
 	case strings.HasPrefix(path, "playback"):
 		s.playback(w, r, path, i, token)
+	case strings.HasPrefix(path, "metadata/segments/") && r.Method == "GET":
+		s.segments(w, r, path, i)
 	case strings.HasPrefix(path, "metadata/") && r.Method == "GET":
 		s.metadata(w, r, path, i)
 	default:

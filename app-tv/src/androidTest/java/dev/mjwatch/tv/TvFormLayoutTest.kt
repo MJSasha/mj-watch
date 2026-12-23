@@ -44,7 +44,7 @@ class TvFormLayoutTest {
    ui.runOnUiThread{val insets=ViewCompat.getRootWindowInsets(decor);hidden=insets!=null&&!insets.isVisible(WindowInsetsCompat.Type.ime())&&insets.getInsets(WindowInsetsCompat.Type.ime()).bottom==0&&!imeAnimating.get()}
    return hidden
   }
-  for((page,label) in listOf("settings-search" to "Сбалансированный","settings-server" to "Адрес TorrServer")) {
+  for((page,label) in listOf("settings-search" to "Сбалансированный")) {
    ui.runOnIdle{model.page(page)}
    ui.waitUntil("Initial focus on $label in $page",5000){
     ui.onAllNodes(hasText(label) and isFocused()).fetchSemanticsNodes().isNotEmpty()

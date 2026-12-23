@@ -24,7 +24,7 @@ class UsersTvUiTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("issueFixture")=="true")
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val response=JSONObject(java.net.URL("http://127.0.0.1:18544/bootstrap").readText())
-        val config=Config(connectionMode="managed",managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),theme="dark")
+        val config=Config(managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),theme="dark")
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         val secrets=SecretStore(c);secrets.put("ca:${endpoint(config.managedUrl).origin()}",response.getString("ca"));ManagedApi(config,secrets).saveTokens(response)
         val db=Room.databaseBuilder(c,WatchDatabase::class.java,"watch.db").addMigrations(*WatchDatabase.MIGRATIONS).build()

@@ -106,21 +106,19 @@ class SeriesPlaybackUiTest {
             for(index in count downTo 1) {
                 files.put(JSONObject().put("id",index).put("path",directory+filename(index)).put("length",video.size))
             }
-            val torrent=JSONObject().put("hash",hash).put("file_stats",files).toString()
             server.dispatcher=object:Dispatcher() {
-                override fun dispatch(request:RecordedRequest):MockResponse = when {
-                    request.path=="/torrents" -> MockResponse().setBody(torrent)
-                    request.path.orEmpty().startsWith("/stream/") -> MockResponse().setHeader("Content-Type","video/mp4").setBody(Buffer().write(video))
+                override fun dispatch(request:RecordedRequest):MockResponse = request.accountResponse() ?: when (request.requestUrl?.encodedPath) {
+                    playbackPath -> playbackResponse(hash,files.toString())
+                    fixtureStreamPath -> MockResponse().setHeader("Content-Type","video/mp4").setBody(Buffer().write(video))
                     else -> MockResponse().setResponseCode(404)
                 }
             }
-            server.start()
-            val config=Config(torrServer=server.url("/").toString(),localHttp=true)
+            val config=server.startMjServer()
             runBlocking {Settings(context).save(config)}
             lateinit var model:WatchModel
             compose.runOnIdle {model=ViewModelProvider(compose.activity)[WatchModel::class.java]}
-            compose.waitUntil(10000) {model.state.value.config.torrServer==config.torrServer}
-            compose.runOnIdle {model.open(Release("fixture:177","Series S01","Fixture",hash=hash));model.prepare()}
+            compose.waitUntil(10000) {model.state.value.config==config}
+            compose.runOnIdle {model.open(Release("fixture:177","Series S01","Fixture",hash=hash,magnet="magnet:?xt=urn:btih:$hash"));model.prepare()}
             compose.waitUntil(10000) {compose.onAllNodesWithText("Сезон 1 · Серия 1").fetchSemanticsNodes().isNotEmpty()}
             compose.waitUntil(5000) {
                 compose.onAllNodes(hasText("Сезон 1 · Серия 1") and isFocused()).fetchSemanticsNodes().isNotEmpty()

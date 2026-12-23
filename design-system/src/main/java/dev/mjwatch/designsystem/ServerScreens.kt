@@ -94,16 +94,16 @@ import java.util.UUID
   when(page) {
    "connection-choice"->{
     Text(appText(R.string.management_how_to_connect),fontSize=28.sp,fontWeight=FontWeight.Bold)
-    Text(appText(R.string.management_choose_how_to_watch_set_up))
     SettingsGroup(tv) {
-     SettingsActionRow(Icons.Outlined.Dns,appText(R.string.management_existing_torrserver),appText(R.string.management_connect_by_ip_or_url_history),tv) {confirm=appText(R.string.management_keep_your_previous_local_history_separately) to {controller.direct(false);model.page("settings-server")}}
-     SettingsDivider();SettingsActionRow(Icons.Outlined.Cloud,appText(R.string.management_sign_in_to_an_mjwatch_server),appText(R.string.management_history_and_catalog_across_your_devices),tv) {model.page("managed-login")}
+     SettingsActionRow(Icons.Outlined.Cloud,appText(R.string.management_sign_in_to_an_mjwatch_server),appText(R.string.management_history_and_catalog_across_your_devices),tv) {model.page("managed-login")}
      SettingsDivider();SettingsActionRow(Icons.Outlined.Terminal,appText(R.string.management_install_server),appText(R.string.management_requires_an_ip_address_root_and),tv) {model.page("server-install")}
      SettingsDivider()
      AppLanguageSetting(tv)
     }
-    Action(appText(R.string.management_demo_import_and_export),tv,secondary=true){model.page("connections")}
-    Action(appText(R.string.management_delete_previous_local_history),tv,secondary=true){confirm=appText(R.string.management_previous_viewing_activity_and_playback_positions) to {controller.direct(true);model.page("settings-server")}}
+    if (!s.config.historyEnabled) {
+     Action(appText(R.string.watch_demo_with_local_video),tv,secondary=true,enabled=!s.busy) {model.startDemo()}
+     if(s.message.isNotBlank()) OperationMessage(s.message,error=true)
+    }
    }
    "managed-login"->{
     var url by rememberSaveable(s.config.managedUrl,managed.reauthRequired) {mutableStateOf(s.config.managedUrl)}
@@ -398,13 +398,14 @@ import java.util.UUID
  val keyboard=LocalSoftwareKeyboardController.current
  val scope=rememberCoroutineScope()
  val ssh=remember(context,model.secrets){OwnerSsh(context,model.secrets)}
- val pendingKey="install.pending:${s.config.scope.ifBlank{"direct"}}"
+ val pendingKey=remember { "install.pending:${s.config.scope.ifBlank{"setup"}}" }
  var host by rememberSaveable{mutableStateOf("")}
  var port by rememberSaveable{mutableStateOf("22")}
  var password by remember{mutableStateOf("")}
  var save by remember{mutableStateOf(true)}
  var advanced by remember{mutableStateOf(false)}
  var ready by remember{mutableStateOf(false)}
+ var searchReady by remember{mutableStateOf(false)}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var trust by remember{mutableStateOf<HostKeyRequired?>(null)}
@@ -437,7 +438,7 @@ import java.util.UUID
   }while(result.state=="running")
   if(result.state!="installed")return
   showProgress(result.copy(stage="verifying",state="running"));message=appText(R.string.management_checking_https_the_database_and_torrserver)
-  connectInstalled(target,ssh,model){message=it}
+  searchReady=connectInstalled(target,ssh,model){message=it}
   model.secrets.put(pendingKey,"");ready=true;password=""
  }
  fun checkInstallation(){showProgress((progress ?: InstallationProgress()).copy(state="running",code=""));perform{target->finishInstallation(target)}}
@@ -455,7 +456,7 @@ import java.util.UUID
    message=appText(R.string.management_ssh_access_is_unlocked_on_this)
   }
  }
- if(ready){InstallationReady(tv,onOpen={model.page("home")},onTmdb={model.page("server-tmdb")},onUsers={model.page("server-users")});return}
+ if(ready){InstallationReady(tv,onOpen={model.page("home")},onTmdb={model.page("server-tmdb")},onUsers={model.page("server-users")},onSearch={model.page("server-prowlarr")},searchReady=searchReady);return}
  if(progress!=null)InstallationScreen(progress,busy,message,tv,onRetry={checkInstallation()},onRestart={startInstallation()},
   onCancel={scope.launch{try{ssh.cancel(target());message=appText(R.string.management_stop_requested_waiting_for_server_confirmation)}catch(e:CancellationException){throw e}catch(e:Exception){message=installationError(e)}}},
   onEdit={installationJson=null})
@@ -484,15 +485,26 @@ import java.util.UUID
  if(trust!=null)AlertDialog(onDismissRequest={trust=null},title={Text(if(trust!!.changed)appText(R.string.management_ssh_host_key_changed) else appText(R.string.management_check_the_ssh_host_key))},text={Column{Text(trust!!.fingerprint);Text(appText(R.string.management_compare_the_fingerprint_with_your_provider));if(trust!!.changed)ServerField(verifiedFingerprint,{verifiedFingerprint=it},appText(R.string.management_fingerprint_from_the_trusted_console))}},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),enabled=!trust!!.changed||verifiedFingerprint==trust!!.fingerprint,onClick={ssh.trust(target(),trust!!.fingerprint);trust=null;message=appText(R.string.management_trust_saved_retry_the_operation)}){Text(appText(R.string.management_trust_the_verified_key))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={trust=null}){Text(appText(R.string.management_cancel))}})
 }
 
-private suspend fun connectInstalled(target:SshTarget,ssh:OwnerSsh,model:WatchModel,message:(String)->Unit){
+private suspend fun connectInstalled(target:SshTarget,ssh:OwnerSsh,model:WatchModel,message:(String)->Unit):Boolean{
  val key="installOperation:${target.host}:${target.port}";var operation=model.secrets.get(key);if(operation.isBlank()){operation=UUID.randomUUID().toString();model.secrets.put(key,operation)}
- val bootstrap=ssh.bootstrap(target,operation);val host=if(target.host.contains(':'))"[${target.host}]" else target.host;val url="https://$host${bootstrap.getString("listen")}";val c=model.state.value.config.copy(connectionMode="managed",managedUrl=url,serverId="",userId="",demo=false)
+ val bootstrap=ssh.bootstrap(target,operation);val host=if(target.host.contains(':'))"[${target.host}]" else target.host;val url="https://$host${bootstrap.getString("listen")}";val c=model.state.value.config.copy(managedUrl=url,serverId="",userId="",demo=false)
  model.secrets.put("ca:${endpoint(url).origin()}",bootstrap.getString("ca"));val api=ManagedApi(c,model.secrets);api.saveTokens(bootstrap);val me=api.authorized("me");check(me.getString("role")=="admin"){appText(R.string.management_the_server_did_not_confirm_administrator)};val status=api.authorized("admin/status");check(status.getBoolean("databaseHealthy")&&status.getBoolean("torrserverHealthy")){appText(R.string.management_https_is_available_but_the_database)};api.authorized("admin/probe","POST")
+ val searchReady=try {
+  val search=ManagedHost(api)
+  val current=search.read("prowlarr/status")
+  // Previous signed packages did not yet provision search during setup.
+  if(current.optBoolean("installed") || current.optJSONObject("operation")?.has("state")==true) current.optBoolean("ready")
+  else {
+   message(appText(R.string.management_installing_prowlarr))
+   search.installProwlarr().optBoolean("ready")
+  }
+ } catch(e:CancellationException) {throw e} catch(_:Exception) {false}
  model.managed.connected(c,api.sessionTokens())
  message(appText(R.string.management_the_server_is_ready_the_app))
+ return searchReady
 }
 
-private fun installationLabel(result:JSONObject):String {val stage=when(result.optString("stage")){"checking"->appText(R.string.management_checking_the_server);"installing_torrserver"->appText(R.string.management_installing_torrserver);"installing_mjwatch"->appText(R.string.management_installing_mjwatch);"securing"->appText(R.string.management_setting_up_security_and_automatic_startup);"verifying","awaiting_app_verification"->appText(R.string.management_verifying_and_connecting_the_app);"failed"->appText(R.string.management_installation_interrupted);else->appText(R.string.management_checking_status)};return stage+result.optString("code").takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty()}
+private fun installationLabel(result:JSONObject):String {val stage=when(result.optString("stage")){"checking"->appText(R.string.management_checking_the_server);"installing_torrserver"->appText(R.string.management_installing_torrserver);"installing_mjwatch"->appText(R.string.management_installing_mjwatch);"installing_search"->appText(R.string.management_installing_prowlarr);"securing"->appText(R.string.management_setting_up_security_and_automatic_startup);"verifying","awaiting_app_verification"->appText(R.string.management_verifying_and_connecting_the_app);"failed"->appText(R.string.management_installation_interrupted);else->appText(R.string.management_checking_status)};return stage+result.optString("code").takeIf{it.isNotBlank()}?.let{" · $it"}.orEmpty()}
 
 internal fun prowlarrInstallError(code:String):String=when(code){
  "unsupported_architecture"->appText(R.string.management_prowlarr_installation_is_supported_on_linux)

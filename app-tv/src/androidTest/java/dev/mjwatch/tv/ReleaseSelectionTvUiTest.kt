@@ -107,21 +107,16 @@ class ReleaseSelectionTvUiTest {
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    if (request.requestUrl?.queryParameter("t") == "caps") return MockResponse().setBody("<caps/>")
-                    if (request.path == "/torrents") return MockResponse().setResponseCode(404)
-                    val items = (1..3).joinToString("") { n ->
-                        val hash = n.toString().repeat(40)
-                        "<item><title>Sintel 1080p $n</title><link>magnet:?xt=urn:btih:$hash</link></item>"
-                    }
-                    return MockResponse().setBody("<rss><channel>$items</channel></rss>")
+                    request.accountResponse()?.let { return it }
+                    if (request.requestUrl?.encodedPath != searchPath) return MockResponse().setResponseCode(404)
+                    val items = (1..3).map { n -> releaseResult("Sintel 1080p $n", n.toString().repeat(40)) }
+                    return MockResponse().setBody(searchResults(*items.toTypedArray()).toString())
                 }
             }
-            val url = server.url("/").toString().trimEnd('/')
-            runBlocking {
-                Settings(ui.activity).save(Config(jackett = url, torrServer = url, indexers = "2", localHttp = true, theme = "dark"))
-            }
+            val connected = server.startMjServer()
+            runBlocking { Settings(ui.activity).save(connected) }
             val model = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
-            ui.waitUntil(10_000) { model.state.value.config.jackett == url }
+            ui.waitUntil(10_000) { model.state.value.config == connected }
             ui.runOnIdle { model.search("Sintel") }
             ui.waitUntil(10_000) { !model.state.value.busy && model.state.value.results.size == 3 }
             val releases = model.state.value.results

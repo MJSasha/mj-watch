@@ -1,5 +1,6 @@
 package dev.mjwatch.mobile
 
+import dev.mjwatch.core.*
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -29,7 +30,7 @@ class PlaybackSplashArtworkUiTest {
     private val server=MockWebServer()
     private val releaseVideo=CountDownLatch(1)
     @get:Rule(order=0) val fixture=object:ExternalResource() {
-        override fun before() {server.start()}
+        override fun before() { runBlocking { Settings(InstrumentationRegistry.getInstrumentation().targetContext).save(server.startMjServer()) } }
         override fun after() {
             releaseVideo.countDown()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {PlaybackActivity.stopActivePlayback()}
@@ -47,7 +48,6 @@ class PlaybackSplashArtworkUiTest {
         val context=instrumentation.targetContext
         runBlocking {
             Settings(context).handleLegacyHistory()
-            Settings(context).save(Config(torrServer=server.url("/").toString(),localHttp=true,metadataProvider="tmdb"))
         }
         val backdrop=context.resources.openRawResource(dev.mjwatch.designsystem.R.drawable.demo_orbit).use {it.readBytes()}
         val video=context.assets.open("demo.mp4").use {it.readBytes()}
@@ -64,24 +64,24 @@ class PlaybackSplashArtworkUiTest {
         val cachedBytes=AtomicLong(1_000_000)
         val keepFillingCache=AtomicBoolean(false)
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() {
-            override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):MockResponse = when(request.path) {
+            override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):MockResponse = request.accountResponse() ?: when(request.requestUrl?.encodedPath) {
                 "/backdrop.png" -> MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(backdrop))
                 "/logo.png" -> MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(logoBytes))
-                "/torrents" -> {
+                "$playbackPath/$fixtureHandle/stats" -> {
                     val bytes=if(keepFillingCache.get()) cachedBytes.addAndGet(100_000) else cachedBytes.get()
                     MockResponse().setHeader("Content-Type","application/json")
                         .setBody("""{"hash":"$hash","download_speed":7125000,"active_peers":12,"total_peers":446,"connected_seeders":12,"preloaded_bytes":$bytes}""")
                 }
-                "/movie.mp4" -> if(releaseVideo.await(25,TimeUnit.SECONDS)) {
+                fixtureStreamPath -> if(releaseVideo.await(25,TimeUnit.SECONDS)) {
                     MockResponse().setHeader("Content-Type","video/mp4").setBody(okio.Buffer().write(video))
                 } else MockResponse().setResponseCode(503)
                 else -> MockResponse().setResponseCode(404)
             }
         }
         context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra("uri",server.url("/movie.mp4").toString()).putExtra("title","Тихая орбита")
+            .putExtra("uri",server.streamUrl()).putExtra("title","Тихая орбита")
             .putExtra("artBackdrop",server.url("/backdrop.png").toString()).apply { if (withLogo) putExtra("artLogo",server.url("/logo.png").toString()) }
-            .putExtra("torrentHandle",hash).putExtra("fileId",1))
+            .putExtra("torrentHandle",fixtureHandle).putExtra("fileId",1))
         val logoDescription=if (withLogo) hasContentDescription("Тихая орбита") else hasText("Тихая орбита")
         awaitNode(hasTestTag("playback-splash"))
         awaitNode(logoDescription)

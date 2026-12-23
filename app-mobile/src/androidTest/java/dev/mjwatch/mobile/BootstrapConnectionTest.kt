@@ -27,7 +27,7 @@ class BootstrapConnectionTest {
    withTimeout(10000) {while(!model.state.value.config.demo)delay(20)}
    for(expired in listOf(false,true)) {
     val bootstrap=JSONObject(java.net.URL("http://127.0.0.1:18444/bootstrap").readText())
-    val c=Config(connectionMode="managed",managedUrl=bootstrap.getString("url"))
+    val c=Config(managedUrl=bootstrap.getString("url"))
     Assert.assertEquals("",c.scope)
     model.secrets.put("ca:${endpoint(c.managedUrl).origin()}",bootstrap.getString("ca"))
     if(expired)bootstrap.put("accessToken","expired-bootstrap-access")

@@ -18,7 +18,7 @@ class ManagedEpisodesUiTest {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("episodesFixture")=="true")
         val c=InstrumentationRegistry.getInstrumentation().targetContext
         val bootstrap=JSONObject(java.net.URL("http://127.0.0.1:18546/bootstrap").readText())
-        val config=Config(connectionMode="managed",managedUrl=bootstrap.getString("url"),serverId="episodes-ui",userId="viewer",demo=true,theme=InstrumentationRegistry.getArguments().getString("theme") ?: "dark")
+        val config=Config(managedUrl=bootstrap.getString("url"),serverId="episodes-ui",userId="viewer",demo=false,theme=InstrumentationRegistry.getArguments().getString("theme") ?: "dark")
         c.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
         c.getSharedPreferences("playback-preferences",0).edit().clear().commit()
         val secrets=SecretStore(c);secrets.put("ca:${endpoint(config.managedUrl).origin()}",bootstrap.getString("ca"));ManagedApi(config,secrets).saveTokens(bootstrap)

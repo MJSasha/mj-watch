@@ -27,7 +27,7 @@ class PhoneTvTest {
         Assume.assumeTrue("Isolated emulator fixture only",InstrumentationRegistry.getArguments().getString("isolatedRemote")=="true")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val response=JSONObject(java.net.URL("http://127.0.0.1:18444/bootstrap").readText())
-        val config=Config(connectionMode="managed",managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),metadataProvider="none",theme="dark")
+        val config=Config(managedUrl=response.getString("url"),serverId=response.getString("serverId"),userId=response.getString("userId"),theme="dark")
         val secrets=SecretStore(context);secrets.put("ca:${endpoint(config.managedUrl).origin()}",response.getString("ca"));val api=ManagedApi(config,secrets);api.saveTokens(response)
         api.authorized("devices/${response.getString("deviceId")}","PATCH",JSONObject().put("name","Телефон"))
         Settings(context).save(config);Settings(context).destination("home");Settings(context).handleLegacyHistory()

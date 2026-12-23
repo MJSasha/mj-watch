@@ -15,20 +15,20 @@ import java.io.File
 class StreamLimitUiTest {
  private val server=MockWebServer()
  private val requests=java.util.concurrent.CopyOnWriteArrayList<String>()
- private fun streamRequests()=requests.count{it.substringBefore("?")=="/stream"}
+ private fun streamRequests()=requests.count{it.substringBefore("?")==fixtureStreamPath}
  @get:Rule(order=0)val seed=object:org.junit.rules.ExternalResource(){override fun before()=runBlocking{
-  server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest):MockResponse{requests.add(request.path.orEmpty());return MockResponse().setResponseCode(429).addHeader("Content-Type","application/json").addHeader("X-MJWatch-Limit-Scope","account").setBody("""{"code":"stream_limit"}""")}}
-  server.start()
+  server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest):MockResponse{request.accountResponse()?.let{return it}; requests.add(request.path.orEmpty());return MockResponse().setResponseCode(429).addHeader("Content-Type","application/json").addHeader("X-MJWatch-Limit-Scope","account").setBody("""{"code":"stream_limit"}""")}}
+  val config=server.startMjServer()
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   context.getSharedPreferences("updates",0).edit().putBoolean("automatic",false).commit()
-  Settings(context).save(Config(demo=false,connectionMode="direct",torrServer=server.url("/").toString(),localHttp=true));Settings(context).destination("home")
+  Settings(context).save(config);Settings(context).destination("home")
  }}
  @get:Rule(order=1)val ui=createEmptyComposeRule()
  @After fun close(){InstrumentationRegistry.getInstrumentation().runOnMainSync{PlaybackActivity.stopActivePlayback()};server.shutdown()}
  @Test fun capacityErrorMakesOneRequestAndOffersAnExplicitRetry(){
   val i=InstrumentationRegistry.getInstrumentation()
   i.targetContext.startActivity(Intent(i.targetContext,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-   .putExtra("mobile",true).putExtra("uri",server.url("/stream").toString()).putExtra("path","movie.mp4").putExtra("fileId",17))
+   .putExtra("mobile",true).putExtra("uri",server.streamUrl(17)).putExtra("path","movie.mp4").putExtra("fileId",17))
   ui.waitUntil(15000){ui.onAllNodesWithText("Достигнут лимит просмотров").fetchSemanticsNodes().isNotEmpty()}
   ui.onNodeWithText("На вашем аккаунте",substring=true).assertIsDisplayed()
   Thread.sleep(1500)
