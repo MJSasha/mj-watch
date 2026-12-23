@@ -5,6 +5,9 @@ import dev.mjwatch.core.appText
 import dev.mjwatch.core.SegmentKind
 import dev.mjwatch.core.SkipSegment
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
 
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKey
@@ -21,8 +24,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -53,12 +54,13 @@ import kotlinx.coroutines.delay
     onBackHandler:((()->Unit)?)->Unit, mediaInteraction:Int=0, now:()->Long={SystemClock.uptimeMillis()},
     startup:PlaybackStatus?=null, artwork:PlaybackArtwork?=null, metrics:PlaybackLoadingMetrics?=null, progress:StartupLoadingProgress?=null,
     skipSegments:List<SkipSegment> = emptyList(), advanceAfterCredits:(Boolean)->Boolean={false},
+    tvState: TvPlaybackState? = null,
     episodeLabel:String="", onEpisodes:()->Unit={}, partyLabel:String?=null, onAudio:()->Unit=onTracks,
 ) {
     val statusRipple=LocalRippleConfiguration.current
     val windowFocused=LocalWindowInfo.current.isWindowFocused
     val inputMode=LocalInputModeManager.current
-    val remote=remember {TvPlaybackState()}
+    val remote = tvState ?: remember { TvPlaybackState() }
     val rootFocus=remember {FocusRequester()}; val backFocus=remember {FocusRequester()}
     val playFocus=remember {FocusRequester()}; val timelineFocus=remember {FocusRequester()}
     val tracksFocus=remember {FocusRequester()}; val videoFocus=remember {FocusRequester()}
@@ -129,6 +131,10 @@ import kotlinx.coroutines.delay
     DisposableEffect(player()) {
         val p=player()
         val listener=object:Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                playing = playWhenReady
+            }
+
             override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int) {remote.discontinuity()}
         }
         p?.addListener(listener)
@@ -230,57 +236,12 @@ import kotlinx.coroutines.delay
             } else false
         }.then(controlFocus(rootFocus)).focusable()) {
             if(chromeVisible) Box(Modifier.align(Alignment.TopCenter).alpha(chromeAlpha)) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
+                Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(PlayerTopShade))
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=28.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)) {
-                    IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel;down=if(ready)playFocus else FocusRequester.Cancel}.tvPlayerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
+                    IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel
+                        down=if(ready)playFocus else FocusRequester.Cancel
+                        if (ready) right=if (episodes.size>1) episodesFocus else tracksFocus}.tvPlayerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
                     PlayerHeader(title,episodeLabel,Modifier.weight(1f),partyLabel)
-                    if(ready) {
-                        @Composable fun headerButton(target:FocusRequester,activate:()->Unit)=Modifier.then(controlFocus(target))
-                            .focusProperties {down=playFocus}
-                            .onPreviewKeyEvent {event->
-                                when(event.nativeKeyEvent.keyCode) {
-                                    AndroidKey.KEYCODE_DPAD_UP -> {
-                                        if(event.type==KeyEventType.KeyDown)onVisibility(false)
-                                        true
-                                    }
-                                    AndroidKey.KEYCODE_DPAD_CENTER,AndroidKey.KEYCODE_ENTER,AndroidKey.KEYCODE_NUMPAD_ENTER -> {
-                                        if(event.type==KeyEventType.KeyUp&&!event.nativeKeyEvent.isCanceled)activate()
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            }.tvPlayerFocus()
-                        val openEpisodes = { interact(); openPanel(episodesFocus, onEpisodes) }
-                        val openTracks = { interact(); openPanel(tracksFocus, onTracks) }
-                        val openAudio = { interact(); openPanel(audioFocus, onAudio) }
-                        val openVideo = { interact(); openPanel(videoFocus, onVideo) }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (episodes.size > 1) PlayerMenuButton(
-                                Icons.Outlined.List, appText(R.string.player_episodes_short),
-                                Modifier.testTag("player-episodes").then(headerButton(episodesFocus, openEpisodes)),
-                                description = appText(R.string.player_choose_episode), onClick = openEpisodes,
-                            )
-                            PlayerMenuButton(
-                                Icons.Outlined.Subtitles, appText(R.string.player_subtitles),
-                                Modifier.testTag("player-tracks").then(headerButton(tracksFocus, openTracks)),
-                                onClick = openTracks,
-                            )
-                            PlayerMenuButton(
-                                Icons.Outlined.VolumeUp, appText(R.string.player_audio_short),
-                                Modifier.testTag("player-audio").then(headerButton(audioFocus, openAudio)),
-                                onClick = openAudio,
-                            )
-                            PlayerMenuButton(
-                                Icons.Outlined.Settings, appText(R.string.player_video_short),
-                                Modifier.testTag("player-video").focusProperties { right = FocusRequester.Cancel }
-                                    .then(headerButton(videoFocus, openVideo)),
-                                description = appText(R.string.player_video_settings), onClick = openVideo,
-                            )
-                        }
-                    }
                 }
             }
             if (!visible && !splashBlocking && !blockingStatus && partyLabel != null) {
@@ -289,7 +250,7 @@ import kotlinx.coroutines.delay
             }
             if (chromeVisible && ready) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.38f).alpha(chromeAlpha)
-                    .background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color(0x44000000), 1f to Color(0xAA000000))))
+                    .background(PlayerBottomShade))
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
                 if (prompt != null) {
@@ -303,7 +264,7 @@ import kotlinx.coroutines.delay
                         PlaybackPrompt(
                             actionLabel, remaining,
                             Modifier.align(Alignment.End)
-                                .padding(start=28.dp, end=28.dp, bottom=if (chromeVisible && ready) 0.dp else 28.dp),
+                                .padding(start=28.dp, end=28.dp, bottom=if (chromeVisible && ready) 35.dp else 28.dp),
                             skipModifier=Modifier.testTag("player-prompt").then(controlFocus(promptFocus))
                                 .focusProperties { right=stayFocus; left=FocusRequester.Cancel },
                             cancelModifier=Modifier.testTag("player-skip-cancel").then(controlFocus(stayFocus))
@@ -323,9 +284,9 @@ import kotlinx.coroutines.delay
                     }
                 }
                 if (chromeVisible && ready) {
-                    Column(Modifier.fillMaxWidth().alpha(chromeAlpha).padding(horizontal=44.dp,vertical=34.dp)) {
+                    Column(Modifier.fillMaxWidth().alpha(chromeAlpha).padding(top=0.dp, bottom=32.dp)) {
                         val shown=remote.preview ?: position
-                        Row(Modifier.fillMaxWidth().testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal=44.dp).testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                             PlayerTimeLabel(shown, duration, Modifier.testTag("player-position"))
                             Slider(value=shown.toFloat().coerceIn(0f,duration.coerceAtLeast(1).toFloat()),onValueChange={remote.previewSeek(it.toLong(),duration,0,0,0);interact()},onValueChangeFinished={remote.confirmSeek()?.let {player()?.seekTo(it)};interact()},valueRange=0f..duration.coerceAtLeast(1).toFloat(),enabled=seekable&&duration>0,
                                 modifier=Modifier.weight(1f).height(48.dp).testTag("player-timeline").describeSkipSegments(episodeSegments,duration).then(controlFocus(timelineFocus)).onFocusChanged {timelineFocused=it.isFocused;if(!it.hasFocus)remote.cancelSeek()}.onPreviewKeyEvent {event ->
@@ -345,23 +306,67 @@ import kotlinx.coroutines.delay
                                 })
                             PlayerTimeLabel(duration, shown, Modifier.testTag("player-duration"), Color(0xFFF4F4FA))
                         }
-                        Row(Modifier.fillMaxWidth().padding(top=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                            @Composable fun buttonModifier(target:FocusRequester=remember {FocusRequester()})=Modifier.size(48.dp).then(controlFocus(target))
-                                .focusProperties {up=if(seekable)timelineFocus else backFocus;down=FocusRequester.Cancel}
-                                .onPreviewKeyEvent {event ->
-                                    if(event.nativeKeyEvent.keyCode!=AndroidKey.KEYCODE_DPAD_UP) false else {
-                                        if(event.type==KeyEventType.KeyDown) {
-                                            val above=if(seekable&&duration>0)timelineFocus else backFocus
-                                            above.requestFocus()
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 28.dp, end = 40.dp, top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                @Composable fun buttonModifier(target:FocusRequester=remember {FocusRequester()})=Modifier.size(48.dp).then(controlFocus(target))
+                                    .focusProperties {up=if(seekable)timelineFocus else backFocus;down=FocusRequester.Cancel}
+                                    .onPreviewKeyEvent {event ->
+                                        if(event.nativeKeyEvent.keyCode!=AndroidKey.KEYCODE_DPAD_UP) false else {
+                                            if(event.type==KeyEventType.KeyDown) {
+                                                val above=if(seekable&&duration>0)timelineFocus else backFocus
+                                                above.requestFocus()
+                                            }
+                                            true
                                         }
-                                        true
-                                    }
-                                }.tvPlayerFocus()
-                            if(episodes.size>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.testTag("player-previous-episode").focusProperties {left=FocusRequester.Cancel}.then(buttonModifier()),onClick={interact();onEpisode(episodeIndex-1)}) {Icon(Icons.Rounded.SkipPrevious,appText(R.string.player_previous_episode))}
-                            IconButton(modifier=Modifier.focusProperties {if(episodeIndex<=0)left=FocusRequester.Cancel}.then(buttonModifier()),enabled=seekable,onClick={interact();seek(-1)}) {Icon(Icons.Rounded.Replay10,appText(R.string.player_seek_back_ten))}
-                            IconButton(onClick={interact();player()?.let {if(it.playWhenReady)it.pause() else it.play()}},modifier=Modifier.size(width=52.dp,height=48.dp).testTag("player-play").then(buttonModifier(playFocus))) {Icon(if(playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,if(playing) appText(R.string.player_pause) else appText(R.string.player_play),Modifier.size(24.dp))}
-                            IconButton(modifier=buttonModifier(),enabled=seekable,onClick={interact();seek(1)}) {Icon(Icons.Rounded.Forward10,appText(R.string.player_seek_forward_ten))}
-                            if(episodes.size>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodes.lastIndex,modifier=Modifier.testTag("player-next-episode").then(buttonModifier()),onClick={interact();onEpisode(episodeIndex+1)}) {Icon(Icons.Rounded.SkipNext,appText(R.string.player_next_episode))}
+                                    }.tvPlayerFocus()
+                                if(episodes.size>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.testTag("player-previous-episode").focusProperties {left=FocusRequester.Cancel}.then(buttonModifier()),onClick={interact();onEpisode(episodeIndex-1)}) {Icon(Icons.Rounded.SkipPrevious,appText(R.string.player_previous_episode))}
+                                IconButton(modifier=Modifier.focusProperties {if(episodeIndex<=0)left=FocusRequester.Cancel}.then(buttonModifier()),enabled=seekable,onClick={interact();seek(-1)}) {Icon(Icons.Rounded.Replay10,appText(R.string.player_seek_back_ten))}
+                                IconButton(onClick={interact();player()?.let {if(it.playWhenReady)it.pause() else it.play()}},modifier=Modifier.size(width=52.dp,height=48.dp).testTag("player-play").then(buttonModifier(playFocus))) {Icon(if(playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,if(playing) appText(R.string.player_pause) else appText(R.string.player_play),Modifier.size(24.dp))}
+                                IconButton(modifier=buttonModifier(),enabled=seekable,onClick={interact();seek(1)}) {Icon(Icons.Rounded.Forward10,appText(R.string.player_seek_forward_ten))}
+                                if(episodes.size>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodes.lastIndex,modifier=Modifier.testTag("player-next-episode").then(buttonModifier()),onClick={interact();onEpisode(episodeIndex+1)}) {Icon(Icons.Rounded.SkipNext,appText(R.string.player_next_episode))}
+                            }
+                            val hasEpisodes = episodes.size > 1
+                            val menu = remember(hasEpisodes) {
+                                listOfNotNull(episodesFocus.takeIf { hasEpisodes }, tracksFocus, audioFocus, videoFocus)
+                            }
+                            val selected = menu.indexOf(lastFocused)
+                            val outline = if (selected >= 0) {
+                                animateFloatAsState(
+                                    selected.toFloat(),
+                                    tween(140, easing = CubicBezierEasing(.333f, .667f, .667f, 1f)),
+                                    label = "Player menu focus",
+                                )
+                            } else null
+                            Row(Modifier.drawBehind {
+                                if (outline != null) {
+                                    val offset = (52.dp.roundToPx() + 4.dp.roundToPx()) * outline.value
+                                    val stroke = 2.dp.toPx()
+                                    val radius = CornerRadius(14.dp.toPx())
+                                    val side = size.height
+                                    drawRoundRect(Color(0x17FFFFFF), Offset(offset, 0f), Size(side, side), radius)
+                                    drawRoundRect(Color(0xFFF4F4FA), Offset(offset + stroke/2, stroke/2),
+                                        Size(side - stroke, side - stroke), radius, style = Stroke(stroke))
+                                }
+                            }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                @Composable fun menuAction(target: FocusRequester, tag: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, label: Int, action: () -> Unit) {
+                                    val index = menu.indexOf(target)
+                                    PlayerMenuButton(icon, appText(label),
+                                        Modifier.size(52.dp).testTag(tag).then(controlFocus(target)).focusProperties {
+                                            up = if (seekable && duration > 0) timelineFocus else backFocus
+                                            down = playFocus
+                                            menu.getOrNull(index - 1)?.let { left = it }
+                                            right = menu.getOrNull(index + 1) ?: FocusRequester.Cancel
+                                        }) { interact(); openPanel(target, action) }
+                                }
+                                if (hasEpisodes) menuAction(episodesFocus, "player-episodes", Icons.Outlined.List, R.string.player_choose_episode, onEpisodes)
+                                menuAction(tracksFocus, "player-tracks", null, R.string.player_subtitles, onTracks)
+                                menuAction(audioFocus, "player-audio", Icons.Outlined.VolumeUp, R.string.player_audio_short, onAudio)
+                                menuAction(videoFocus, "player-video", Icons.Outlined.Settings, R.string.player_video_settings, onVideo)
+                            }
                         }
                     }
                 }
@@ -384,22 +389,22 @@ import kotlinx.coroutines.delay
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val color = when {
-        focused -> PlayerMint
+        focused -> Color(0xFFF6F6FC)
         hovered -> Color(0x99F4F4FA)
         else -> Color.Transparent
     }
-    return BorderStroke(1.dp, color)
+    return BorderStroke(2.dp, color)
 }
 
-/** Draw inside the 48 dp target so the single focus outline cannot be clipped. */
+/** Transport focus extends slightly beyond the target, leaving the icons anchored. */
 @Composable private fun Modifier.tvPlayerFocus():Modifier {
     var focused by remember {mutableStateOf(false)}
     return this.onFocusChanged {focused=it.isFocused}.drawBehind {
         if (focused) {
-            val inset=2.dp.toPx()
-            val origin=Offset(inset,inset)
-            val bounds=Size(size.width-2*inset,size.height-2*inset)
-            val radius=CornerRadius(11.dp.toPx())
+            val side = 56.dp.toPx()
+            val origin = Offset((size.width - side) / 2, (size.height - side) / 2)
+            val bounds = Size(side, side)
+            val radius = CornerRadius(14.dp.toPx())
             drawRoundRect(Color(0xFF2A303A).copy(alpha = .4f),origin,bounds,radius)
             drawRoundRect(Color(0xFFF4F4FA),origin,bounds,radius,style=Stroke(1.5.dp.toPx()))
         }

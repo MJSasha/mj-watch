@@ -56,6 +56,17 @@ class TvPlaybackStateTest {
         s.discontinuity();assertFalse(update(90_000));assertEquals(5000L,s.nextElapsed)
         assertTrue(update(95_000));assertFalse(update(99_000))
     }
+    @Test fun switchingOnAutoNextStartsAFreshCountdown() {
+        val state = TvPlaybackState()
+        fun update(at: Long, auto: Boolean) = state.update(at, 100_000, true, null, true, false, auto)
+        assertFalse(update(70_000, false))
+        assertFalse(update(85_000, false))
+        assertEquals("next", state.prompt)
+        assertEquals(0L, state.nextElapsed)
+        assertFalse(update(86_000, true))
+        assertFalse(update(95_999, true))
+        assertTrue(update(96_000, true))
+    }
     @Test fun stayCancelsCurrentTailVisitAndLastEpisodeNeverAdvances() {
         val s=TvPlaybackState()
         fun update(p:Long,hasNext:Boolean=true,auto:Boolean=true)=s.update(p,100_000,true,null,hasNext,false,auto)

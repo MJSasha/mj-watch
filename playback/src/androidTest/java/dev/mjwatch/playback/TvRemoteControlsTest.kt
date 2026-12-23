@@ -174,7 +174,7 @@ class TvRemoteControlsTest {
         val prompt=compose.onNodeWithTag("player-prompt")
             .assert(hasContentDescription(appText(R.string.player_next_episode)))
         compose.onNodeWithText(appText(R.string.player_next_episode), substring=true).assertDoesNotExist()
-        compose.onNodeWithText("10").assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.player_seconds, 10)).assertIsDisplayed()
         val normal=prompt.captureToImage().toPixelMap()
         prompt.performMouseInput { moveTo(center) }
         val hovered=prompt.captureToImage().toPixelMap()
@@ -256,7 +256,7 @@ class TvRemoteControlsTest {
         queue=listOf(queue.first().copy(openingStartMs=40_000,openingEndMs=90_000),queue.last())
         start(true)
         compose.onNodeWithContentDescription(SegmentKind.INTRO.action).assertIsDisplayed()
-        compose.onNodeWithText("5").assertIsDisplayed()
+        compose.onNodeWithText(appText(R.string.player_seconds, 5)).assertIsDisplayed()
         repeat(19) {
             compose.runOnIdle {clock+=250}
             compose.mainClock.advanceTimeBy(250)

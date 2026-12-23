@@ -17,7 +17,8 @@ internal class TvPlaybackState {
     var nextElapsed by mutableLongStateOf(0L)
         private set
     private var previousPosition: Long? = null
-    private var nextDismissed = false
+    var nextDismissed = false
+        private set
     val skip = SegmentSkipState()
     private var advancing = false
 
@@ -54,11 +55,11 @@ internal class TvPlaybackState {
             inTail && hasNext && !nextDismissed -> "next"
             else -> null
         }
-        if (nextPrompt != "next") nextElapsed = 0
+        if (!autoNext || nextPrompt != "next") nextElapsed = 0
         val delta = previousPosition?.let { (position - it).coerceAtLeast(0) } ?: 0
         // Seeking never counts as time watched; the Player discontinuity listener clears the sample.
-        if (!blocked && playing && prompt == "next" && nextPrompt == "next") nextElapsed += delta
-        previousPosition = if (blocked || !playing) null else position
+        if (autoNext && !blocked && playing && prompt == "next" && nextPrompt == "next") nextElapsed += delta
+        previousPosition = if (blocked || !playing || !autoNext) null else position
         prompt = nextPrompt
         if (!blocked && autoNext && nextPrompt == "next" && nextElapsed >= NextEpisodeDelayMs) {
             advancing = true; prompt = null; return true

@@ -232,9 +232,12 @@ class TvPlayerBehaviorTest {
             val playerLocation = IntArray(2).also(playerView::getLocationOnScreen)
             Assert.assertEquals("Sheet host uses the full viewport", playerView.width, window.decorView.width)
             Assert.assertTrue("Only the right side is covered", sheetLocation[0] > playerLocation[0])
-            Assert.assertEquals("Sheet right edge", playerLocation[0] + playerView.width, sheetLocation[0] + sheet.width)
-            Assert.assertEquals("Sheet top edge", playerLocation[1], sheetLocation[1])
-            Assert.assertEquals("Sheet bottom edge", playerLocation[1] + playerView.height, sheetLocation[1] + sheet.height)
+            val density = playerView.resources.displayMetrics.density
+            val right = (12 * density + .5f).toInt()
+            val vertical = (10 * density + .5f).toInt()
+            Assert.assertEquals("Sheet right edge", playerLocation[0] + playerView.width - right, sheetLocation[0] + sheet.width)
+            Assert.assertEquals("Sheet top edge", playerLocation[1] + vertical, sheetLocation[1])
+            Assert.assertEquals("Sheet bottom edge", playerLocation[1] + playerView.height - vertical, sheetLocation[1] + sheet.height)
             outside[0] = (playerLocation[0] + sheetLocation[0]) / 2
             outside[1] = playerLocation[1] + playerView.height / 2
         }
@@ -403,54 +406,299 @@ class TvPlayerBehaviorTest {
         }
     }
 
+    private fun evidence(name: String) {
+        compose.waitForIdle()
+        android.os.SystemClock.sleep(300)
+        val folder = java.io.File(instrumentation.targetContext.getExternalFilesDir(null), "player-states").apply { mkdirs() }
+        val image = instrumentation.uiAutomation.takeScreenshot()
+        java.io.File(folder, "$name.png").outputStream().use {
+            Assert.assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        image.recycle()
+    }
+
+    @Test fun settingsAndTransportFollowRemotePrototype() {
+        val a = launch(series = true, title = "Тихая орбита", label = "Demo.S01E04.mp4")
+        val player = field(a, "player") as Player
+        val prefs = a.getSharedPreferences("playback-preferences", 0)
+        val ok = KeyEvent.KEYCODE_DPAD_CENTER
+        val back = KeyEvent.KEYCODE_BACK
+        val right = KeyEvent.KEYCODE_DPAD_RIGHT
+        val left = KeyEvent.KEYCODE_DPAD_LEFT
+        val up = KeyEvent.KEYCODE_DPAD_UP
+        val down = KeyEvent.KEYCODE_DPAD_DOWN
+        fun focused(tag: String) {
+            compose.waitUntil(5000) { runCatching { compose.onNodeWithTag(tag).assertIsFocused(); true }.getOrDefault(false) }
+        }
+        fun selected(label: String) {
+            compose.waitUntil(5000) { compose.runOnUiThread {
+                (field(a,"panel") as? android.app.AlertDialog)?.listView?.selectedItem == label
+            } }
+        }
+        focused("player-prompt")
+        evidence("next-off")
+        key(back)
+        focused("player-play")
+        evidence("paused")
+        key(ok)
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Пауза").fetchSemanticsNodes().isNotEmpty() }
+        evidence("playing")
+        key(ok)
+        instrumentation.runOnMainSync { player.seekTo(2000) }
+        awaitReady(a)
+        key(up)
+        focused("player-timeline")
+        evidence("timeline")
+        key(right)
+        evidence("seek")
+        key(back)
+        key(up)
+        evidence("hidden")
+        key(down)
+        focused("player-play")
+        repeat(3) { key(right) }
+        focused("player-episodes")
+        key(right)
+        focused("player-tracks")
+        evidence("cc-focus")
+        key(ok)
+        evidence("subtitles")
+        key(ok)
+        selected("Стиль")
+        evidence("appearance")
+        listOf("Стиль" to "style", "Размер" to "size", "Положение" to "position").forEachIndexed { index, (title, file) ->
+            selectDialog(index)
+            evidence(file)
+            key(back)
+            selected(title)
+        }
+        key(back)
+        key(back)
+        focused("player-tracks")
+        evidence("cc-return")
+        key(right)
+        focused("player-audio")
+        evidence("audio-focus")
+        key(ok)
+        evidence("audio")
+        key(back)
+        focused("player-audio")
+        key(right)
+        focused("player-video")
+        evidence("video-focus")
+        key(ok)
+        selected("Скорость")
+        evidence("video")
+        selectDialog(0)
+        selected("0.5×")
+        evidence("speed")
+        key(back)
+        selected("Скорость")
+        selectDialog(1)
+        evidence("scale")
+        key(back)
+        selected("Масштаб")
+        selectDialog(4)
+        evidence("buffer")
+        key(back)
+        selected("Буфер")
+        selectDialog(3)
+        evidence("skip")
+        selectDialog(0)
+        evidence("start")
+        key(back)
+        selected("Начало автопропуска")
+        selectDialog(1)
+        evidence("countdown")
+        selectDialog(1)
+        selected("Время отсчёта")
+        Assert.assertEquals(10, prefs.getInt("auto-skip-seconds", 0))
+        key(back)
+        selected("Пропуск фрагментов")
+        selectDialog(2)
+        selected("Автопереход")
+        Assert.assertTrue(prefs.getBoolean("auto-next", false))
+        evidence("auto-on")
+        key(back)
+        focused("player-video")
+        evidence("video-return")
+        instrumentation.runOnMainSync {
+            Assert.assertFalse(player.playWhenReady)
+            Assert.assertEquals(2000L, player.currentPosition)
+        }
+        key(left)
+        focused("player-audio")
+        key(left)
+        focused("player-tracks")
+        key(left)
+        focused("player-episodes")
+    }
+
+    @Test fun countdownCancelStaysOnTheCurrentFile() {
+        val prefs = instrumentation.targetContext.getSharedPreferences("playback-preferences", 0)
+        prefs.edit().putBoolean("auto-next", true).commit()
+        val a = launch(series = true, title = "Тихая орбита", label = "Demo.S01E04.mp4")
+        compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("player-prompt").assertIsFocused(); true }.getOrDefault(false) }
+        val player = field(a, "player") as Player
+        instrumentation.runOnMainSync { player.play() }
+        compose.waitUntil(8000) { compose.mainClock.advanceTimeBy(250); compose.onAllNodesWithText("6 с").fetchSemanticsNodes().isNotEmpty() }
+        instrumentation.runOnMainSync { player.pause() }
+        key(KeyEvent.KEYCODE_DPAD_LEFT)
+        evidence("next")
+        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.onNodeWithTag("player-skip-cancel").assertIsFocused()
+        instrumentation.runOnMainSync { player.play() }
+        compose.waitUntil(6000) { compose.mainClock.advanceTimeBy(250); compose.onAllNodesWithText("3 с").fetchSemanticsNodes().isNotEmpty() }
+        instrumentation.runOnMainSync { player.pause() }
+        evidence("stay")
+        key(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNodeWithTag("player-prompt").assertDoesNotExist()
+        instrumentation.runOnMainSync {
+            Assert.assertEquals(1, field(a,"fileId"))
+            player.seekTo(player.duration - 500)
+            player.play()
+        }
+        compose.waitUntil(5000) { compose.runOnUiThread { player.playbackState == Player.STATE_ENDED } }
+        android.os.SystemClock.sleep(500)
+        instrumentation.runOnMainSync { Assert.assertEquals(1, field(a,"fileId")) }
+    }
+
     @Test fun episodeShelfChangesSeasonInPlaceAndKeepsRemoteFocus() {
         instrumentation.setInTouchMode(false)
         val context = instrumentation.targetContext
         val artwork = "android.resource://${context.packageName}/${dev.mjwatch.designsystem.R.drawable.demo_orbit}"
-        val queue = listOf(
-            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E01.mp4", 1, title = "Первый свет", still = artwork),
-            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E02.mp4", 2, title = "За проливом", still = artwork),
-            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E03.mp4", 3, title = "Берег", still = artwork),
-            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E04.mp4", 4, title = "Тихая вода", still = artwork),
-            PlaybackEpisode("asset:///demo.mp4", "Demo.S02E01.mp4", 5),
-        )
-        val a = launch(series = true, title = "Северный рейс", label = queue.first().path) {
+        val names = listOf("Первый свет", "За проливом", "Берег", "Тихая вода")
+        val queue = (1..14).map { n ->
+            PlaybackEpisode("asset:///demo.mp4", "Demo.S01E${n.toString().padStart(2, '0')}.mp4", n,
+                title = names.getOrNull(n-1) ?: "Серия $n", still = if (n == 7) null else artwork)
+        } + PlaybackEpisode("asset:///demo.mp4", "Demo.S02E04.mp4", 15)
+        val a = launch(series = true, title = "Тихая орбита", label = queue.first().path) {
             putExtra("episodes", PlaybackEpisode.encode(queue))
         }
-        compose.waitUntil(5000) { compose.onAllNodesWithTag("player-prompt").fetchSemanticsNodes().isNotEmpty() }
-        key(KeyEvent.KEYCODE_BACK)
-        val button = compose.onNodeWithTag("player-episodes")
-        focus(button)
-        key(KeyEvent.KEYCODE_DPAD_CENTER)
-        lateinit var dialog: android.app.AlertDialog
-        lateinit var grid: android.widget.GridView
+        val player = field(a, "player") as Player
+        val left = KeyEvent.KEYCODE_DPAD_LEFT
+        val right = KeyEvent.KEYCODE_DPAD_RIGHT
+        val up = KeyEvent.KEYCODE_DPAD_UP
+        val down = KeyEvent.KEYCODE_DPAD_DOWN
+        val ok = KeyEvent.KEYCODE_DPAD_CENTER
+        val back = KeyEvent.KEYCODE_BACK
+        fun panel() = field(a, "panel") as? android.app.AlertDialog
+        fun tagged(tag: String) = panel()?.window?.decorView?.findViewWithTag<View>(tag)
+        fun await(condition: () -> Boolean) = compose.waitUntil(5000) { compose.runOnUiThread(condition) }
+        fun onCard(index: Int) {
+            await {
+                val card = tagged("player-episode-$index") ?: return@await false
+                val bounds = android.graphics.Rect()
+                card.isFocused && card.getGlobalVisibleRect(bounds) && bounds.width() == card.width && bounds.height() == card.height
+            }
+        }
+        fun stillPaused() {
+            instrumentation.runOnMainSync {
+                Assert.assertFalse(player.playWhenReady)
+                Assert.assertEquals(2000L, player.currentPosition)
+                Assert.assertEquals(1, field(a,"fileId"))
+            }
+        }
+        fun focused(tag: String) {
+            compose.waitUntil(5000) { runCatching { compose.onNodeWithTag(tag).assertIsFocused(); true }.getOrDefault(false) }
+        }
+        focused("player-prompt")
+        key(back)
+        focused("player-play")
+        repeat(3) { key(right) }
+        focused("player-episodes")
+        evidence("episodes-focus")
+        key(ok)
+        onCard(0)
+        evidence("current")
+        val original = compose.runOnUiThread { panel() }
+        key(left)
+        onCard(0)
+        key(right)
+        onCard(1)
         instrumentation.runOnMainSync {
-            dialog = field(a, "panel") as android.app.AlertDialog
-            grid = checkNotNull(dialog.findViewById(android.R.id.list))
+            val current = requireNotNull(tagged("player-episode-0"))
+            Assert.assertTrue(current.isSelected && current.contentDescription.contains("Сейчас"))
+            Assert.assertTrue(current.findViewWithTag<View>("player-episode-progress").isShown)
+            Assert.assertFalse(requireNotNull(tagged("player-episode-1")).isSelected)
         }
-        compose.waitUntil(5000) {
-            var ready = false
-            instrumentation.runOnMainSync { ready = grid.hasFocus() && grid.selectedItemPosition == 0 }
-            ready
-        }
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
-        instrumentation.runOnMainSync { Assert.assertEquals(1, grid.selectedItemPosition) }
-        val evidence = java.io.File(context.getExternalFilesDir(null), "player-menus-native").apply { mkdirs() }
-        val device = UiDevice.getInstance(instrumentation)
-        device.waitForIdle()
-        android.os.SystemClock.sleep(300)
-        Assert.assertTrue(device.takeScreenshot(java.io.File(evidence, "tv-episodes.png")))
-        key(KeyEvent.KEYCODE_DPAD_UP)
-        key(KeyEvent.KEYCODE_DPAD_RIGHT)
+        evidence("carousel")
+        repeat(12) { key(right) }
+        onCard(13)
+        key(right)
+        onCard(13)
+        evidence("last")
+        repeat(13) { key(left) }
+        onCard(0)
+        evidence("first-again")
+        key(up)
+        await { tagged("player-season-0")?.isFocused == true }
+        evidence("season")
+        key(right)
+        await { tagged("player-season-1")?.isSelected == true }
+        key(down)
+        await { panel()?.findViewById<View>(android.R.id.list)?.hasFocus() == true }
+        evidence("no-stills")
+        key(up)
+        key(right)
+        await { tagged("player-episodes-close")?.isFocused == true }
+        evidence("close")
+        // A list with no focus must not keep a second remote outline under the close button.
         instrumentation.runOnMainSync {
-            Assert.assertSame(dialog, field(a, "panel"))
-            Assert.assertEquals(1, grid.count)
-            Assert.assertEquals(1, field(a, "fileId"))
+            val grid = requireNotNull(panel()?.findViewById<android.widget.GridView>(android.R.id.list))
+            val bounds = grid.selector.bounds
+            val bitmap = android.graphics.Bitmap.createBitmap(grid.width, grid.height, android.graphics.Bitmap.Config.ARGB_8888)
+            grid.selector.draw(android.graphics.Canvas(bitmap))
+            Assert.assertEquals(0, bitmap.getPixel(bounds.centerX(), bounds.top + 1))
+            bitmap.recycle()
         }
-        key(KeyEvent.KEYCODE_DPAD_DOWN)
-        instrumentation.runOnMainSync { Assert.assertTrue(grid.hasFocus()) }
-        key(KeyEvent.KEYCODE_BACK)
-        compose.waitUntil(5000) { runCatching { button.assertIsFocused(); true }.getOrDefault(false) }
+        key(left)
+        key(left)
+        key(down)
+        onCard(0)
+        Assert.assertSame(original, compose.runOnUiThread { panel() })
+        stillPaused()
+        key(back)
+        focused("player-episodes")
+        key(ok)
+        onCard(0)
+        key(up)
+        key(right)
+        key(right)
+        await { tagged("player-episodes-close")?.isFocused == true }
+        key(ok)
+        focused("player-episodes")
+        stillPaused()
+        key(ok)
+        onCard(0)
+        repeat(10) { key(right) }
+        onCard(10)
+        stillPaused()
+        key(ok)
+        await { panel() == null && field(a,"fileId") == 11 && a.firstFrameSeen && player.isPlaying }
+        instrumentation.runOnMainSync { player.pause() }
+        evidence("episode-11")
+        focused("player-prompt")
+        key(back)
+        repeat(3) { key(right) }
+        focused("player-episodes")
+        key(ok)
+        onCard(10)
+        evidence("reopened")
+        key(up)
+        key(right)
+        key(down)
+        key(ok)
+        await { panel() == null && field(a,"fileId") == 15 && a.firstFrameSeen && player.isPlaying }
+        instrumentation.runOnMainSync { player.pause() }
+        focused("player-play")
+        repeat(2) { key(right) }
+        focused("player-episodes")
+        key(ok)
+        await { panel()?.findViewById<View>(android.R.id.list)?.hasFocus() == true }
+        evidence("no-stills-current")
+        key(back)
+        focused("player-episodes")
     }
 
     @Test fun approvedDesignSemanticsTargetsAndFocusEvidenceWithRealVideo() {
@@ -472,9 +720,7 @@ class TvPlayerBehaviorTest {
             val node=compose.onNodeWithContentDescription(label)
             try {node.assertExists().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)}
             catch(e:AssertionError) {throw AssertionError("Target: $label",e)}
-            if (label !in listOf("Субтитры", "Звук")) {
-                compose.onAllNodesWithText(label,useUnmergedTree=true).assertCountEquals(0)
-            }
+            compose.onAllNodesWithText(label,useUnmergedTree=true).assertCountEquals(0)
         }
         compose.onNodeWithTag("player-previous-episode").assertIsNotEnabled()
         focus(compose.onNodeWithTag("player-play"))

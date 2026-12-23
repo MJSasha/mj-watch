@@ -2,7 +2,6 @@ package dev.mjwatch.playback
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,7 +29,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,7 +99,7 @@ private fun SplashContent(
             )
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
-            Color(0x44090C15), Color(0x66090C15), Color(0xF0090C15),
+            Color(0x45090C15), Color(0x66090C15), Color(0xF0090C15),
         ))))
 
         val short = maxHeight < 400.dp
@@ -118,7 +119,7 @@ private fun SplashContent(
             ) {
                 Box(
                     Modifier.widthIn(max = 720.dp).fillMaxWidth(0.83f)
-                        .heightIn(max = if (short) 101.dp else 164.dp),
+                        .heightIn(max = if (short) 138.dp else 164.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (artwork?.logo != null) {
@@ -142,9 +143,11 @@ private fun SplashContent(
                         displayTitle,
                         modifier = progressFill,
                         color = Color.White,
-                        fontSize = if (short) 36.sp else 56.sp,
-                        lineHeight = if (short) 38.sp else 60.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontFamily = remember { FontFamily(Font(R.font.lora_italic, style = FontStyle.Italic)) },
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 54.sp,
+                        letterSpacing = 0.sp,
+                        lineHeight = 69.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -162,19 +165,17 @@ private fun SplashContent(
 private fun Modifier.titleProgress(loading:Boolean, progress:Float?): Modifier {
     if (!loading) return this
     val fill = animateFloatAsState(progress ?: 0f, tween(200), label = "Title progress")
-    val motion = rememberInfiniteTransition(label = "Title illumination")
-    val glow = motion.animateFloat(
-        .38f, .55f, infiniteRepeatable(tween(1_200), RepeatMode.Reverse), label = "Title glow",
-    )
-    val sweep = if (progress == null) motion.animateFloat(
-        -.25f, 1.25f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "Title sweep",
-    ) else null
+    val sweep = if (progress == null) {
+        rememberInfiniteTransition(label = "Title illumination").animateFloat(
+            -.25f, 1.25f, infiniteRepeatable(tween(2_400, easing = LinearEasing)), label = "Title sweep",
+        )
+    } else null
     val base = remember { Paint() }
     val mask = remember { Paint() }
     return drawWithContent {
         val bounds = Rect(0f, 0f, size.width, size.height)
         drawIntoCanvas { canvas ->
-            base.alpha = glow.value
+            base.alpha = .45f
             canvas.saveLayer(bounds, base)
             drawContent()
             canvas.restore()

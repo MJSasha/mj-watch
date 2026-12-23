@@ -2,19 +2,26 @@ package dev.mjwatch.playback
 
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.accessibility.CaptioningManager
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.media3.common.Player
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import dev.mjwatch.core.appText
+import kotlin.math.roundToInt
 
 internal enum class SubtitleStyle(val label: Int) {
     STANDARD(R.string.player_subtitle_standard),
@@ -128,7 +135,7 @@ internal fun expressiveCue(cue: Cue): Cue {
 private fun SubtitleView.applyAppearance(style: SubtitleStyle, size: Float, bottom: Float) {
     if (style == SubtitleStyle.STANDARD) setUserDefaultStyle() else setStyle(style.captionStyle())
     if (size == 1f) setUserDefaultTextSize() else {
-        val captioning = context.getSystemService(android.view.accessibility.CaptioningManager::class.java)
+        val captioning = context.getSystemService(CaptioningManager::class.java)
         val systemScale = if (captioning?.isEnabled == true) captioning.fontScale else 1f
         setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * size * systemScale)
     }
@@ -136,15 +143,58 @@ private fun SubtitleView.applyAppearance(style: SubtitleStyle, size: Float, bott
 }
 
 internal data class SubtitleAppearancePreview(val style: SubtitleStyle, val size: Float, val bottom: Float) {
-    fun createView(context: android.content.Context) = SubtitleView(context).apply {
-        contentDescription = dev.mjwatch.core.appText(R.string.player_subtitle_preview)
-        applyAppearance(style, this@SubtitleAppearancePreview.size, this@SubtitleAppearancePreview.bottom)
-        val text = dev.mjwatch.core.appText(R.string.player_subtitle_preview_line)
-        val sample = if (style == SubtitleStyle.EXPRESSIVE) SpannableString(text).apply {
-            setSpan(StyleSpan(Typeface.BOLD), 0, text.indexOf(' ').takeIf { it > 0 } ?: text.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        } else text
-        val cue = Cue.Builder().setText(sample).build()
-        setCues(listOf(if (style == SubtitleStyle.EXPRESSIVE) expressiveCue(cue) else cue))
+    fun createView(context: android.content.Context, tv: Boolean): View {
+        val text = appText(R.string.player_subtitle_preview_line)
+        val description = appText(R.string.player_subtitle_preview)
+        val captioning = context.getSystemService(CaptioningManager::class.java)
+        val captioningEnabled = captioning?.isEnabled == true
+        val baseSize = if (tv) 28f else 20f
+        val bottomFraction = if (tv) bottom else bottom + .017f
+        if (style == SubtitleStyle.STANDARD && !captioningEnabled) {
+            val density = context.resources.displayMetrics.density
+            val caption = TextView(context).apply {
+                this.text = text
+                textSize = baseSize * size
+                setTextColor(if (tv) Color.WHITE else 0xFFF6F7FA.toInt())
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                val horizontal = (density * 5).roundToInt()
+                val vertical = (density * 3).roundToInt()
+                setPadding(horizontal, vertical, horizontal, vertical)
+                background = GradientDrawable().apply {
+                    setColor(if (tv) Color.BLACK else 0xCC000000.toInt())
+                    cornerRadius = if (tv) 0f else density * 3
+                }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            return FrameLayout(context).apply {
+                contentDescription = description
+                addView(caption, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
+                ))
+                addOnLayoutChangeListener { _, _, top, _, end, _, oldTop, _, oldEnd ->
+                    val height = end - top
+                    if (height != oldEnd - oldTop) {
+                        val params = caption.layoutParams as FrameLayout.LayoutParams
+                        params.bottomMargin = (height * bottomFraction).roundToInt()
+                        caption.layoutParams = params
+                    }
+                }
+            }
+        }
+        return SubtitleView(context).apply {
+            contentDescription = description
+            applyAppearance(style, size, bottomFraction)
+            val fontScale = if (captioningEnabled) captioning?.fontScale ?: 1f else 1f
+            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, baseSize * size * fontScale)
+            val sample = if (style == SubtitleStyle.EXPRESSIVE) SpannableString(text).apply {
+                setSpan(StyleSpan(Typeface.BOLD), 0, text.indexOf(' ').takeIf { it > 0 } ?: text.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else text
+            val cue = Cue.Builder().setText(sample).build()
+            setCues(listOf(if (style == SubtitleStyle.EXPRESSIVE) expressiveCue(cue) else cue))
+        }
     }
 }

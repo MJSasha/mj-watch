@@ -120,6 +120,7 @@ class PlaybackActivity : ComponentActivity() {
         intent.getStringExtra(PlaybackQueue.EXTRA)?.let {PlaybackQueue.open(cacheDir,it)}
     }
     private var episodes by androidx.compose.runtime.mutableStateOf(emptyList<PlaybackEpisode>())
+    private val tvPlayback = TvPlaybackState()
     private var episodeIndex by androidx.compose.runtime.mutableIntStateOf(-1)
     private var startupJob:Job?=null
     private var episodeLoad:Job?=null
@@ -222,7 +223,7 @@ class PlaybackActivity : ComponentActivity() {
         root.addView(view,FrameLayout.LayoutParams(-1,-1))
         view.useController=false
         overlay=androidx.compose.ui.platform.ComposeView(this).apply {setContent {
-            PlayerControls(player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks(C.TRACK_TYPE_TEXT)},onAudio={tracks(C.TRACK_TYPE_AUDIO)},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip,skipSegments=if(partyState==null)skipSegments else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
+            PlayerControls(tvState=tvPlayback,player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks(C.TRACK_TYPE_TEXT)},onAudio={tracks(C.TRACK_TYPE_AUDIO)},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip,skipSegments=if(partyState==null)skipSegments else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
                 torrentStats,streamBytesPerSecond,intent.getIntExtra("trackerSeeders",-1).takeIf {it>=0},streamBytesReceived),progress=startupProgress)
         }}
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
@@ -408,7 +409,7 @@ class PlaybackActivity : ComponentActivity() {
                             return
                         }
                         save(true)
-                        if (player.playWhenReady && episodeIndex in 0 until episodes.lastIndex &&
+                        if (player.playWhenReady && !tvPlayback.nextDismissed && episodeIndex in 0 until episodes.lastIndex &&
                             preferences.getBoolean("auto-next", true)
                         ) {
                             // Leave the listener callback before replacing the current media item.
@@ -1271,13 +1272,13 @@ class PlaybackActivity : ComponentActivity() {
             if (hasParty) add(PlaybackMenuRow(appText(R.string.player_watch_party), Icons.Outlined.Group, opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_speed),Icons.Outlined.Speed,formatPlaybackSpeed(partyState?.speed ?: player.playbackParameters.speed),opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_scaling),Icons.Outlined.AspectRatio,fitLabels.getOrNull(fitModes.indexOf(view.resizeMode)),opensMenu=true))
-            add(PlaybackMenuRow(appText(R.string.player_autoplay_next_episode),Icons.Outlined.SkipNext,if(autoNext)appText(R.string.player_on_short) else appText(R.string.player_off_short),selected=autoNext))
+            add(PlaybackMenuRow(appText(R.string.player_autoplay_next_episode),Icons.Outlined.SkipNext,selected=autoNext,toggle=true))
             add(PlaybackMenuRow(appText(R.string.player_skip_segments),Icons.Outlined.FastForward,opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_buffer),Icons.Outlined.Storage,preferences.getInt("buffer-mib", 0).let { if (it == 0) appText(R.string.player_auto) else appText(R.string.player_buffer_mib, it) },opensMenu=true))
             if(heights.size>1)add(PlaybackMenuRow(appText(R.string.player_quality),Icons.Outlined.HighQuality,
                 if(heightLimit==Int.MAX_VALUE)appText(R.string.player_auto) else appText(R.string.player_maximum_resolution, heightLimit),opensMenu=true))
         }
-        showPlaybackMenu(appText(R.string.player_video_short),rows,selection=selection) {which,_ ->
+        showPlaybackMenu(appText(R.string.player_video_short),rows,selection=selection) {which,checked ->
             val returnToVideo = { videoSettings(which) }
             if (hasParty && which == 0) {
                 showPartyMenu()
@@ -1301,8 +1302,7 @@ class PlaybackActivity : ComponentActivity() {
                 preferences.edit().putInt("resize-mode",view.resizeMode).apply()
             }
             2 -> {
-                preferences.edit().putBoolean("auto-next", !autoNext).apply()
-                returnToVideo()
+                preferences.edit().putBoolean("auto-next", checked).apply()
             }
             3 -> showSkipSettings(preferences)
             4 -> {
@@ -1548,6 +1548,7 @@ class PlaybackActivity : ComponentActivity() {
                 if (mobile) overlay.requestFocus()
             }
         }
+        previous?.window?.setWindowAnimations(0)
         previous?.dismiss()
         dialog.show()
     }

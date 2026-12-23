@@ -184,7 +184,7 @@ internal fun PlaybackStatusOverlay(
                             style = MaterialTheme.typography.bodyMedium)
                     } else {
                         Text("≈${(progress.fraction * 100f).roundToInt()}%", color = foreground,
-                            fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                         progress.remainingSeconds?.let { seconds ->
                             Text(appText(R.string.player_loading_eta, seconds), color = foreground,
                                 style = MaterialTheme.typography.bodyMedium)

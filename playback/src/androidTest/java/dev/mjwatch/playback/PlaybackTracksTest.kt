@@ -33,15 +33,19 @@ class PlaybackTracksTest {
     @get:Rule val compose = createComposeRule()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
-    @Test fun subtitlesMenuSelectsExactTrackAndCanTurnItOff() {
-        instrumentation.setInTouchMode(false)
+    @Test fun subtitlesMenuSelectsExactTrackAndCanTurnItOff() = checkTracks(mobile = false)
+
+    @Test fun phoneCanSwitchAndDisableSubtitles() = checkTracks(mobile = true)
+
+    private fun checkTracks(mobile: Boolean) {
+        instrumentation.setInTouchMode(mobile)
         val context = instrumentation.targetContext
         val preferences = context.getSharedPreferences("playback-preferences", 0)
         preferences.edit().remove("subtitle-style").commit()
         val subtitle = File.createTempFile("tracks-test", ".vtt", context.cacheDir)
         try {
             subtitle.writeText("WEBVTT\n\n00:00.000 --> 00:09.000\nPlease <b>stop</b>.\n")
-            val intent = Intent(context, PlaybackActivity::class.java).putExtra("mobile", false)
+            val intent = Intent(context, PlaybackActivity::class.java).putExtra("mobile", mobile)
                 .putExtra("path", "demo.mp4").putExtra("uri", "asset:///demo.mp4")
             ActivityScenario.launch<PlaybackActivity>(intent).use { scenario ->
                 lateinit var activity: PlaybackActivity
@@ -57,7 +61,8 @@ class PlaybackTracksTest {
                     await { panelField.get(activity) == null && activity.hasWindowFocus() }
                     val tracksControls = compose.onAllNodesWithTag("player-tracks")
                     if (tracksControls.fetchSemanticsNodes().isEmpty()) {
-                        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+                        if (mobile) compose.onNodeWithTag("player-gestures").performSemanticsAction(SemanticsActions.OnClick)
+                        else instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
                     }
                     compose.waitUntil(10_000) { tracksControls.fetchSemanticsNodes().isNotEmpty() }
                 }
@@ -112,7 +117,7 @@ class PlaybackTracksTest {
                 choose("Subtitle Alpha")
                 await { player.selectedSubtitleLabel() == "Subtitle Alpha" }
                 openTracks()
-                await {
+                if (!mobile) await {
                     val list = (panelField.get(activity) as AlertDialog).listView
                     list.hasFocus() && list.selectedItemPosition == rowFor(list, "Subtitle Alpha")
                 }

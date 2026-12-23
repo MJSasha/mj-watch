@@ -34,7 +34,7 @@ internal fun PlayerTimeLabel(
     modifier: Modifier,
     color: Color = Color.Unspecified,
 ) {
-    val style = LocalTextStyle.current.copy(fontSize = 12.sp, fontFeatureSettings = "tnum")
+    val style = LocalTextStyle.current.copy(fontSize = 12.sp, lineHeight = 15.sp, letterSpacing = 0.sp, fontFeatureSettings = "tnum")
     val longest = playerTime(maxOf(time, otherTime)).map { if (it.isDigit()) '0' else it }.joinToString("")
     Box(Modifier.widthIn(min = 40.dp)) {
         Text(
@@ -77,7 +77,7 @@ internal fun PlayerTimelineTrack(
             val bufferedX = size.width * (bufferedPosition.toFloat() / duration)
             drawLine(Color(0xFFA7BBC9), start, Offset(bufferedX, y), thickness, StrokeCap.Round)
         }
-        if (x > 0f) drawLine(PlayerMint, start, thumb, thickness, StrokeCap.Round)
+        if (x > 0f) drawLine(Color(0xFF50E3C2), start, thumb, thickness, StrokeCap.Round)
 
         val markerHeight = 6.dp.toPx()
         for (segment in segments) {

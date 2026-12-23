@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,7 +38,11 @@ class PlaybackSplashArtworkUiTest {
     }
     @get:Rule(order=1) val compose=createEmptyComposeRule()
 
-    @Test fun artworkSplashStaysUntilFirstFrame() {
+    @Test fun artworkSplashStaysUntilFirstFrame() = checkSplash(withLogo = true)
+
+    @Test fun textProgressStaysUntilFirstFrame() = checkSplash(withLogo = false)
+
+    private fun checkSplash(withLogo: Boolean) {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
         runBlocking {
@@ -75,22 +80,37 @@ class PlaybackSplashArtworkUiTest {
         }
         context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("uri",server.url("/movie.mp4").toString()).putExtra("title","Тихая орбита")
-            .putExtra("artBackdrop",server.url("/backdrop.png").toString()).putExtra("artLogo",server.url("/logo.png").toString())
+            .putExtra("artBackdrop",server.url("/backdrop.png").toString()).apply { if (withLogo) putExtra("artLogo",server.url("/logo.png").toString()) }
             .putExtra("torrentHandle",hash).putExtra("fileId",1))
-        val logoDescription=hasContentDescription("Тихая орбита")
+        val logoDescription=if (withLogo) hasContentDescription("Тихая орбита") else hasText("Тихая орбита")
+        awaitNode(hasTestTag("playback-splash"))
         awaitNode(logoDescription)
         awaitNode(hasText("57 Мбит/с"))
         awaitNode(hasText("Сиды 12"))
         val cacheLabel=hasText("В кэше раздачи ",substring=true)
         awaitNode(cacheLabel)
+        fun capture(name: String) {
+            val directory = java.io.File(context.getExternalFilesDir(null), "mobile-player-design/phone").apply { mkdirs() }
+            java.io.File(directory, (if (withLogo) "logo-" else "") + "$name.png").outputStream().use {
+                val bitmap = instrumentation.uiAutomation.takeScreenshot()
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                bitmap.recycle()
+            }
+        }
+        compose.waitForIdle()
+        Thread.sleep(200)
+        capture("loading")
         val initialCache=compose.onNode(cacheLabel).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         keepFillingCache.set(true)
         awaitNode(cacheLabel and !hasText(initialCache))
         awaitNode(matchesText(Regex("≈[1-9][0-9]*%")))
         awaitNode(matchesText(Regex("≈ [0-9]+ с")))
+        compose.mainClock.advanceTimeBy(250)
+        Thread.sleep(250)
+        capture("estimated")
         releaseVideo.countDown()
         compose.waitUntil(20_000) {
-            compose.onAllNodes(logoDescription).fetchSemanticsNodes(atLeastOneRootRequired=false).isEmpty()
+            compose.onAllNodes(hasTestTag("playback-splash")).fetchSemanticsNodes(atLeastOneRootRequired=false).isEmpty()
         }
         if(InstrumentationRegistry.getArguments().getString("capturePlaybackPreview")=="true") Thread.sleep(4500)
     }

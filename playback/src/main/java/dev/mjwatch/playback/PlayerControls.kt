@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.FastForward
@@ -51,6 +50,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,11 +67,16 @@ private data class TapSeekFeedback(val forward: Boolean, val distanceMs: Long, v
     val seconds get() = distanceMs / 1000
 }
 
+private val shade = listOf(0x9D, 0x84, 0x6B, 0x52, 0x3E, 0x30, 0x22, 0x15, 0x07)
+    .map { Color.Black.copy(alpha = it / 255f) }
+internal val PlayerTopShade = Brush.verticalGradient(shade)
+internal val PlayerBottomShade = Brush.verticalGradient(shade.reversed())
+
 internal val PlayerMint=Color(0xFF31F5C8)
-@Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={},partyLabel:String?=null,onAudio:()->Unit=onTracks) {
+@Composable internal fun PlayerControls(player:()->Player?,title:String,visible:Boolean,mobile:Boolean,keepVisible:Boolean,status:PlaybackStatus?,onRetry:()->Unit,onVisibility:(Boolean)->Unit,onBack:()->Unit,onTracks:()->Unit,onPip:()->Unit,episodeCount:Int=0,episodeIndex:Int=-1,episodeLabel:String="",onEpisode:(Int)->Unit={},episodes:List<PlaybackEpisode> = emptyList(),externalPanel:Boolean=false,onTvBackHandler:((()->Unit)?)->Unit={},onVideo:()->Unit={},mediaInteraction:Int=0,beforeFirstFrame:Boolean=false,artwork:PlaybackArtwork?=null,metrics:PlaybackLoadingMetrics?=null,progress:StartupLoadingProgress?=null,skipSegments:List<SkipSegment> = emptyList(),advanceAfterCredits:(Boolean)->Boolean={false},onEpisodes:()->Unit={},partyLabel:String?=null,onAudio:()->Unit=onTracks,tvState:TvPlaybackState?=null) {
     val startup=status.takeIf {beforeFirstFrame}
     if(!mobile) {
-        TvPlayerControls(player,title,visible,keepVisible,status,onRetry,onVisibility,onBack,onTracks,onVideo,episodes,episodeIndex,onEpisode,externalPanel,onTvBackHandler,mediaInteraction,startup=startup,artwork=artwork,metrics=metrics,progress=progress,skipSegments=skipSegments,advanceAfterCredits=advanceAfterCredits,episodeLabel=episodeLabel,onEpisodes=onEpisodes,partyLabel=partyLabel,onAudio=onAudio)
+        TvPlayerControls(player,title,visible,keepVisible,status,onRetry,onVisibility,onBack,onTracks,onVideo,episodes,episodeIndex,onEpisode,externalPanel,onTvBackHandler,mediaInteraction,startup=startup,artwork=artwork,metrics=metrics,progress=progress,skipSegments=skipSegments,advanceAfterCredits=advanceAfterCredits,episodeLabel=episodeLabel,onEpisodes=onEpisodes,partyLabel=partyLabel,onAudio=onAudio,tvState=tvState)
         return
     }
     val splash=updateTransition(startup,label="Playback splash")
@@ -103,6 +108,10 @@ internal val PlayerMint=Color(0xFF31F5C8)
     DisposableEffect(player(),skip) {
         val p=player()
         val listener=object:Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                playing = playWhenReady
+            }
+
             override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int) {
                 skip.discontinuity()
             }
@@ -156,7 +165,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                 }
             })
             if(!splashBlocking) PlayerChrome(visible,Modifier.align(Alignment.TopCenter).alpha(if (externalPanel) 0f else 1f)) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(Brush.verticalGradient(0f to Color(0xAA000000),.45f to Color(0x44000000),1f to Color.Transparent)))
+                Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(PlayerTopShade))
                 Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).statusBarsPadding().padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}
                     PlayerHeader(title,episodeLabel,Modifier.weight(1f),partyLabel)
@@ -169,10 +178,10 @@ internal val PlayerMint=Color(0xFF31F5C8)
             }
             if(!splashBlocking) PlayerChrome(visible && ready,Modifier.align(Alignment.BottomCenter).alpha(if (externalPanel) 0f else 1f)) {
                 Box(contentAlignment=Alignment.BottomCenter) {
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(.38f).background(Brush.verticalGradient(0f to Color.Transparent,.55f to Color(0x44000000),1f to Color(0xAA000000))))
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(.38f).background(PlayerBottomShade))
                     Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navigationBarsPadding()
-                        .onSizeChanged { footerHeight = it.height }.padding(horizontal=28.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Row(Modifier.fillMaxWidth().testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                        .onSizeChanged { footerHeight = it.height }.padding(vertical=20.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal=28.dp).testTag("player-time-row"),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
                             PlayerTimeLabel(position, duration, Modifier.testTag("player-position"))
                             Slider(
                                 value=position.toFloat().coerceIn(0f,duration.coerceAtLeast(1).toFloat()),
@@ -187,7 +196,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                             )
                             PlayerTimeLabel(duration, position, Modifier.testTag("player-duration"), Color(0xFFB6BACD))
                         }
-                        FlowRow(Modifier.fillMaxWidth().testTag("player-controls-actions"),horizontalArrangement=Arrangement.SpaceBetween,verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
+                        FlowRow(Modifier.fillMaxWidth().padding(start=28.dp, end=24.dp).testTag("player-controls-actions"),horizontalArrangement=Arrangement.SpaceBetween,verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
                             FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp),itemVerticalAlignment=Alignment.CenterVertically) {
                             if(episodeCount>1) IconButton(enabled=episodeIndex>0,modifier=Modifier.size(48.dp).testTag("player-previous-episode").playerFocus(),onClick={touch {onEpisode(episodeIndex-1)}}) {Icon(Icons.Rounded.SkipPrevious,appText(R.string.player_previous_episode))}
                             IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch {player()?.seekBack()}}) {Icon(Icons.Rounded.Replay10,appText(R.string.player_seek_back_ten))}
@@ -195,34 +204,19 @@ internal val PlayerMint=Color(0xFF31F5C8)
                             IconButton(modifier=Modifier.size(48.dp).playerFocus(),onClick={touch {player()?.seekForward()}}) {Icon(Icons.Rounded.Forward10,appText(R.string.player_seek_forward_ten))}
                             if(episodeCount>1) IconButton(enabled=episodeIndex>=0&&episodeIndex<episodeCount-1,modifier=Modifier.size(48.dp).testTag("player-next-episode").playerFocus(),onClick={touch {onEpisode(episodeIndex+1)}}) {Icon(Icons.Rounded.SkipNext,appText(R.string.player_next_episode))}
                             }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                itemVerticalAlignment = Alignment.CenterVertically,
-                            ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (episodeCount > 1) PlayerMenuButton(
-                                    Icons.Outlined.List, appText(R.string.player_episodes_short),
+                                    Icons.Outlined.List, appText(R.string.player_choose_episode),
                                     Modifier.testTag("player-episodes").playerFocus(),
-                                    stacked = true, description = appText(R.string.player_choose_episode),
                                 ) { touch(onEpisodes) }
-                                PlayerMenuButton(
-                                    Icons.Outlined.Subtitles, appText(R.string.player_subtitles),
-                                    Modifier.testTag("player-tracks").playerFocus(), stacked = true,
-                                ) { touch(onTracks) }
-                                PlayerMenuButton(
-                                    Icons.Outlined.VolumeUp, appText(R.string.player_audio_short),
-                                    Modifier.testTag("player-audio").playerFocus(), stacked = true,
-                                ) { touch(onAudio) }
-                                PlayerMenuButton(
-                                    Icons.Outlined.Settings, appText(R.string.player_video_short),
-                                    Modifier.testTag("player-video").playerFocus(),
-                                    stacked = true, description = appText(R.string.player_video_settings),
-                                ) { touch(onVideo) }
-                                PlayerMenuButton(
-                                    Icons.Outlined.PictureInPictureAlt, "",
-                                    Modifier.size(48.dp).playerFocus(),
-                                    description = appText(R.string.player_picture_in_picture),
-                                ) { touch(onPip) }
+                                PlayerMenuButton(null, appText(R.string.player_subtitles),
+                                    Modifier.testTag("player-tracks").playerFocus()) { touch(onTracks) }
+                                PlayerMenuButton(Icons.Outlined.VolumeUp, appText(R.string.player_audio_short),
+                                    Modifier.testTag("player-audio").playerFocus()) { touch(onAudio) }
+                                PlayerMenuButton(Icons.Outlined.Settings, appText(R.string.player_video_settings),
+                                    Modifier.testTag("player-video").playerFocus()) { touch(onVideo) }
+                                PlayerMenuButton(Icons.Outlined.PictureInPictureAlt, appText(R.string.player_picture_in_picture),
+                                    Modifier.playerFocus()) { touch(onPip) }
                             }
                         }
                     }
@@ -244,6 +238,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                     Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .navigationBarsPadding().padding(start=20.dp, end=20.dp, bottom=bottom),
                     skipModifier=Modifier.testTag("player-skip"),
+                    cancelModifier=Modifier.testTag("player-skip-cancel"),
                     onSkip={touch {player()?.let { skip.seek(it) { advanceAfterCredits(false) } }}},
                     onCancel={touch(skip::dismiss)},
                 )
@@ -278,55 +273,25 @@ private fun TapSeekIndicator(feedback: TapSeekFeedback, modifier: Modifier) {
                 if (feedback.forward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
                 contentDescription = null,
                 modifier = Modifier.size(32.dp),
-                tint = PlayerMint,
+                tint = Color(0xFF50E3C2),
             )
-            Text(appText(R.string.player_seconds, feedback.seconds), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(appText(R.string.player_seconds, feedback.seconds), fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
 internal fun PlayerMenuButton(
-    icon: ImageVector,
-    label: String,
-    modifier: Modifier = Modifier,
-    stacked: Boolean = false,
-    description: String = label,
+    icon: ImageVector?,
+    description: String,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(11.dp)
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.background(Color(0xB3161622), shape)
-            .then(modifier)
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .semantics { contentDescription = description },
-        shape = shape,
-        color = Color.Transparent,
-        contentColor = Color(0xFFF4F4FA),
-    ) {
-        Box(
-            Modifier.padding(horizontal = if (label.isEmpty()) 0.dp else if (stacked) 8.dp else 12.dp, vertical = 5.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            val text: @Composable () -> Unit = {
-                Text(
-                    label, Modifier.clearAndSetSemantics {},
-                    fontSize = if (stacked) 12.sp else 15.sp, lineHeight = 16.sp,
-                    fontWeight = FontWeight.Medium, maxLines = 1,
-                )
-            }
-            if (stacked) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Icon(icon, contentDescription = null, Modifier.size(20.dp))
-                    text()
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(icon, contentDescription = null, Modifier.size(20.dp))
-                    if (label.isNotEmpty()) text()
-                }
-            }
+    IconButton(onClick = onClick, modifier = modifier.size(width = 48.dp, height = 54.dp)) {
+        if (icon == null) {
+            Icon(painterResource(R.drawable.player_cc), description, Modifier.size(20.dp), tint = Color.Unspecified)
+        } else {
+            Icon(icon, description, Modifier.size(20.dp))
         }
     }
 }
