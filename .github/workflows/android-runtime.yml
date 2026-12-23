@@ -61,7 +61,9 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: ${{ matrix.profile }}
-          emulator-options: -no-window -gpu ${{ matrix.device == 'phone' && 'swangle' || 'swiftshader_indirect' }} -no-snapshot -camera-back emulated -noaudio -no-boot-anim
+          # Leave CPU time for both video decoding and software rendering.
+          cores: 4
+          emulator-options: -no-window -gpu swangle -no-snapshot -camera-back emulated -noaudio -no-boot-anim
           pre-emulator-launch-script: adb start-server
           script: >-
             ${{ inputs.flaky-hunt && 'bash scripts/flaky-hunter.sh' || 'sh scripts/check-runtime-emulator.sh' }}
@@ -83,8 +85,7 @@ jobs:
           target: ${{ matrix.target }}
           arch: x86_64
           profile: ${{ matrix.profile }}
-          # Retry lost devices with the phone renderer. Reusing swiftshader_indirect
-          # can disconnect the x86 emulator again when MediaCodec starts.
+          cores: 4
           emulator-options: -no-window -gpu swangle -no-snapshot -camera-back emulated -noaudio -no-boot-anim
           pre-emulator-launch-script: adb start-server
           script: >-

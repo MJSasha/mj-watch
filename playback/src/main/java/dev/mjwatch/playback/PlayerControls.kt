@@ -109,6 +109,8 @@ internal val PlayerMint=Color(0xFF31F5C8)
         val p=player()
         val listener=object:Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Report the paused position with the icon even between clock ticks.
+                if (!scrubbing) p?.let { position = it.currentPosition.coerceAtLeast(0) }
                 playing = playWhenReady
             }
 

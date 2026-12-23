@@ -132,6 +132,8 @@ import kotlinx.coroutines.delay
         val p=player()
         val listener=object:Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Report the paused position with the icon even between clock ticks.
+                p?.let { position = it.currentPosition.coerceAtLeast(0) }
                 playing = playWhenReady
             }
 

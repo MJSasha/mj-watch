@@ -15,6 +15,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.activity.ComponentActivity
@@ -46,7 +47,10 @@ class TvRemoteControlsTest {
     private var panel by mutableStateOf(false)
     private var visible by mutableStateOf(false)
     private var queue=listOf(PlaybackEpisode("asset:///demo.mp4","1",1),PlaybackEpisode("asset:///demo.mp4","2",2))
+    private val listeners = mutableSetOf<Player.Listener>()
     private val fake=Proxy.newProxyInstance(Player::class.java.classLoader,arrayOf(Player::class.java)) {proxy,method,args -> when(method.name) {
+        "addListener" -> { listeners.add(args!![0] as Player.Listener); null }
+        "removeListener" -> { listeners.remove(args!![0] as Player.Listener); null }
         "getCurrentPosition" -> position
         "getDuration" -> 1_000_000L
         "getBufferedPosition" -> position
@@ -82,6 +86,23 @@ class TvRemoteControlsTest {
             assertTrue(compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,output))
         }
     }
+    @Test fun pauseUpdatesTimelineBeforeNextPoll() {
+        start(shown = true)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread {
+                position = 52_800L
+                playing = false
+                listeners.forEach { it.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            val timeline = compose.onNodeWithTag("player-timeline").fetchSemanticsNode()
+            assertEquals(52_800f, timeline.config[SemanticsProperties.ProgressBarRangeInfo].current, 0f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun timelineSitsBetweenBothTimes() {
         start(shown=true)
         compose.waitForIdle()
