@@ -213,6 +213,27 @@ class TvRemoteControlsTest {
         key(Key.DirectionDown)
         compose.onNodeWithTag("player-play").assertIsFocused()
     }
+    @Test fun bufferingReturnsFocusToTheSameNextEpisodeAction() {
+        position = 970_000
+        start(true)
+        fun rebuffer(tag: String) {
+            compose.onNodeWithTag(tag).assertIsFocused()
+            compose.runOnIdle { status = bufferingStatus(firstFrame = true) }
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNodeWithTag(tag).assertDoesNotExist()
+            compose.runOnIdle { status = null }
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNodeWithTag(tag).assertIsFocused()
+        }
+        rebuffer("player-prompt")
+        key(Key.DirectionRight)
+        rebuffer("player-skip-cancel")
+        key(Key.DirectionCenter)
+        compose.onNodeWithTag("player-prompt").assertDoesNotExist()
+        compose.onNodeWithTag("player-play").assertIsFocused()
+        assertEquals(0, transitions)
+    }
+
     @Test fun pendingPromptWaitsForModalAndStayCancelsAutomaticAdvance() {
         start(true);focus("player-tracks");key(Key.DirectionCenter)
         compose.runOnIdle {position=970_000}

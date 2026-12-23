@@ -197,6 +197,11 @@ import kotlinx.coroutines.delay
         if(prompt!=null&&prompt!=offeredPrompt) {
             offeredPrompt=prompt;requestedFocus=promptFocus;promptFocus.requestFocus()
         }
+        else if (prompt != null && (requestedFocus == promptFocus || requestedFocus == stayFocus)) {
+            // Compact buffering removes both buttons without blocking the rest of
+            // the controls. Restore the same button when it re-enters composition.
+            requestedFocus.requestFocus()
+        }
         else if(prompt==null&&(requestedFocus==promptFocus||requestedFocus==stayFocus)&&!modal&&status==null&&remote.preview==null) {
             requestedFocus=if(!visible)rootFocus else if(ready)playFocus else backFocus
         }
