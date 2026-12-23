@@ -551,6 +551,10 @@ class TvPlayerBehaviorTest {
         val a = launch(series = true, title = "Тихая орбита", label = "Demo.S01E04.mp4")
         compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("player-prompt").assertIsFocused(); true }.getOrDefault(false) }
         val player = field(a, "player") as Player
+        // The fixture lasts only ten seconds. Leave room for a full poll
+        // after both play events before testing the three-second label.
+        instrumentation.runOnMainSync { player.seekTo(0L) }
+        awaitReady(a)
         fun playToCountdown(label: String) {
             instrumentation.runOnMainSync { player.play() }
             compose.waitUntil("Visible countdown $label", 15_000) {

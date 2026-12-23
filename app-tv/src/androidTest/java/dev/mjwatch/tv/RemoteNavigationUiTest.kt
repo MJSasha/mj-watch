@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import dev.mjwatch.core.*
 import dev.mjwatch.designsystem.WatchModel
+import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.runner.RunWith
@@ -299,6 +300,21 @@ class RemoteNavigationUiTest {
         compose.onNodeWithTag("player-play").performKeyInput {pressKey(Key.DirectionUp)}
         val timeline=compose.onNodeWithTag("player-timeline")
         timeline.assertIsFocused()
+        // Media3 acknowledges pause on its playback thread. The icon can
+        // change before the final timestamp reaches the next timeline poll.
+        var pausedAt: Long? = null
+        var stableSince = 0L
+        compose.waitUntil("Paused timeline matches the media clock", 5_000) {
+            val video = compose.runOnUiThread { PlaybackActivity.remoteVideo() }
+            val current = video?.takeIf { it.status == "paused" }?.position
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (pausedAt != current) {
+                pausedAt = current
+                stableSince = now
+            }
+            current != null && now - stableSince >= 300 &&
+                timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current == current.toFloat()
+        }
         val before=timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
         timeline.performKeyInput {pressKey(Key.DirectionUp)}
         compose.waitUntil(5000){compose.onAllNodesWithTag("player-play").fetchSemanticsNodes().isEmpty()}
@@ -307,6 +323,7 @@ class RemoteNavigationUiTest {
         compose.onNodeWithTag("player-play").assertIsFocused()
         val after=timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
         Assert.assertEquals("Vertical navigation must not seek",before,after,250f)
+        Assert.assertEquals(pausedAt, compose.runOnUiThread { PlaybackActivity.remoteVideo()?.position })
         compose.onNodeWithTag("player-play").performKeyInput {pressKey(Key.DirectionUp)}
         timeline.performKeyInput {pressKey(Key.DirectionRight)}
         compose.waitUntil(5000){timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current>before+1000}

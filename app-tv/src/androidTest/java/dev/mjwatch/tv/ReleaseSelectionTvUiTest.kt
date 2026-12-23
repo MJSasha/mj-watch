@@ -79,6 +79,9 @@ class ReleaseSelectionTvUiTest {
         ui.onNode(hasText("Есть сиды") and hasAnyAncestor(hasTestTag("release-filters"))).remoteClick()
         ui.waitUntil(5000) {ui.onAllNodesWithText("Показать результаты (1)").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithText("Показать результаты (1)").remoteClick()
+        ui.waitUntil(5000) {
+            ui.activity.hasWindowFocus() && ui.onAllNodesWithTag("release-filters").fetchSemanticsNodes().isEmpty()
+        }
         ui.onNodeWithText("Фильтры · 1").awaitFocus()
         ui.onNodeWithText(DemoReleases.items.first().title).assertIsDisplayed()
         ui.onNodeWithText(DemoReleases.items.last().title).assertDoesNotExist()

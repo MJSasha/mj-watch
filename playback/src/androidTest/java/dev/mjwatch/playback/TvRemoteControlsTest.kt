@@ -263,7 +263,13 @@ class TvRemoteControlsTest {
         compose.onNodeWithText("Код: 4005").assertIsDisplayed()
         compose.waitUntil(5000) {compose.onAllNodes(hasText(appText(R.string.player_close)) and isFocused()).fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText(appText(R.string.player_close)).performKeyInput { pressKey(Key.DirectionCenter) }
-        compose.waitUntil(5000) {compose.onAllNodes(hasText(appText(R.string.player_details)) and isFocused()).fetchSemanticsNodes().isNotEmpty()}
+        // The node behind the dialog can remain focused while Android still
+        // delivers keys to the dialog. Send the very first Left to the player.
+        compose.waitUntil("Player window and details focus restored", 5_000) {
+            compose.activity.hasWindowFocus() &&
+                compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(hasText(appText(R.string.player_details)) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        }
         key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_exit)).awaitFocus()
         key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_retry)).awaitFocus()
         key(Key.DirectionCenter);assertEquals(1,retries)

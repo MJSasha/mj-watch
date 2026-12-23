@@ -101,9 +101,15 @@ internal fun PlaybackStatusOverlay(
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(focusAction, active, status, windowFocused, detailsOpen) {
         if (focusAction && active && !status.loading && !detailsOpen && windowFocused) {
-            withFrameNanos { }
-            (if (restoreDetailsFocus) detailsFocus else focus).requestFocus()
-            restoreDetailsFocus = false
+            if (restoreDetailsFocus) {
+                // The details button is already attached. A delayed request here
+                // can override the first D-pad movement after the dialog closes.
+                detailsFocus.requestFocus()
+                restoreDetailsFocus = false
+            } else {
+                withFrameNanos { }
+                focus.requestFocus()
+            }
         }
     }
     if (detailsOpen) {

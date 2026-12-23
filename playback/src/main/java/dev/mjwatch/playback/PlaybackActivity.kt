@@ -4,6 +4,7 @@ import android.app.PictureInPictureParams
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -484,7 +485,10 @@ class PlaybackActivity : ComponentActivity() {
                     initial
                 } catch (_: Exception) { initial }
             }
-            setMedia(uri,roomAtStart?.preparationPosition() ?: savedInstanceState?.getLong("position") ?: if(intent.hasExtra("remotePosition"))intent.getLongExtra("remotePosition",0) else progress?.takeUnless { it.completed }?.positionMs ?: 0)
+            val resumeAt = roomAtStart?.preparationPosition() ?: savedInstanceState?.getLong("position")
+                ?: if (intent.hasExtra("remotePosition")) intent.getLongExtra("remotePosition", 0)
+                else progress?.takeUnless { it.completed }?.positionMs ?: 0
+            setMedia(uri, checkedResumePosition(uri, resumeAt))
             startedAt=System.currentTimeMillis(); player.prepare()
             player.playWhenReady = roomAtStart?.playing ?: savedInstanceState?.getBoolean("playing",true) ?: true
             if (roomAtStart != null) {
@@ -718,7 +722,8 @@ class PlaybackActivity : ComponentActivity() {
         episodeLoad=scope.launch {
             previousWrite?.join()
             val progress=if(config.historyEnabled)withContext(Dispatchers.IO) {db.syncDao().resumeProgress(config.scope,releaseId,contentIdentity.ifBlank {"$releaseId|$path"})} else null
-            setMedia(episode.uri,progress?.takeUnless {it.completed}?.positionMs ?: 0)
+            val resumeAt = progress?.takeUnless { it.completed }?.positionMs ?: 0
+            setMedia(episode.uri, checkedResumePosition(episode.uri, resumeAt))
             startedAt=System.currentTimeMillis();player.prepare();player.play()
             fetchSkipSegments(config)
         }
@@ -764,6 +769,34 @@ class PlaybackActivity : ComponentActivity() {
                 // A failed lookup must leave ordinary playback available.
             }
         }
+    }
+
+    // A decoder initialized past EOF can stall even after a seek to zero. Check
+    // local media before preparing it. Network streams use the timeline callback
+    // so resuming never opens a second stream or bypasses the configured client.
+    private suspend fun checkedResumePosition(uri: String, position: Long): Long {
+        if (position <= 0) return 0L
+        val source = Uri.parse(uri)
+        if (!offline && source.scheme != "asset") return position
+        val duration = withContext(Dispatchers.IO) {
+            runCatching {
+                val reader = MediaMetadataRetriever()
+                try {
+                    val file = requireNotNull(source.path)
+                    if (source.scheme == "asset") {
+                        assets.openFd(file.trimStart('/')).use { asset ->
+                            reader.setDataSource(asset.fileDescriptor, asset.startOffset, asset.length)
+                        }
+                    } else {
+                        reader.setDataSource(file)
+                    }
+                    reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                } finally {
+                    reader.release()
+                }
+            }.getOrNull()
+        }
+        return if (duration != null && duration in 1..position) 0L else position
     }
 
     private fun setMedia(uri:String,position:Long) {
