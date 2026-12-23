@@ -1,6 +1,7 @@
 package dev.mjwatch.mobile
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
@@ -16,6 +17,25 @@ import org.junit.*
 import org.junit.runner.RunWith
 import java.io.File
 
+/** The list extends under the floating bar, so a composed row can still be covered. */
+internal fun ComposeTestRule.scrollToSettingsRow(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+    val list = onNodeWithTag("settings-list")
+    list.performScrollToNode(matcher)
+    val row = onNode(matcher)
+    if (onAllNodesWithTag("bottom-navigation").fetchSemanticsNodes().isNotEmpty()) {
+        val navigation = onNodeWithTag("bottom-navigation")
+        val overlap = row.getUnclippedBoundsInRoot().bottom + 8.dp - navigation.getUnclippedBoundsInRoot().top
+        if (overlap > 0.dp) {
+            val pixels = with(density) { overlap.toPx() }
+            list.performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, pixels) }
+        }
+        waitUntil("Settings row clears the floating navigation", 5000) {
+            row.getUnclippedBoundsInRoot().bottom <= navigation.getUnclippedBoundsInRoot().top
+        }
+    }
+    return row.assertIsDisplayed()
+}
+
 @RunWith(AndroidJUnit4::class)
 class SettingsUiTest {
  @get:Rule(order=0) val seed=object:org.junit.rules.ExternalResource() {override fun before()=runBlocking {
@@ -30,21 +50,7 @@ class SettingsUiTest {
     Assert.assertTrue(UiDevice.getInstance(i).takeScreenshot(File(dir,"$name.png")))
  }
  private fun openSettingsRow(label:String) {
-    val list=compose.onNodeWithTag("settings-list")
-    val row=compose.onNodeWithText(label)
-    list.performScrollToNode(hasText(label))
-    if(compose.onAllNodesWithTag("bottom-navigation").fetchSemanticsNodes().isNotEmpty()) {
-        val navigation=compose.onNodeWithTag("bottom-navigation")
-        val overlap=row.getUnclippedBoundsInRoot().bottom+8.dp-navigation.getUnclippedBoundsInRoot().top
-        if(overlap>0.dp) {
-            val pixels=overlap.value*compose.activity.resources.displayMetrics.density
-            list.performSemanticsAction(SemanticsActions.ScrollBy) {scroll->scroll(0f,pixels)}
-            compose.waitUntil(5000) {
-                row.getUnclippedBoundsInRoot().bottom<=navigation.getUnclippedBoundsInRoot().top
-            }
-        }
-    }
-    row.performTouchInput {click()}
+    compose.scrollToSettingsRow(hasText(label)).performTouchInput { click() }
  }
  @Test fun demoSearchPreferencesHaveNoProviderEditors() {
     lateinit var model:WatchModel

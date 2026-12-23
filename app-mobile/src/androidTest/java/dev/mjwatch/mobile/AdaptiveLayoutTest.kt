@@ -409,7 +409,7 @@ class AdaptiveLayoutTest {
   ui.waitUntil(15000) { model.state.value.configured }
   ui.runOnIdle { model.page("settings") }
   val switchTag = "settings-tv-suggestions"
-  ui.onNodeWithTag("settings-list").performScrollToNode(hasTestTag(switchTag))
+  ui.scrollToSettingsRow(hasTestTag(switchTag))
   val suggestion = ui.onNodeWithText("Предлагать подключить ТВ", useUnmergedTree = true)
   val link = ui.onNodeWithText("Подсветка видео", useUnmergedTree = true)
   Assert.assertEquals(
@@ -420,9 +420,9 @@ class AdaptiveLayoutTest {
   fun switchState() = ui.onAllNodesWithTag(switchTag).fetchSemanticsNodes()
    .singleOrNull()?.config?.get(SemanticsProperties.ToggleableState)
   val initialState = control().fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
-  control().performClick()
+  control().performTouchInput { click() }
   ui.waitUntil(5000) { switchState()?.let { it != initialState } == true }
-  control().performClick()
+  control().performTouchInput { click() }
   ui.waitUntil(5000) { switchState() == initialState }
   capture("settings-aligned-switch")
  }
