@@ -55,6 +55,14 @@ class IssueRegressionsTest {
         assertEquals(EpisodeNumber(null, 3), episodeNumber("Anime - 03v2 [1920x1080].mkv"))
         assertEquals(EpisodeNumber(null, null), episodeNumber("Movie - 2026 [1080p].mkv"))
     }
+    @Test fun firstPartOfAnAnimeSeasonRecognizesTheEpisodeAfterThePartNumber() {
+        val fifth = TorrentFile(12, "Sakamoto Days TV-1 Part 1 05.mkv", 10)
+        val sixth = TorrentFile(30, "Sakamoto Days TV-1 Part 1 06.mkv", 10)
+        assertEquals(EpisodeNumber(1, 6), episodeNumber(sixth.path))
+        assertEquals(sixth, nextEpisodeFile(listOf(sixth, fifth), fifth.path))
+        assertEquals(EpisodeNumber(null, null), episodeNumber("Sakamoto Days TV-1 Part 2 06.mkv"))
+        assertEquals(EpisodeNumber(null, null), episodeNumber("Sakamoto Days TV-1 Part 1.mkv"))
+    }
     @Test fun historyGroupsReleasesUnderFilmAndKeepsLatestProgress() {
         val film=Metadata("tmdb:movie:7","Фильм","poster","Описание")
         val records=listOf(LibraryEntry(film.id,film.title,"TMDB",1,metadataId=film.id),

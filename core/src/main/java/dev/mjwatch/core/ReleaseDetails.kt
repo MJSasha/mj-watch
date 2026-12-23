@@ -15,6 +15,8 @@ private val seasonLabel=Regex("(?iu)(?<![\\p{L}\\p{N}])(?:сезон(?:ы|ов|�
 private val episodeMarker=Regex("(?iu)(?:S[0-9]{1,2}\\s*E|(?<![a-z])E|(?<![0-9])[0-9]{1,2}x|серия\\s*[: №]*|эпизод\\s*[: №]*|episode\\s*[: №]*)([0-9]{1,4})(?![0-9])")
 private val episodePrefix=Regex("^([0-9]{1,3})(?:[ ._-]|$)")
 private val episodeAfterTitle = Regex("""(?i)\s+[-–]\s+(\d{1,3})(?:v\d+)?(?=\s*(?:\[|\(|$))""")
+// Later parts can restart their numbering, so only the first part maps directly to season episodes.
+private val firstTvPartEpisode = Regex("""(?i)(?<![\p{L}\p{N}])TV-(\d{1,2})\s+Part\s+0?1\s+(\d{1,3})(?=\s*(?:\[|\(|$))""")
 
 fun releaseResolution(title:String):String {
     val value=resolutionPattern.find(title)?.value?.lowercase()
@@ -69,7 +71,11 @@ fun episodeNumber(path:String):EpisodeNumber {
     val season=normalized.split('/').asReversed().firstNotNullOfOrNull {seasonNumbers(it).singleOrNull()}
     val marked=episodeMarker.find(name)?.groupValues?.get(1)?.toIntOrNull()
     val plain=(episodePrefix.find(name) ?: episodeAfterTitle.find(name))?.groupValues?.get(1)?.toIntOrNull()
-    return EpisodeNumber(season,marked ?: plain)
+    val tvPart = firstTvPartEpisode.find(name)
+    return EpisodeNumber(
+        season ?: tvPart?.groupValues?.get(1)?.toIntOrNull(),
+        marked ?: tvPart?.groupValues?.get(2)?.toIntOrNull() ?: plain,
+    )
 }
 
 private val voicePatterns=listOf(
