@@ -775,8 +775,15 @@ class PlaybackActivity : ComponentActivity() {
         startupRestarted=true
         startedAt=System.currentTimeMillis()
         status=bufferingStatus(false)
-        setMedia(intent.getStringExtra("uri")!!,0)
-        player.prepare()
+        // The source has already reported its duration. Replacing it here can leave
+        // an initializing decoder waiting for the old stream to finish draining.
+        if (player.isCurrentMediaItemSeekable && player.playbackState != Player.STATE_IDLE) {
+            startupPosition = 0L
+            player.seekTo(0L)
+        } else {
+            setMedia(intent.getStringExtra("uri")!!, 0L)
+            player.prepare()
+        }
     }
 
     private fun recoverStartupEnd() {
