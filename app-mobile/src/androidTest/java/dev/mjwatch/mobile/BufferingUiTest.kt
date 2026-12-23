@@ -112,10 +112,12 @@ class BufferingUiTest {
                 ready
             }
             val transitions = mutableListOf<Pair<Int, Long>>()
+            val crossedBuffer = CountDownLatch(1)
             var pausedAt = 0L
             var bufferedUntil = 0L
             try {
-                awaitPlayer { it.isPlaying }
+                // STATE_READY can precede the first movement of the media clock.
+                awaitPlayer { it.isPlaying && it.currentPosition >= 300 }
                 scenario.onActivity { activity ->
                     val player = field.get(activity) as Player
                     player.pause()
@@ -136,9 +138,17 @@ class BufferingUiTest {
                     player.createMessage { _, _ -> deliverRemainingVideo.countDown() }
                         .setPosition(pausedAt + 300)
                         .send()
+                    // Wait on the playback clock instead of continuously posting to the UI thread
+                    // while the emulator is both decoding and rendering the resumed stream.
+                    player.createMessage { _, _ -> crossedBuffer.countDown() }
+                        .setPosition(bufferedUntil + 1)
+                        .send()
                     player.play()
                 }
-                awaitPlayer { it.isPlaying && it.currentPosition >= pausedAt + 300 }
+                Assert.assertTrue("Playback must advance before the range is released",
+                    deliverRemainingVideo.await(15, TimeUnit.SECONDS))
+                Assert.assertTrue("Playback must cross the original buffer boundary",
+                    crossedBuffer.await(15, TimeUnit.SECONDS))
                 awaitPlayer { it.isPlaying && it.currentPosition > bufferedUntil }
                 scenario.onActivity {
                     Assert.assertTrue("Playback must stay ready from $pausedAt ms with video buffered to $bufferedUntil ms: $transitions",

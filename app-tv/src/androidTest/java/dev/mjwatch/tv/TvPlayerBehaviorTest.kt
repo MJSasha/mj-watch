@@ -126,7 +126,10 @@ class TvPlayerBehaviorTest {
         Assert.assertEquals(index,selected)
         key(KeyEvent.KEYCODE_DPAD_CENTER)
     }
-    @After fun cleanup() {instrumentation.runOnMainSync {activity()?.finish()}}
+    @After fun cleanup() {
+        instrumentation.runOnMainSync { PlaybackActivity.stopActivePlayback() }
+        instrumentation.waitForIdleSync()
+    }
     @Test fun episodeStartsFromBeginningWhenInitialPositionIsPastTheEnd() {
         val context=instrumentation.targetContext
         context.startActivity(Intent(context,PlaybackActivity::class.java)
@@ -138,7 +141,7 @@ class TvPlayerBehaviorTest {
             .putExtra("remotePosition",120_000L))
         var snapshot="Player activity did not start"
         try {
-            compose.waitUntil(15000) {
+            compose.waitUntil("Restart the decoder after an out-of-range initial position", 30_000) {
                 var playingFromStart=false
                 instrumentation.runOnMainSync {
                     activity()?.let { current ->
@@ -161,10 +164,18 @@ class TvPlayerBehaviorTest {
         compose.waitUntil(5000) {compose.onAllNodesWithTag("player-prompt").fetchSemanticsNodes().isNotEmpty()}
         val folder=java.io.File(instrumentation.targetContext.getExternalFilesDir(null),"remote-audit/"+
             InstrumentationRegistry.getArguments().getString("evidenceDir","before")).apply {mkdirs()}
-        fun capture(name:String) {compose.waitForIdle();java.io.File(folder,"$name.png").outputStream().use {
-            Assert.assertTrue(instrumentation.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
-        }}
-        fun focused(tag:String) {try {compose.waitUntil(5000) {runCatching {compose.onNodeWithTag(tag).assertIsFocused();true}.getOrDefault(false)}}
+        fun capture(name: String) {
+            compose.waitForIdle()
+            val image = instrumentation.uiAutomation.takeScreenshot()
+            try {
+                java.io.File(folder, "$name.png").outputStream().use {
+                    Assert.assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                }
+            } finally {
+                image.recycle()
+            }
+        }
+        fun focused(tag:String) {try {compose.waitUntil("Focus on $tag", 5000) {runCatching {compose.onNodeWithTag(tag).assertIsFocused();true}.getOrDefault(false)}}
             catch(error:Throwable) {capture("failure-$tag");java.io.File(folder,"failure.txt").writeText(compose.onRoot().printToString());throw error}}
         fun focusHeaderTracks() {
             key(KeyEvent.KEYCODE_DPAD_UP);focused("player-back")
@@ -540,16 +551,21 @@ class TvPlayerBehaviorTest {
         val a = launch(series = true, title = "Тихая орбита", label = "Demo.S01E04.mp4")
         compose.waitUntil(5000) { runCatching { compose.onNodeWithTag("player-prompt").assertIsFocused(); true }.getOrDefault(false) }
         val player = field(a, "player") as Player
-        instrumentation.runOnMainSync { player.play() }
-        compose.waitUntil(8000) { compose.mainClock.advanceTimeBy(250); compose.onAllNodesWithText("6 с").fetchSemanticsNodes().isNotEmpty() }
-        instrumentation.runOnMainSync { player.pause() }
+        fun playToCountdown(label: String) {
+            instrumentation.runOnMainSync { player.play() }
+            compose.waitUntil("Visible countdown $label", 15_000) {
+                // A single Compose frame per poll lets a slow emulator observe each second.
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+            }
+            instrumentation.runOnMainSync { player.pause() }
+        }
+        playToCountdown("6 с")
         key(KeyEvent.KEYCODE_DPAD_LEFT)
         evidence("next")
         key(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.onNodeWithTag("player-skip-cancel").assertIsFocused()
-        instrumentation.runOnMainSync { player.play() }
-        compose.waitUntil(6000) { compose.mainClock.advanceTimeBy(250); compose.onAllNodesWithText("3 с").fetchSemanticsNodes().isNotEmpty() }
-        instrumentation.runOnMainSync { player.pause() }
+        playToCountdown("3 с")
         evidence("stay")
         key(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.onNodeWithTag("player-prompt").assertDoesNotExist()

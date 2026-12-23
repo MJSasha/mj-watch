@@ -26,9 +26,14 @@ class ReleaseSelectionTvUiTest {
         Settings(c).handleLegacyHistory();Settings(c).save(Config(demo=true,theme="dark"));Settings(c).destination("home")
     }}
     @get:Rule(order=1)val ui=createAndroidComposeRule<MainActivity>()
+    // UiDevice key injection can return before the dialog receives window focus.
+    private fun SemanticsNodeInteraction.awaitFocus(): SemanticsNodeInteraction {
+        ui.waitUntil(5_000) { runCatching { assertIsFocused() }.isSuccess }
+        return assertIsFocused()
+    }
     private fun SemanticsNodeInteraction.remoteClick():SemanticsNodeInteraction {
         performSemanticsAction(SemanticsActions.RequestFocus)
-        assertIsFocused()
+        awaitFocus()
         performKeyInput{pressKey(Key.DirectionCenter)}
         return this
     }
@@ -43,38 +48,38 @@ class ReleaseSelectionTvUiTest {
         ui.runOnIdle{model=ViewModelProvider(ui.activity)[WatchModel::class.java];model.search("тест")}
         ui.waitUntil(10000){!model.state.value.busy&&model.state.value.results.size==2}
         ui.runOnIdle{model.page("releases")}
-        ui.waitUntil(5000){runCatching{ui.onNodeWithText(DemoReleases.items.first().title).assertIsFocused();true}.getOrDefault(false)}
+        ui.onNodeWithText(DemoReleases.items.first().title).awaitFocus()
         val remote=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val filters=ui.onNodeWithText("Фильтры")
         filters.performSemanticsAction(SemanticsActions.RequestFocus)
-        filters.assertIsFocused()
+        filters.awaitFocus()
         remote.pressDPadCenter()
         ui.waitUntil(5000) {ui.onAllNodesWithTag("release-filters-ready").fetchSemanticsNodes().isNotEmpty()}
         val filterContent=hasAnyAncestor(hasTestTag("release-filters"))
-        ui.onNode(hasText("Все") and filterContent).assertIsFocused()
+        ui.onNode(hasText("Все") and filterContent).awaitFocus()
         remote.pressDPadRight()
-        ui.onNode(hasText("1080p") and filterContent).assertIsFocused()
+        ui.onNode(hasText("1080p") and filterContent).awaitFocus()
         remote.pressDPadRight()
-        val quality=ui.onNode(hasText("720p") and filterContent).assertIsFocused()
+        val quality=ui.onNode(hasText("720p") and filterContent).awaitFocus()
         remote.pressDPadCenter()
-        quality.assertIsFocused().assertIsSelected()
+        quality.awaitFocus().assertIsSelected()
         remote.pressBack()
         ui.waitUntil(5000) {ui.activity.hasWindowFocus()}
-        ui.onNodeWithText("Фильтры · 1").assertIsFocused()
+        ui.onNodeWithText("Фильтры · 1").awaitFocus()
         remote.pressDPadCenter()
         ui.waitUntil(5000) {ui.onAllNodesWithTag("release-filters-ready").fetchSemanticsNodes().isNotEmpty()}
-        quality.assertIsFocused()
+        quality.awaitFocus()
         remote.pressDPadLeft()
-        ui.onNode(hasText("1080p") and filterContent).assertIsFocused()
+        ui.onNode(hasText("1080p") and filterContent).awaitFocus()
         remote.pressDPadLeft()
-        ui.onNode(hasText("Все") and filterContent).assertIsFocused()
+        ui.onNode(hasText("Все") and filterContent).awaitFocus()
         remote.pressDPadCenter()
         shot("filters")
         ui.onNodeWithTag("release-filters").performScrollToNode(hasText("Есть сиды"))
         ui.onNode(hasText("Есть сиды") and hasAnyAncestor(hasTestTag("release-filters"))).remoteClick()
         ui.waitUntil(5000) {ui.onAllNodesWithText("Показать результаты (1)").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithText("Показать результаты (1)").remoteClick()
-        ui.onNodeWithText("Фильтры · 1").assertIsFocused()
+        ui.onNodeWithText("Фильтры · 1").awaitFocus()
         ui.onNodeWithText(DemoReleases.items.first().title).assertIsDisplayed()
         ui.onNodeWithText(DemoReleases.items.last().title).assertDoesNotExist()
         ui.onNodeWithText("Сбросить всё").remoteClick()

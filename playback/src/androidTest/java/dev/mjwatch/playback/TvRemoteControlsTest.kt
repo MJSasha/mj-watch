@@ -241,27 +241,31 @@ class TvRemoteControlsTest {
         assertEquals(1,transitions)
     }
     @Test fun realOpeningMarkersOfferSkipAndErrorsFocusAnAction() {
+        fun SemanticsNodeInteraction.awaitFocus() {
+            compose.waitUntil(5_000) { runCatching { assertIsFocused() }.isSuccess }
+            assertIsFocused()
+        }
         queue=listOf(queue.first().copy(openingStartMs=40_000,openingEndMs=90_000),queue.last())
         assertEquals(queue,PlaybackEpisode.decode(PlaybackEpisode.encode(queue)))
-        start(true);compose.onNodeWithTag("player-prompt").assertIsFocused()
+        start(true);compose.onNodeWithTag("player-prompt").awaitFocus()
         key(Key.DirectionCenter);assertEquals(90_000L,position)
         compose.runOnIdle {status=PlaybackStatus("Ошибка","Повторите загрузку",retry=true,diagnostic="Код: 4005")}
         compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText(appText(R.string.player_retry)).assertIsFocused()
+        compose.onNodeWithText(appText(R.string.player_retry)).awaitFocus()
         captureBuffering("tv-error-focus")
-        key(Key.DirectionRight);compose.onNodeWithText(appText(R.string.player_exit)).assertIsFocused()
+        key(Key.DirectionRight);compose.onNodeWithText(appText(R.string.player_exit)).awaitFocus()
         compose.onAllNodes(isFocused()).assertCountEquals(1)
         captureBuffering("tv-error-secondary-focus")
         compose.onNodeWithText("Код: 4005").assertDoesNotExist()
-        key(Key.DirectionRight);compose.onNodeWithText(appText(R.string.player_details)).assertIsFocused()
+        key(Key.DirectionRight);compose.onNodeWithText(appText(R.string.player_details)).awaitFocus()
         key(Key.DirectionCenter)
         compose.waitUntil(5000) {compose.onAllNodesWithText("Код: 4005").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Код: 4005").assertIsDisplayed()
         compose.waitUntil(5000) {compose.onAllNodes(hasText(appText(R.string.player_close)) and isFocused()).fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText(appText(R.string.player_close)).performKeyInput { pressKey(Key.DirectionCenter) }
         compose.waitUntil(5000) {compose.onAllNodes(hasText(appText(R.string.player_details)) and isFocused()).fetchSemanticsNodes().isNotEmpty()}
-        key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_exit)).assertIsFocused()
-        key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_retry)).assertIsFocused()
+        key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_exit)).awaitFocus()
+        key(Key.DirectionLeft);compose.onNodeWithText(appText(R.string.player_retry)).awaitFocus()
         key(Key.DirectionCenter);assertEquals(1,retries)
         pressBack();assertEquals(1,exits)
     }
