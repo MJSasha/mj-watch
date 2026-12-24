@@ -244,7 +244,11 @@ import kotlinx.coroutines.delay
         }.then(controlFocus(rootFocus)).focusable()) {
             if(chromeVisible) Box(Modifier.align(Alignment.TopCenter).alpha(chromeAlpha)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(.24f).background(PlayerTopShade))
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=28.dp,vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(0.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=28.dp,vertical=16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
                     IconButton(modifier=Modifier.size(48.dp).testTag("player-back").then(controlFocus(backFocus)).focusProperties {up=FocusRequester.Cancel
                         down=if(ready)playFocus else FocusRequester.Cancel
                         if (ready) right=if (episodes.size>1) episodesFocus else tracksFocus}.tvPlayerFocus(),onClick=onBack) {Icon(Icons.Outlined.ArrowBack,appText(R.string.player_back))}

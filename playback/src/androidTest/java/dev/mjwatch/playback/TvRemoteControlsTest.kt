@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.activity.ComponentActivity
 import androidx.media3.common.Player
 import dev.mjwatch.core.SegmentKind
@@ -117,6 +118,16 @@ class TvRemoteControlsTest {
         val file=java.io.File(context.getExternalFilesDir(null),"tv-polish/player-timeline.png")
         file.parentFile!!.mkdirs()
         file.outputStream().use {compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+    }
+
+    @Test fun focusedBackButtonLeavesSpaceBeforeTitle() {
+        start()
+        key(Key.DirectionUp)
+        val button = compose.onNodeWithTag("player-back").assertIsFocused().getUnclippedBoundsInRoot()
+        val title = compose.onNodeWithText("Test").assertIsDisplayed().getUnclippedBoundsInRoot()
+        // The 56 dp focus outline extends beyond the 48 dp button.
+        assertTrue("Title too close to the focused back button", title.left - button.right >= 12.dp)
+        captureBuffering("tv-back-focus")
     }
 
     @Test fun hiddenDirectionsSelectCorrectRowAndSeekWithoutShowingControls() {
