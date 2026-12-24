@@ -2302,7 +2302,7 @@ private fun DownloadConfirmation(
     val continuing = remember(library) {
         library?.titles.orEmpty().filter { it.isContinuing(library?.continuingTitleKeys.orEmpty()) }.take(2)
     }
-    val watchLater = remember(library) { library?.titles.orEmpty().filter { it.entry.bookmarked }.take(3) }
+    val watchLater = remember(library) { library?.watchLater.orEmpty().take(3) }
     val listState = rememberLazyListState()
     val gap = if (tv) tvUnit(16f) else 8.dp
     val sectionGap = if (tv) gap else 12.dp
@@ -2451,12 +2451,10 @@ private fun DownloadConfirmation(
     var returnFocusId by rememberSaveable {mutableStateOf<String?>(null)}
     val restoreFocusId=remember {returnFocusId.takeIf {allowAutoFocus}}
     val filtered=remember(library,tab) {
-        library?.titles.orEmpty().filter {entry->
-            when(tab) {
-                LibrarySection.WatchLater -> entry.entry.bookmarked
-                LibrarySection.Continue -> entry.isContinuing(library?.continuingTitleKeys.orEmpty())
-                else -> entry.entry.openedAt>0
-            }
+        when (tab) {
+            LibrarySection.WatchLater -> library?.watchLater.orEmpty()
+            LibrarySection.Continue -> library?.titles.orEmpty().filter { it.isContinuing(library?.continuingTitleKeys.orEmpty()) }
+            else -> library?.titles.orEmpty().filter { it.entry.openedAt > 0 }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {

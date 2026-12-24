@@ -19,14 +19,32 @@ data class LibraryTitle(val entry:LibraryEntry,val metadata:Metadata?,val record
     }
 }
 
+/** Keep the order from SyncDao.libraryEntities even when an opening supplies the card. */
+fun managedLibraryEntries(rows: List<SyncEntity>): List<LibraryEntry> {
+    fun entries(kind: String) = rows.asSequence().filter { it.kind == kind }
+        .mapNotNull { runCatching { it.libraryEntry() }.getOrNull() }
+    val favorites = entries("favorite").filter { it.bookmarked }
+        .mapIndexed { index, entry -> entry.copy(bookmarkOrder = index + 1L) }
+        .associateByTo(linkedMapOf()) { it.id }
+    val openings = entries("opening").map { entry ->
+        val favorite = favorites.remove(entry.id)
+        entry.copy(bookmarked = favorite != null, bookmarkOrder = favorite?.bookmarkOrder ?: 0)
+    }.toList()
+    return (openings + favorites.values).sortedByDescending { it.openedAt }
+}
+
+fun List<LibraryTitle>.watchLaterTitles() = filter { it.entry.bookmarked }
+    .sortedWith(compareBy({ it.entry.bookmarkOrder }, { it.key }))
+
 /** Retain release IDs for resume/deletion while presenting one title per film/series. */
 fun libraryTitles(entries:List<LibraryEntry>,metadata:Map<String,Metadata>):List<LibraryTitle> =
     entries.groupBy {it.metadataId ?: it.id}.map {(id,records)->
         val latest=records.maxBy {it.openedAt}
         val item=metadata[id]
         val canonical=records.firstOrNull {it.id==id} ?: latest
+        val firstBookmark = records.filter { it.bookmarked }.minOfOrNull { it.bookmarkOrder }
         LibraryTitle(canonical.copy(title=item?.title ?: canonical.title,openedAt=latest.openedAt,
-            bookmarked=records.any {it.bookmarked}),item,records)
+            bookmarked=firstBookmark != null, bookmarkOrder=firstBookmark ?: 0),item,records)
     }.sortedByDescending {it.entry.openedAt}
 
 /** A section editor cannot replace the current account with an old draft. */

@@ -236,6 +236,65 @@ class ManagedContractsTest {
   } finally {db.close()}
  }
 
+ @Test fun watchLaterRecoversAdditionOrderWithoutReplayingHistory() = runBlocking {
+  val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), WatchDatabase::class.java).build()
+  try {
+   val dao = db.syncDao()
+   val scope = "watch-list:viewer"
+   fun favorite(id: String, revision: Int, cursor: Long = 0) = JSONObject()
+    .put("kind", "favorite").put("entityKey", id).put("revision", revision).put("cursor", cursor)
+    .put("value", LibraryEntry(id, id, "fixture", bookmarked = true).syncJson())
+   fun page(cursor: Long, vararg rows: JSONObject) = JSONObject()
+    .put("serverEpoch", "epoch").put("historyEpoch", 1).put("cursor", cursor).put("entities", JSONArray(rows))
+   var scans = 0
+   var interrupted = false
+   val engine = SyncEngine(scope, dao) { path, _, _ ->
+    when (path) {
+     "snapshot" -> page(30, favorite("a", 3), favorite("b", 1), favorite("z", 1))
+     "sync?cursor=30&serverEpoch=epoch" -> page(40, favorite("c", 1, 40))
+     "sync?cursor=0&serverEpoch=epoch" -> {
+      scans++
+      page(12, favorite("a", 1, 1), favorite("z", 1, 5), favorite("b", 1, 12)).put("more", true)
+     }
+     "sync?cursor=12&serverEpoch=epoch" -> {
+      if (!interrupted) {
+       interrupted = true
+       throw IOException("Connection lost during order recovery")
+      }
+      page(40, favorite("a", 3, 30), favorite("c", 1, 40))
+     }
+     "sync?cursor=40&serverEpoch=epoch" -> page(40)
+     else -> error(path)
+    }
+   }
+   engine.sync()
+   assertEquals(40L, dao.cursor(scope)!!.cursor)
+   assertEquals(12L, dao.cursor(scope)!!.favoriteScan)
+   assertEquals(0L, dao.entity(scope, "favorite", "a")!!.favoriteCursor)
+   engine.sync(page(40))
+   fun opening(id: String, time: Long) = SyncEntity(scope, "opening", id,
+    LibraryEntry(id, id, "fixture", openedAt = time).syncJson().toString(), 1)
+   dao.put(opening("a", 100))
+   dao.put(opening("b", 200))
+   dao.put(opening("not-saved", 300))
+   suspend fun titles() = libraryTitles(managedLibraryEntries(dao.libraryEntities(scope).first()), emptyMap())
+   assertEquals(listOf("not-saved", "b", "a"), titles().take(3).map { it.key })
+   assertEquals(listOf("z", "b", "a", "c"), titles().watchLaterTitles().map { it.key })
+   assertEquals(40L, dao.cursor(scope)!!.cursor)
+   assertEquals(3L, dao.entity(scope, "favorite", "a")!!.revision)
+   engine.sync(page(40))
+   assertEquals(1, scans)
+   dao.stageSnapshot(dao.libraryEntities(scope).first().map { SnapshotEntity(it.copy(favoriteCursor = 0)) })
+   dao.applySnapshot(SyncCursor(scope, "epoch", 1, 40))
+   assertFalse(dao.needsFavoriteOrder(scope))
+   assertEquals(listOf("z", "b", "a", "c"), titles().watchLaterTitles().map { it.key })
+   engine.enqueue("favorite", "z", favorite("z", 1).getJSONObject("value"), "delete")
+   engine.enqueue("favorite", "new", favorite("new", 1).getJSONObject("value"))
+   engine.enqueue("favorite", "z", favorite("z", 1).getJSONObject("value"))
+   assertEquals(listOf("b", "a", "c", "new", "z"), titles().watchLaterTitles().map { it.key })
+  } finally { db.close() }
+ }
+
  @Test fun interruptedSnapshotLeavesLibraryCursorAndPendingChangesIntact()=runBlocking {
   val db=Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(),WatchDatabase::class.java).build()
   try {

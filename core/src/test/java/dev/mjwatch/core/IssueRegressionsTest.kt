@@ -78,6 +78,18 @@ class IssueRegressionsTest {
         assertEquals("Фильм",libraryTitles(records,emptyMap()).single().entry.title)
         assertEquals(2,libraryTitles(records+LibraryEntry("unknown","Без каталога","tracker",4),emptyMap()).size)
     }
+    @Test fun watchLaterUsesTheFirstActiveBookmarkAcrossReleases() {
+        val entries = listOf(
+            LibraryEntry("film", "Film", "TMDB", 50, metadataId="film"),
+            LibraryEntry("later", "Film UHD", "tracker", 100, true, metadataId="film", bookmarkOrder=3),
+            LibraryEntry("other", "Other", "TMDB", 200, true, bookmarkOrder=2),
+            LibraryEntry("first", "Film HD", "tracker", 10, true, metadataId="film", bookmarkOrder=1),
+        )
+        val titles = libraryTitles(entries, emptyMap())
+        assertEquals(listOf("other", "film"), titles.map { it.key })
+        assertEquals(listOf("film", "other"), titles.watchLaterTitles().map { it.key })
+        assertEquals(listOf("other", "film"), libraryTitles(entries.dropLast(1), emptyMap()).watchLaterTitles().map { it.key })
+    }
     @Test fun completedEpisodeRemainsInContinueWatchingBeforeNextEpisodeStarts() {
         val seriesId = "tmdb:tv:42"
         val seriesEntry = LibraryEntry("release", "Series", "tracker", 1, metadataId = seriesId)

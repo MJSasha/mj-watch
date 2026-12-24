@@ -61,10 +61,17 @@ class ContractsTest {
         try {
             val dao=db.dao();val e=LibraryEntry("test","Тест","fixture",openedAt=1)
             dao.opened(e);dao.toggleBookmark(e)
+            dao.toggleBookmark(LibraryEntry("second","Второй","fixture"))
             dao.put(Progress("key","test",17,"file.mp4",12345,90000,5,false))
             dao.opened(e.copy(openedAt=100))
             assertTrue(dao.entry("test")!!.bookmarked);assertEquals(100L,dao.entry("test")!!.openedAt)
             assertEquals(12345L,dao.progress().first().single().positionMs)
+            suspend fun order() = libraryTitles(dao.library().first(), emptyMap()).watchLaterTitles().map { it.key }
+            assertEquals(listOf("test", "second"), order())
+            dao.toggleBookmark(e)
+            assertEquals(listOf("second"), order())
+            dao.toggleBookmark(e)
+            assertEquals(listOf("second", "test"), order())
         } finally {db.close()}
     }
     @Test fun historyRemovalDeletesAllPositionsAndCanBeUndone()=runBlocking {
@@ -170,6 +177,7 @@ class ContractsTest {
         old.version=1;old.close()
         val db=androidx.room.Room.databaseBuilder(context,WatchDatabase::class.java,name).addMigrations(*WatchDatabase.MIGRATIONS).build()
         try {assertTrue(db.dao().entry("old")!!.bookmarked);assertEquals(12345L,db.dao().progress().first().single().positionMs);assertNull(db.dao().entry("old")!!.metadataId)
+            assertEquals(1L, db.dao().entry("old")!!.bookmarkOrder)
             db.dao().put(CachedMetadata("fixture","{}",1));assertNotNull(db.dao().metadata("fixture"))
         } finally {db.close();context.deleteDatabase(name)}
     }

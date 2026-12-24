@@ -29,17 +29,38 @@ import java.security.KeyStore
 import java.security.cert.CertificateFactory
 
 @Entity(tableName="syncEntity",primaryKeys=["scope","kind","entityKey"])
-data class SyncEntity(val scope:String,val kind:String,val entityKey:String,val json:String,val revision:Long,val deleted:Boolean=false)
+data class SyncEntity(val scope:String,val kind:String,val entityKey:String,val json:String,val revision:Long,val deleted:Boolean=false,
+ @ColumnInfo(defaultValue = "0") val favoriteCursor: Long = 0)
 @Entity(tableName="snapshotEntity",primaryKeys=["scope","kind","entityKey"])
 data class SnapshotEntity(@Embedded val value:SyncEntity)
 @Entity(tableName="outbox")
 data class OutboxEntry(@PrimaryKey val id:String,val scope:String,val kind:String,val entityKey:String,val json:String,val baseRevision:Long,val operation:String,val serverEpoch:String,val historyEpoch:Long,val playSession:String="",val sequence:Long=0,val created:Long=System.currentTimeMillis(),val conflict:String="")
 @Entity(tableName="syncCursor")
-data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val historyEpoch:Long,val cursor:Long=0)
+data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val historyEpoch:Long,val cursor:Long=0,
+ @ColumnInfo(defaultValue = "0") val favoriteScan: Long = 0)
 @Dao interface SyncDao {
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND deleted=0") fun entities(scope:String):Flow<List<SyncEntity>>
- @Query("SELECT * FROM syncEntity WHERE scope=:scope AND deleted=0 AND kind IN ('favorite','opening','progress')")
+ // Pending favorites follow confirmed additions in the same order they will be sent.
+ @Query("""SELECT s.* FROM syncEntity s LEFT JOIN (
+     SELECT entityKey, MAX(rowid) AS queued FROM outbox
+     WHERE scope=:scope AND kind='favorite' GROUP BY entityKey
+   ) p ON s.kind='favorite' AND p.entityKey=s.entityKey
+   WHERE s.scope=:scope AND s.deleted=0 AND s.kind IN ('favorite','opening','progress')
+   ORDER BY p.queued, s.favoriteCursor, s.rowid""")
  fun libraryEntities(scope:String): Flow<List<SyncEntity>>
+ @Query("""SELECT EXISTS(SELECT 1 FROM syncEntity WHERE scope=:scope AND kind='favorite'
+   AND deleted=0 AND revision>0 AND favoriteCursor=0
+   AND entityKey NOT IN (SELECT entityKey FROM outbox WHERE scope=:scope AND kind='favorite'))""")
+ suspend fun needsFavoriteOrder(scope: String): Boolean
+ @Query("""UPDATE syncEntity SET favoriteCursor=:position WHERE scope=:scope AND kind='favorite'
+   AND entityKey=:key AND revision=:revision AND deleted=0 AND favoriteCursor=0""")
+ suspend fun setFavoriteOrder(scope: String, key: String, revision: Long, position: Long)
+ @Transaction suspend fun saveFavoriteOrder(cursor: SyncCursor, changes: List<SyncEntity>) {
+  for (change in changes) {
+   setFavoriteOrder(cursor.scope, change.entityKey, change.revision, change.favoriteCursor)
+  }
+  put(cursor)
+ }
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='rating'") fun ratings(scope:String):Flow<List<SyncEntity>>
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='rating' AND entityKey=:id") fun rating(scope:String,id:String):Flow<SyncEntity?>
  @Query("SELECT * FROM syncEntity WHERE scope=:scope AND kind='progress' AND deleted=0") suspend fun activeProgress(scope:String):List<SyncEntity>
@@ -59,7 +80,12 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
  @Query("SELECT * FROM snapshotEntity WHERE scope=:scope AND kind=:kind AND entityKey=:key")
  suspend fun snapshotEntity(scope:String,kind:String,key:String):SyncEntity?
  @Query("DELETE FROM snapshotEntity WHERE scope=:scope") suspend fun clearSnapshot(scope:String)
- @Query("INSERT INTO syncEntity (scope,kind,entityKey,json,revision,deleted) SELECT scope,kind,entityKey,json,revision,deleted FROM snapshotEntity WHERE scope=:scope")
+ @Query("""UPDATE snapshotEntity SET favoriteCursor=COALESCE((
+   SELECT favoriteCursor FROM syncEntity s WHERE s.scope=:scope AND s.kind='favorite'
+     AND s.entityKey=snapshotEntity.entityKey AND s.revision=snapshotEntity.revision
+   ),0) WHERE scope=:scope AND kind='favorite' AND deleted=0 AND favoriteCursor=0""")
+ suspend fun retainFavoriteOrder(scope: String)
+ @Query("INSERT INTO syncEntity (scope,kind,entityKey,json,revision,deleted,favoriteCursor) SELECT scope,kind,entityKey,json,revision,deleted,favoriteCursor FROM snapshotEntity WHERE scope=:scope")
  suspend fun copySnapshot(scope:String)
  @Transaction suspend fun clearProfile(scope:String) {
   clearEntities(scope)
@@ -99,6 +125,7 @@ data class SyncCursor(@PrimaryKey val scope:String,val serverEpoch:String,val hi
   val retained=pending(scope).associateBy {it.kind to it.entityKey}.values.map {p->
    entity(scope,p.kind,p.entityKey) ?: SyncEntity(scope,p.kind,p.entityKey,p.json,p.baseRevision,p.operation=="delete")
   }
+  if (this.cursor(scope)?.serverEpoch == cursor.serverEpoch) retainFavoriteOrder(scope)
   clearEntities(scope)
   copySnapshot(scope)
   retained.forEach {put(it)}
@@ -189,7 +216,8 @@ private fun OutboxEntry.timestampedConflictServer(body:String):SyncEntity? = run
 }.getOrNull()
 
 private fun JSONObject.syncEntity(scope:String)=SyncEntity(scope,getString("kind"),getString("entityKey"),
- getJSONObject("value").toString(),getLong("revision"),optBoolean("deleted"))
+ getJSONObject("value").toString(),getLong("revision"),optBoolean("deleted"),
+ favoriteCursor = if (getString("kind") == "favorite") optLong("cursor") else 0)
 
 /** Private CA trust is scoped to the selected MJWatch origin. */
 fun managedClient(c:Config,secrets:SecretStore,caOverride:String?=null):OkHttpClient {
@@ -607,7 +635,7 @@ class SyncEngine internal constructor(
     snapshot(fresh=true)
     return@withLock
    }
-   val next=result.syncCursor()
+   val next=result.syncCursor().copy(favoriteScan=current.favoriteScan)
    if(current.serverEpoch!=next.serverEpoch||current.historyEpoch!=next.historyEpoch||next.cursor<current.cursor) {
     snapshot(fresh=true)
     return@withLock
@@ -620,6 +648,33 @@ class SyncEngine internal constructor(
    val rows=parse(result)
    mutex.withLock {dao.pull(scope,rows,current)}
   } while(result.optBoolean("more"))
+  recoverFavoriteOrder(current)
+ }
+
+ // Snapshots and pre-0.13.35 caches lack per-favorite cursors. Read a bounded
+ // portion of the change log without replaying values or moving the live cursor.
+ private suspend fun recoverFavoriteOrder(current: SyncCursor) {
+  var scan = current.favoriteScan
+  repeat(4) {
+   if (scan >= current.cursor || !dao.needsFavoriteOrder(scope)) return
+   val page = try {
+    authorized("sync?cursor=$scan&serverEpoch=${current.serverEpoch}")
+   } catch (error: IOException) {
+    currentCoroutineContext().ensureActive()
+    if (error is ManagedSessionExpired || error is ServerMove) throw error
+    return // The live sync succeeded. Resume at the last saved page on the next sync.
+   }
+   val next = page.syncCursor()
+   if (next.serverEpoch != current.serverEpoch || next.historyEpoch != current.historyEpoch || next.cursor <= scan) return
+   scan = minOf(next.cursor, current.cursor)
+   val entities = page.getJSONArray("entities")
+   val favorites = (0 until entities.length()).mapNotNull { index ->
+    val row = entities.getJSONObject(index)
+    if (row.optString("kind") == "favorite" && !row.optBoolean("deleted") && row.optLong("cursor") in 1..scan)
+     row.syncEntity(scope) else null
+   }
+   mutex.withLock { dao.saveFavoriteOrder(current.copy(favoriteScan = scan), favorites) }
+  }
  }
  private suspend fun pushRejection(event:OutboxEntry):HttpFailure? = try {
   push(event)

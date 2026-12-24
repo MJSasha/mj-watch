@@ -70,6 +70,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     internal val titleRatings=TitleRatings(app,db.syncDao())
     data class LibrarySnapshot(val context:String="",val entries:List<LibraryEntry> = emptyList(),val positions:List<Progress> = emptyList(),val metadata:Map<String,Metadata> = emptyMap()) {
         val titles=libraryTitles(entries,metadata)
+        val watchLater = titles.watchLaterTitles()
         val latestProgress:Map<String,Progress> = buildMap {
             for(position in positions) {
                 if (!position.completed && position.positionMs <= 0) continue
@@ -86,13 +87,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             LibraryRows(rows.filter { it.bookmarked && it.id.startsWith("demo:") }.map { it.copy(openedAt = 0) }, emptyList())
         }
         return db.syncDao().libraryEntities(c.scope).distinctUntilChanged().map { rows ->
-            val favorites = rows.filter { it.kind == "favorite" }.mapNotNull { runCatching { it.libraryEntry() }.getOrNull() }
-                .filter { it.bookmarked }.associateBy { it.id }
-            val openings = rows.filter { it.kind == "opening" }.mapNotNull { runCatching { it.libraryEntry() }.getOrNull() }
-            val openedIds = openings.mapTo(HashSet()) { it.id }
-            val entries = openings.map { it.copy(bookmarked = it.id in favorites) } + favorites.values.filter { it.id !in openedIds }
             val positions = rows.filter { it.kind == "progress" }.mapNotNull { runCatching { it.progress() }.getOrNull() }
-            LibraryRows(entries.sortedByDescending { it.openedAt }, positions)
+            LibraryRows(managedLibraryEntries(rows), positions)
         }
     }
 

@@ -17,7 +17,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 @Entity(tableName = "library")
 data class LibraryEntry(@PrimaryKey val id: String, val title: String, val source: String,
-    val openedAt: Long = 0, val bookmarked: Boolean = false, val releaseJson: String = "", val metadataId:String?=null)
+    val openedAt: Long = 0, val bookmarked: Boolean = false, val releaseJson: String = "", val metadataId:String?=null,
+    @ColumnInfo(defaultValue = "0") val bookmarkOrder: Long = 0)
 @Entity(tableName = "progress")
 data class Progress(@PrimaryKey val key: String, val releaseId: String, val fileId: Int, val path: String,
     val positionMs: Long, val durationMs: Long?, val updatedAt: Long, val completed: Boolean)
@@ -77,8 +78,16 @@ data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedA
     @Query("SELECT * FROM library ORDER BY openedAt DESC") fun library(): Flow<List<LibraryEntry>>
     @Query("SELECT * FROM progress ORDER BY updatedAt DESC") fun progress(): Flow<List<Progress>>
     @Query("SELECT * FROM library WHERE id=:id") suspend fun entry(id: String): LibraryEntry?
-    @Transaction suspend fun opened(value:LibraryEntry) {val old=entry(value.id);put(value.copy(bookmarked=old?.bookmarked ?: false,metadataId=value.metadataId ?: old?.metadataId))}
-    @Transaction suspend fun toggleBookmark(value:LibraryEntry) {val old=entry(value.id) ?: value;put(old.copy(bookmarked=!old.bookmarked))}
+    @Transaction suspend fun opened(value:LibraryEntry) {
+        val old = entry(value.id)
+        put(value.copy(bookmarked = old?.bookmarked ?: false, bookmarkOrder = old?.bookmarkOrder ?: 0,
+            metadataId = value.metadataId ?: old?.metadataId))
+    }
+    @Query("SELECT COALESCE(MAX(bookmarkOrder), 0) + 1 FROM library") suspend fun nextBookmarkOrder(): Long
+    @Transaction suspend fun toggleBookmark(value:LibraryEntry) {
+        val old = entry(value.id) ?: value
+        put(old.copy(bookmarked = !old.bookmarked, bookmarkOrder = if (old.bookmarked) 0 else nextBookmarkOrder()))
+    }
     @Upsert suspend fun put(entry: LibraryEntry)
     @Upsert suspend fun put(progress: Progress)
     @Query("DELETE FROM progress") suspend fun clearLegacyProgress()
@@ -87,7 +96,7 @@ data class CachedMetadata(@PrimaryKey val id:String,val json:String,val updatedA
     @Transaction suspend fun clearLegacyHistory() {clearLegacyProgress();preserveLegacyFavorites();clearLegacyOpenings()}
     @Query("DELETE FROM library WHERE id=:id") suspend fun delete(id: String)
 }
-@Database(entities = [LibraryEntry::class, Progress::class,CachedMetadata::class,SyncEntity::class,OutboxEntry::class,SyncCursor::class,SnapshotEntity::class], version = 4, exportSchema = false)
+@Database(entities = [LibraryEntry::class, Progress::class,CachedMetadata::class,SyncEntity::class,OutboxEntry::class,SyncCursor::class,SnapshotEntity::class], version = 5, exportSchema = false)
 abstract class WatchDatabase : RoomDatabase() {
     abstract fun dao(): WatchDao
     abstract fun syncDao(): SyncDao
@@ -120,7 +129,16 @@ abstract class WatchDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS snapshotEntity (scope TEXT NOT NULL, kind TEXT NOT NULL, entityKey TEXT NOT NULL, json TEXT NOT NULL, revision INTEGER NOT NULL, deleted INTEGER NOT NULL, PRIMARY KEY(scope,kind,entityKey))")
             }
         }
-        val MIGRATIONS get() = arrayOf(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4)
+        private val MIGRATION_4_5=object:androidx.room.migration.Migration(4,5) {
+            override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE library ADD COLUMN bookmarkOrder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE library SET bookmarkOrder=rowid WHERE bookmarked=1")
+                db.execSQL("ALTER TABLE syncEntity ADD COLUMN favoriteCursor INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE snapshotEntity ADD COLUMN favoriteCursor INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE syncCursor ADD COLUMN favoriteScan INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATIONS get() = arrayOf(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5)
     }
 }
 private val configKey = stringPreferencesKey("json")
