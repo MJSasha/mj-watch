@@ -24,8 +24,11 @@ class AccountSwitchTest {
                 model.scopedLibrary.value.entries.map { it.id } == listOf(id)
         }
         fun open() {
+            // The model can reach home before the keyboard has finished closing.
+            val settings = compose.onNodeWithContentDescription("Настройки")
+            compose.waitUntil(5_000) { settings.isDisplayed() }
             compose.onNodeWithTag("account-switcher").assertDoesNotExist()
-            compose.onNodeWithContentDescription("Настройки").performClick()
+            settings.performClick()
             compose.onNodeWithTag("account-switcher").assertIsDisplayed()
             compose.onNodeWithText("Поиск и сервер").assertDoesNotExist()
             compose.onNodeWithText("Поиск раздач").assertIsDisplayed()
@@ -69,7 +72,9 @@ class AccountSwitchTest {
         Assert.assertEquals("second", saved.first().userId)
         Assert.assertEquals("", ManagedApi(original, model.secrets).sessionTokens().getString("accessToken"))
         server.expired = ""
-        compose.onNodeWithText("Сменить аккаунт").performClick()
+        val switch = compose.onNodeWithText("Сменить аккаунт")
+        compose.waitUntil(5_000) { switch.isDisplayed() }
+        switch.performClick()
         compose.onNodeWithText("Михаил").performClick()
         expect("second")
         Assert.assertEquals(1, server.logins.get())

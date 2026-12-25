@@ -63,7 +63,10 @@ object AppLanguage {
         val configuration = context.resources.configuration
         val override = if (Build.VERSION.SDK_INT < 33) preference(context) else ""
         if (resourceConfiguration != configuration || resourceLanguage != override) {
-            val configuredLocales = configuration.locales
+            // Android can update this Configuration in place while a background
+            // request creates resources. Use the same snapshot for the cache key.
+            val snapshot = Configuration(configuration)
+            val configuredLocales = snapshot.locales
             val supported = (0 until configuredLocales.size()).map { configuredLocales[it] }
                 .firstOrNull { it.language == "ru" || it.language == "en" }
             val locales = when {
@@ -72,7 +75,7 @@ object AppLanguage {
                 else -> LocaleList.forLanguageTags("en")
             }
             localizedResources = context.createConfigurationContext(Configuration().apply { setLocales(locales) }).resources
-            resourceConfiguration = Configuration(configuration)
+            resourceConfiguration = snapshot
             resourceLanguage = override
         }
         return localizedResources
