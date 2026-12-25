@@ -71,7 +71,9 @@ import java.util.UUID
   confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={leave=null;dirty=false;discard()}){Text(appText(R.string.management_discard))}},
   dismissButton={TextButton(modifier=Modifier.tvDialogStartFocus(tv).tvFocusRing(tv),onClick={leave=null}){Text(appText(R.string.management_keep_editing))}})}
  confirm?.let {(text,action)->AlertDialog(onDismissRequest={confirm=null},title={Text(appText(R.string.management_confirm_the_action))},text={Text(text)},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null;action()}){Text(appText(R.string.management_confirm))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null}){Text(appText(R.string.management_cancel))}})}
- LaunchedEffect(page,s.config.scope,managed.me,managed.reauthRequired){if(page=="managed-login"&&!managed.reauthRequired&&s.config.historyEnabled&&managed.me?.optString("userId")==s.config.userId){controller.cancelPairing();model.page("home")}}
+ LaunchedEffect(page) {
+  if (page=="managed-login") controller.signedIn.collect { model.page("home") }
+ }
  val load=when(page){"server-overview"->"admin/status";"server-users"->"admin/users";"server-tmdb"->"admin/tmdb";"server-history"->"admin/backups";"server-retention"->"admin/settings";"server-maintenance","server-update"->"admin/status";"managed-account"->"devices";else->null}
  LaunchedEffect(page,s.config.scope,s.config.managedUrl,managed.reauthRequired){if(load!=null&&s.config.historyEnabled&&!managed.reauthRequired) {
   controller.state.first { !it.busy }
@@ -95,6 +97,7 @@ import java.util.UUID
    "connection-choice"->{
     Text(appText(R.string.management_how_to_connect),fontSize=28.sp,fontWeight=FontWeight.Bold)
     SettingsGroup(tv) {
+     if (!s.config.historyEnabled) AccountSwitcher(s.config, model, tv)
      SettingsActionRow(Icons.Outlined.Cloud,appText(R.string.management_sign_in_to_an_mjwatch_server),appText(R.string.management_history_and_catalog_across_your_devices),tv) {model.page("managed-login")}
      SettingsDivider();SettingsActionRow(Icons.Outlined.Terminal,appText(R.string.management_install_server),appText(R.string.management_requires_an_ip_address_root_and),tv) {model.page("server-install")}
      SettingsDivider()
@@ -106,10 +109,13 @@ import java.util.UUID
     }
    }
    "managed-login"->{
-    var url by rememberSaveable(s.config.managedUrl,managed.reauthRequired) {mutableStateOf(s.config.managedUrl)}
-    var name by rememberSaveable(managed.reauthRequired) {mutableStateOf(if(managed.reauthRequired) managed.me?.optString("name").orEmpty() else "")}
+    val target = s.accountLogin?.target
+    val reauth = target != null || (s.accountLogin == null && managed.reauthRequired)
+    val address = target?.managedUrl ?: s.config.managedUrl
+    var url by rememberSaveable(address) {mutableStateOf(address)}
+    var name by rememberSaveable(reauth) {mutableStateOf(target?.name ?: if(reauth) managed.me?.optString("name").orEmpty() else "")}
     var password by remember {mutableStateOf("")};var invite by remember {mutableStateOf("")};var ca by remember {mutableStateOf("")};var advanced by remember {mutableStateOf(false)}
-    if(managed.reauthRequired) Text(appText(R.string.management_the_session_expired_sign_in_to),style=MaterialTheme.typography.bodyMedium)
+    if(reauth) Text(appText(R.string.management_the_session_expired_sign_in_to),style=MaterialTheme.typography.bodyMedium)
     if(tv&&(tvLegacy||manualLogin))Action(appText(R.string.management_connect_by_qr_code_2),true,secondary=true){
      leaveOr {tvLegacy=false;manualLogin=false}
     }

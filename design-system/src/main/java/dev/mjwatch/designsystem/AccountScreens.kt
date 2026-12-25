@@ -25,13 +25,24 @@ import org.json.JSONObject
 
 @Composable internal fun AccountLinks(s:WatchState,model:WatchModel,tv:Boolean) {
     val state by model.managed.state.collectAsState()
-    val me=state.takeIf {it.scope==s.config.scope}?.me
+    val account = state.takeIf { it.scope == s.config.scope }
+    val me = account?.me
+    val status = when {
+        account?.reauthRequired == true -> appText(R.string.watch_sign_in_again_2)
+        account != null && account.pending.isNotEmpty() ->
+            appText(R.string.management_changes_waiting_to_sync, account.pending.size.toString())
+        account != null && account.syncedAt > 0 && account.syncMessage.isNotBlank() -> account.syncMessage
+        else -> s.config.managedUrl.removePrefix("https://").trimEnd('/')
+    }
     SettingsGroup(tv) {
-        SettingsActionRow(Icons.Outlined.ManageAccounts,appText(R.string.management_account_and_sync),me?.optString("name") ?: appText(R.string.management_checking_the_connection),tv){model.page("managed-account")}
+        AccountSwitcher(s.config,model,tv)
+        SettingsActionRow(Icons.Outlined.ManageAccounts,appText(R.string.management_account_and_sync),status,tv){model.page("managed-account")}
         if(me?.optString("role")=="admin") {
             SettingsDivider()
             SettingsActionRow(Icons.Outlined.AdminPanelSettings,appText(R.string.management_my_server),s.config.managedUrl,tv){model.page("server-overview")}
         }
+        SettingsDivider()
+        ReleaseSearchLink(s.config, model, tv)
     }
 }
 

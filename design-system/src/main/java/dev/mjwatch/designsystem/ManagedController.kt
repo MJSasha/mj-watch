@@ -18,8 +18,11 @@ import java.io.IOException
 enum class ServerMoveStatus { CHECKING, RETRY, CONNECTED }
 
 data class ManagedState(val statusCheckedAt:Long=0,val scope:String="",val busy:Boolean=false,val message:String="",val syncMessage:String="",val me:JSONObject?=null,val data:JSONObject?=null,val pairing:JSONObject?=null,val pairingSetup:ManagedTvSetup?=null,val pending:List<OutboxEntry> = emptyList(),val syncedAt:Long=0,val moveStatus:ServerMoveStatus?=null,val reauthRequired:Boolean=false)
-class ManagedController(private val context:android.content.Context,private val scope:CoroutineScope,private val settings:Settings,private val secrets:SecretStore,private val db:WatchDatabase,private val updates:UpdateManager,private val config:()->Config) {
+class ManagedController(private val context:android.content.Context,private val scope:CoroutineScope,private val settings:Settings,private val secrets:SecretStore,private val db:WatchDatabase,private val updates:UpdateManager,private val accountLogin:()->AccountLogin?,private val config:()->Config) {
  private val mutable=MutableStateFlow(ManagedState());val state=mutable.asStateFlow()
+ val accounts = settings.accounts.stateIn(scope, SharingStarted.Eagerly, emptyList())
+ private val signIns = MutableSharedFlow<Unit>()
+ val signedIn = signIns.asSharedFlow()
  val users=UsersController(scope,secrets,config)
  val qr=TvQrController(scope,secrets,config,this)
  fun storePreferences(c:Config){val prefs=context.getSharedPreferences("playback-preferences",0);val row=JSONObject().put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null));context.getSharedPreferences("profile-playback-preferences",0).edit().putString(c.scope.ifBlank { c.profileKey },row.toString()).apply()}
@@ -94,8 +97,12 @@ class ManagedController(private val context:android.content.Context,private val 
   val me=api.request("me",headers=mapOf("Authorization" to "Bearer ${result.getString("accessToken")}"))
   if((expectedServerId.isNotBlank()&&me.getString("serverId")!=expectedServerId)||(expectedUserId.isNotBlank()&&me.getString("userId")!=expectedUserId)||(expectedName.isNotBlank()&&me.getString("name")!=expectedName))throw java.io.IOException(appText(R.string.management_the_phone_confirmed_a_different_account))
   val current=config()
-  if(state.value.reauthRequired&&current.historyEnabled) {
-   check(me.getString("serverId")==current.serverId&&me.getString("userId")==current.userId) {
+  val login = accountLogin()
+  val target = login?.target
+  val required = target?.applyTo(current)
+   ?: current.takeIf { login==null && state.value.reauthRequired && it.historyEnabled }
+  if (required != null) {
+   check(me.getString("serverId")==required.serverId && me.getString("userId")==required.userId) {
     appText(R.string.management_sign_in_to_the_same_account)
    }
   }
@@ -106,9 +113,34 @@ class ManagedController(private val context:android.content.Context,private val 
   if (c.scope.isBlank()) api.clearSession()
   SyncEngine(savedApi,db.syncDao()).connect()
   if(caOverride!=null)secrets.put("ca:${api.base.origin()}",caOverride)
-  settings.save(saved)
-  settings.destination("home")
-  mutable.update {it.copy(scope=saved.scope,me=me,data=null,message=appText(R.string.management_connection_verified),reauthRequired=false)}
+  settings.activateAccount(current, saved, me.optString("name"))
+  mutable.update {
+   if (it.scope == saved.scope) it.copy(me=me,data=null,message=appText(R.string.management_connection_verified),reauthRequired=false)
+   else ManagedState(scope=saved.scope,me=me)
+  }
+  signIns.emit(Unit)
+ }
+
+ /** A saved session must still belong to the chosen server and user before any UI or history changes. */
+ suspend fun switchAccount(account: SavedAccount): Boolean = withContext(Dispatchers.IO) {
+  val current = config()
+  check(!PlaybackActivity.hasActivePlayback()) { appText(R.string.management_stop_playback_before_switching_accounts) }
+  check(account in settings.accounts.first() && account.scope != current.scope)
+  val next = account.applyTo(current)
+  val connection = api(next)
+  if (connection.sessionTokens().optString("accessToken").isBlank()) return@withContext false
+  val me = try {
+   connection.authorized("me")
+  } catch (_: ManagedSessionExpired) {
+   return@withContext false
+  } catch (e: HttpFailure) {
+   if (e.status == 401) return@withContext false
+   throw e
+  }
+  ensureActive()
+  check(!PlaybackActivity.hasActivePlayback()) { appText(R.string.management_stop_playback_before_switching_accounts) }
+  settings.activateAccount(current, next, me.optString("name"))
+  true
  }
  fun load(path:String)=run {
   val api=api();val me=api.authorized("me")
@@ -140,7 +172,7 @@ class ManagedController(private val context:android.content.Context,private val 
   catch (_: Exception) { /* Local logout must work offline. */ }
   api.clearSession()
   if(clearCache) SyncEngine(api,db.syncDao()).clearCache()
-  settings.save(c.copy(serverId="",userId=""));mutable.value=ManagedState(message=appText(R.string.management_you_signed_out))
+  settings.signOut(c);mutable.value=ManagedState(message=appText(R.string.management_you_signed_out))
   withContext(Dispatchers.Main.immediate) {onComplete()}
  }
  suspend fun record(c:Config,kind:String,key:String,json:JSONObject,operation:String="put") {
@@ -155,6 +187,9 @@ class ManagedController(private val context:android.content.Context,private val 
   try {
    val api = connection ?: api(c)
    val me=api.authorized("me")
+   if (accounts.value.firstOrNull { it.scope == c.scope }?.name != me.optString("name")) {
+    settings.rememberAccount(c, me.optString("name"))
+   }
    val type = when {
     context.packageName.endsWith(".tv") -> "tv"
     context.resources.configuration.smallestScreenWidthDp >= 600 -> "tablet"

@@ -749,4 +749,8 @@
     <string name="management_loading_backups">"Loading backups…"</string>
     <string name="management_loading_streams">"Loading active streams…"</string>
     <string name="management_search_setup_incomplete">Check search setup</string>
+    <string name="switch_account">"Switch account"</string>
+    <string name="saved_accounts">"Saved accounts"</string>
+    <string name="current_account">"Current"</string>
+    <string name="add_account">"Add account"</string>
 </resources>

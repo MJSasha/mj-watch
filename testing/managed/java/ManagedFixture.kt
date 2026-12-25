@@ -5,6 +5,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import org.junit.rules.ExternalResource
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import java.security.KeyStore
 import javax.net.ssl.KeyManagerFactory
@@ -89,4 +94,73 @@ class CatalogServerFixture : org.junit.rules.ExternalResource() {
     }
 
     override fun after() = server.shutdown()
+}
+
+/** Two users of the same TLS server, with independently revocable sessions and libraries. */
+class AccountServerFixture(private val both: Boolean = false) : ExternalResource() {
+    val logins = AtomicInteger()
+    @Volatile var expired = ""
+    private val server = MockWebServer()
+    private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var first: Config
+    private val second get() = first.copy(userId = "second")
+
+    private fun tokens(id: String) = JSONObject().put("accessToken", id).put("refreshToken", "refresh-$id")
+
+    override fun before() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath?.removePrefix("/api/v1/")
+                val id = request.getHeader("Authorization")?.removePrefix("Bearer ")
+                if (path == "auth/login") {
+                    logins.incrementAndGet()
+                    val credentials = JSONObject(request.body.readUtf8())
+                    if (credentials.getString("name") == "Михаил" && credentials.getString("password") == "test-password")
+                        return MockResponse().setBody(tokens("second").toString())
+                    return MockResponse().setResponseCode(401).setBody("""{"code":"invalid_credentials"}""")
+                }
+                if (path == "auth/refresh" || id == expired || id !in listOf("viewer", "second"))
+                    return MockResponse().setResponseCode(401).setBody("""{"code":"login_required"}""")
+                val name = if (id == "viewer") "Анна" else "Михаил"
+                val body = when (path) {
+                    "me" -> """{"serverId":"${first.serverId}","userId":"$id","name":"$name","role":"user","serverEpoch":"one","historyEpoch":1}"""
+                    "metadata/home" -> """{"results":[{"id":42,"media_type":"movie","title":"Тихая орбита","release_date":"2026-01-01","overview":"Экипаж исследовательской станции получает сигнал с заброшенного спутника."}]}"""
+                    "snapshot" -> """{"serverEpoch":"one","historyEpoch":1,"cursor":1,"entities":[{"kind":"opening","entityKey":"$id","value":{"id":"$id","title":"Фильм · $name","openedAt":100,"source":"Fixture"},"revision":1}]}"""
+                    "sync" -> """{"serverEpoch":"one","historyEpoch":1,"cursor":1,"entities":[]}"""
+                    "auth/logout", "devices/self/profile" -> "{}"
+                    else -> return MockResponse().setResponseCode(404)
+                }
+                return MockResponse().setBody(body)
+            }
+        }
+        first = server.startMjServer()
+        val secrets = SecretStore(context)
+        ManagedApi(first, secrets).saveTokens(tokens(first.userId))
+        context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
+        runBlocking {
+            val settings = Settings(context)
+            settings.handleLegacyHistory()
+            settings.save(first)
+            settings.destination("home")
+            if (both) {
+                ManagedApi(second, secrets).saveTokens(tokens(second.userId))
+                settings.activateAccount(first, second, "Михаил")
+                settings.activateAccount(second, first, "Анна")
+            }
+        }
+    }
+
+    override fun after() {
+        server.shutdown()
+        runBlocking {
+            val settings = Settings(context)
+            for (config in listOf(first, second)) {
+                ManagedApi(config, SecretStore(context)).clearSession()
+                if (settings.accounts.first().any { it.scope == config.scope }) {
+                    settings.save(config)
+                    settings.signOut(config)
+                }
+            }
+        }
+    }
 }

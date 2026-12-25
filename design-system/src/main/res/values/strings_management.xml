@@ -749,4 +749,8 @@
     <string name="management_loading_backups">"Загружаем резервные копии…"</string>
     <string name="management_loading_streams">"Загружаем активные потоки…"</string>
     <string name="management_search_setup_incomplete">Проверить настройку поиска</string>
+    <string name="switch_account">"Сменить аккаунт"</string>
+    <string name="saved_accounts">"Сохранённые аккаунты"</string>
+    <string name="current_account">"Сейчас"</string>
+    <string name="add_account">"Добавить аккаунт"</string>
 </resources>

@@ -141,6 +141,7 @@ abstract class WatchDatabase : RoomDatabase() {
         val MIGRATIONS get() = arrayOf(MIGRATION_1_2,MIGRATION_2_3,MIGRATION_3_4,MIGRATION_4_5)
     }
 }
+private val accountsKey = stringPreferencesKey("accounts")
 private val configKey = stringPreferencesKey("json")
 private val Context.configStore by preferencesDataStore(
     name = "config",
@@ -185,6 +186,43 @@ class Settings(private val context: Context) {
     val destination = context.configStore.data.map {it[stringPreferencesKey("destination")] ?: "home"}.distinctUntilChanged()
     suspend fun destination(value:String) {require(value in setOf("home","search","library","history","settings"));context.configStore.edit {it[stringPreferencesKey("destination")]=value}}
     val config = context.configStore.data.map { decodeConfig(it[configKey] ?: "{}") }.distinctUntilChanged()
+    // Include the account from an older installation even before its first successful sync.
+    private fun Preferences.accounts() = decodeAccounts(this[accountsKey])
+        .withActive(decodeConfig(this[configKey] ?: "{}"))
+
+    val accounts = context.configStore.data.map { it.accounts() }.distinctUntilChanged()
+
+    suspend fun rememberAccount(current: Config, name: String) {
+        if (name.isBlank()) return
+        context.configStore.edit { prefs ->
+            if (decodeConfig(prefs[configKey] ?: "{}").connectionKey == current.connectionKey) {
+                prefs[accountsKey] = encodeAccounts(prefs.accounts().withActive(current, name))
+            }
+        }
+    }
+
+    suspend fun activateAccount(previous: Config, next: Config, name: String) {
+        require(next.historyEnabled)
+        context.configStore.edit { prefs ->
+            val current = decodeConfig(prefs[configKey] ?: "{}")
+            if (current.connectionKey != previous.connectionKey) throw kotlinx.coroutines.CancellationException("Account changed")
+            prefs[accountsKey] = encodeAccounts(prefs.accounts().withActive(next, name))
+            prefs[configKey] = encodeConfig(current.copy(demo = false, managedUrl = next.managedUrl,
+                serverId = next.serverId, userId = next.userId))
+            prefs[stringPreferencesKey("destination")] = "home"
+        }
+    }
+
+    suspend fun signOut(account: Config) {
+        context.configStore.edit { prefs ->
+            val current = decodeConfig(prefs[configKey] ?: "{}")
+            if (current.connectionKey != account.connectionKey) throw kotlinx.coroutines.CancellationException("Account changed")
+            prefs[accountsKey] = encodeAccounts(prefs.accounts().filterNot { it.scope == account.scope })
+            prefs[configKey] = encodeConfig(current.copy(serverId = "", userId = ""))
+            prefs[stringPreferencesKey("destination")] = "home"
+        }
+    }
+
     suspend fun save(config:Config,preserveManagedAddress:Boolean=false) {
         context.configStore.edit { prefs->
             val current=if(preserveManagedAddress)decodeConfig(prefs[configKey] ?: "{}") else null

@@ -19,7 +19,7 @@ import dev.mjwatch.core.*
 @Composable internal fun TvPairingScreen(s:WatchState,model:WatchModel,manualLogin:()->Unit) {
     val controller=model.managed
     val state by controller.state.collectAsState()
-    var url by rememberSaveable {mutableStateOf(s.config.managedUrl)}
+    var url by rememberSaveable {mutableStateOf(s.accountLogin?.target?.managedUrl ?: s.config.managedUrl)}
     var address by rememberSaveable {mutableStateOf(false)}
     var pickerError by remember {mutableStateOf("")}
     val focus=remember {FocusRequester()}

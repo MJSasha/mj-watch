@@ -28,12 +28,15 @@ internal enum class LibrarySection(val route: String, private val titleId: Int) 
 
 enum class PlaybackPreparation { Finding, Choosing, Connecting }
 
+data class AccountLogin(val returnPage: String, val target: SavedAccount? = null)
+
 data class WatchState(val initializing:Boolean=true,val legacyHistoryRecords:Int=0,val page:String="home", val query:String="", val results:List<Release> = emptyList(),
     val catalogSection:CatalogSection=CatalogSection.FOR_YOU,val catalog:List<Metadata> = emptyList(),val catalogBusy:Boolean=false,val catalogMessage:String="",val metadataCached:Boolean=false,val more:Boolean=false, val metadata:List<Metadata> = emptyList(), val selectedMetadata:Metadata?=null,val resumePath:String?=null,val resumeNext:Boolean=false,val releaseSeason:Int?=null,val releaseEpisode:Int?=null, val selected:Release?=null,val handle:TorrentHandle?=null,val busy:Boolean=false,val message:String="",val failures:List<String> = emptyList(),
     val episodeTargetId:String?=null,val episodeDownload:Boolean=false,
     val nextReleaseCursor:String?=null,val loadingMore:Boolean=false,
     val preparation:PlaybackPreparation=PlaybackPreparation.Connecting,val automaticFileId:Int?=null,
-    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="")
+    val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",
+    val accountLogin: AccountLogin? = null)
 data class LibraryRemoval(
     val profileKey:String,
     val entries:List<LibraryEntry>,
@@ -52,13 +55,6 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     val isTv=app.packageName.endsWith(".tv")
     val remote=dev.mjwatch.playback.RemotePlaybackService.state
     private val playbackPreferences = app.getSharedPreferences("playback-preferences", 0)
-    private val suggestTv = MutableStateFlow(playbackPreferences.getBoolean("suggest-tv", true))
-    internal val tvSuggestions = suggestTv.asStateFlow()
-
-    internal fun setTvSuggestions(enabled: Boolean) {
-        playbackPreferences.edit().putBoolean("suggest-tv", enabled).apply()
-        suggestTv.value = enabled
-    }
 
     val canStartPlayback get()=isTv||!state.value.remotePlayback||remote.value.canLaunch&&remote.value.profileKey==state.value.config.profileKey
     val updates=UpdateManager(app,viewModelScope)
@@ -110,7 +106,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     val progress:StateFlow<List<Progress>> =scopedLibrary.map {it.positions}.stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
     private val mutable=MutableStateFlow(WatchState())
     val state=mutable.asStateFlow()
-    val managed=ManagedController(app,viewModelScope,settings,secrets,db,updates){state.value.config}
+    val managed=ManagedController(app,viewModelScope,settings,secrets,db,updates,{state.value.accountLogin}){state.value.config}
     val invitation=InvitationController(app,viewModelScope,secrets,managed,{state.value.config})
     fun openRemoteContent(releaseId:String,title:String,metadataId:String) {
         viewModelScope.launch {
@@ -186,8 +182,25 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         var first=true;var catalogSource:Pair<String,String>?=null
         combine(settings.config,settings.destination) {c,d->c to d}.collect {(c,d) ->
             val changed=state.value.config.profileKey!=c.profileKey
-            if(changed){tvSearchOrigin=null;this@WatchModel.cancel();catalogJob?.cancel();cachedRepositories=null;update{it.copy(query="",results=emptyList(),more=false,nextReleaseCursor=null,episodeTargetId=null,episodeDownload=false,releaseSeason=null,releaseEpisode=null,metadata=emptyList(),catalog=emptyList(),selected=null,selectedMetadata=null,handle=null,resumePath=null,removed=null,message="",focusKey="")}}
-            update {it.copy(initializing=false,config=c,configured=c.demo||c.historyEnabled,page=if(first&&it.page!="invitation-register") if(!c.demo&&!c.historyEnabled) "connection-choice" else d else it.page)}
+            if(changed){
+                tvSearchOrigin=null
+                detailOrigin=null
+                this@WatchModel.cancel()
+                catalogJob?.cancel()
+                cachedRepositories=null
+                titleReleaseSearch=null
+                automaticPlayback=null
+                pageIndex=0
+            }
+            update { old ->
+                val page = when {
+                    first && old.page != "invitation-register" -> if (c.demo || c.historyEnabled) d else "connection-choice"
+                    !first && changed && c.historyEnabled -> "home"
+                    else -> old.page
+                }
+                val next = if (changed) WatchState(legacyHistoryRecords=old.legacyHistoryRecords) else old
+                next.copy(initializing=false, config=c, configured=c.demo||c.historyEnabled, page=page)
+            }
             val source=c.connectionKey
             if(catalogSource!=source) {catalogSource=source;refreshCatalog()}
             first=false
@@ -214,6 +227,12 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     fun preferencesChanged(){val c=state.value.config;val prefs=getApplication<Application>().getSharedPreferences("playback-preferences",0);managed.storePreferences(c);if(c.historyEnabled)viewModelScope.launch(Dispatchers.IO){managed.record(c,"preferences","profile",org.json.JSONObject().put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null)))}}
     private var continueOrigin = "library"
 
+    fun addAccount(target: SavedAccount? = null) {
+        detailOrigin = null
+        cancel()
+        update { it.copy(page="managed-login", message="", accountLogin=AccountLogin(it.page, target)) }
+    }
+
     fun page(page:String) {
         if (page == LibrarySection.Continue.route) {
             continueOrigin = if (state.value.page == "home") "home" else "library"
@@ -236,7 +255,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             pageIndex=search.first
         }
         update {current->
-            val base=current.copy(page=page,message="")
+            val base=current.copy(page=page,message="",accountLogin=null)
             search?.second?.let { previous->
                 base.copy(query=previous.query,results=previous.results,metadata=previous.metadata,metadataCached=previous.metadataCached,
                     more=previous.more,nextReleaseCursor=previous.nextReleaseCursor,failures=previous.failures,message=previous.message,
@@ -287,6 +306,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             return
         }
         if(s.page in setOf("preparing","files")&&s.hasAutomaticFileRequest) clearAutomaticFileRequest("")
+        s.accountLogin?.let { showPage(it.returnPage); return }
         val target=when {!s.configured->"connection-choice";s.page in setOf("server-update","server-migration")->"server-maintenance";s.page in setOf("server-user-invite","server-user-devices")->"server-user";s.page in setOf("server-user","server-user-create")->"server-users";s.page in setOf("managed-devices","managed-pairing")->"managed-account";s.page.startsWith("settings-")||s.page in setOf("connection-choice","managed-login","managed-account","server-overview","server-install")->"settings";s.page.startsWith("server-")->"server-overview";s.page in setOf("files","preparing") -> "releases";s.page=="releases" -> "detail";s.page=="detail" -> s.originPage;s.page==LibrarySection.Continue.route -> continueOrigin;LibrarySection.fromRoute(s.page)!=null -> "library";else -> "home"}
         showPage(target)
     }

@@ -169,7 +169,6 @@ typealias WatchStartup = @Composable (
     remoteState: RemotePlaybackState,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val tvSuggestions by model.tvSuggestions.collectAsStateWithLifecycle()
     var tvMenu by rememberSaveable(state.config.profileKey) { mutableStateOf<TvHeaderMenu?>(null) }
     val reauthRequired by remember(model,state.config.scope) {
         model.managed.state.map {it.scope==state.config.scope&&it.reauthRequired}
@@ -226,7 +225,8 @@ typealias WatchStartup = @Composable (
     val library=currentLibrary?.entries.orEmpty()
     val progress=currentLibrary?.positions.orEmpty()
     var editorBack by remember {mutableStateOf<(() -> Unit)?>(null)}
-    val saved=rememberSaveableStateHolder();val searchScroll=rememberLazyListState()
+    val saved = key(state.config.profileKey) { rememberSaveableStateHolder() }
+    val searchScroll = key(state.config.profileKey) { rememberLazyListState() }
     val context=LocalContext.current.applicationContext
     val imageConfig=state.config
     val images=remember(imageConfig.connectionKey) {ImageLoader.Builder(context).okHttpClient {
@@ -395,7 +395,7 @@ typealias WatchStartup = @Composable (
             val showTvHeader = !tv && page in setOf("home", "search", "detail")
             var tvHeaderCoordinates by remember(page) { mutableStateOf<LayoutCoordinates?>(null) }
             val availableTvs = rememberAvailableTvs(state.config, model.secrets,
-                canDiscoverTv && showTvHeader && (tvSuggestions || page == "detail"))
+                canDiscoverTv && showTvHeader)
             val headerTvs = if (page == "search") availableTvs.filter { it.remotePlaybackActive } else availableTvs
             val remoteUiScope = rememberCoroutineScope()
             val lostTv = headerRemote.target?.takeIf { !headerRemote.connected && !headerRemote.busy }
@@ -413,7 +413,7 @@ typealias WatchStartup = @Composable (
             val tvHeader: @Composable (Boolean) -> Unit = { onArtwork ->
                 TvHeaderButton(
                     remote = headerRemote, devices = headerTvs, detail = page == "detail",
-                    offer = tvSuggestions && startupSettled && !exitRequested && !updateDialogVisible,
+                    offer = startupSettled && !exitRequested && !updateDialogVisible,
                     onArtwork = onArtwork, menu = tvMenu, onMenu = { tvMenu = it }, canDiscover = canDiscoverTv,
                     maxButtonWidth = (width - if (page == "home") 192 else 150).dp,
                     modifier = Modifier.onGloballyPositioned { tvHeaderCoordinates = it },
@@ -2564,7 +2564,9 @@ private fun DownloadConfirmation(
 internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
 
 @Composable private fun SettingsOverview(s:WatchState,model:WatchModel,tv:Boolean,sectionFocus:FocusRequester,onExit:()->Unit) {
-    var selectedSection by rememberSaveable {mutableIntStateOf(R.string.watch_connections)}
+    var selectedSection by rememberSaveable(s.config.profileKey) {
+        mutableIntStateOf(if (s.config.historyEnabled) R.string.watch_account else R.string.watch_connections)
+    }
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     var themes by remember {mutableStateOf(false)}
     if(themes) AlertDialog(onDismissRequest={themes=false},title={Text(appText(R.string.watch_theme))},text={Column {listOf("system" to appText(R.string.watch_system_default_2),"dark" to appText(R.string.watch_dark),"light" to appText(R.string.watch_light)).forEach {(id,label)->PreferenceChoice(label,s.config.theme==id) {scope.launch {Settings(context).save(s.config.copy(theme=id))};themes=false}}}},confirmButton={TextButton(onClick={themes=false}) {Text(appText(R.string.watch_close))}})
@@ -2575,7 +2577,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         AppLanguageSetting(tv)
     }}
     if(tv) {
-        val sections = listOfNotNull(R.string.watch_connections, R.string.watch_account.takeIf { s.config.historyEnabled },
+        val sections = listOf(if (s.config.historyEnabled) R.string.watch_account else R.string.watch_connections,
             R.string.watch_playback, R.string.watch_appearance, R.string.watch_about)
         val section = selectedSection.takeIf { it in sections } ?: sections.first()
         val panelFocus=remember {FocusRequester()}
@@ -2595,7 +2597,7 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
             val sectionScroll=key(section) {rememberScrollState()}
             Column(Modifier.weight(1f).tvPaneEntrance(section).verticalScroll(sectionScroll).padding(vertical=4.dp)
                 .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
-                R.string.watch_connections->SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,true){ConnectionLinks(s,model,true)}
+                R.string.watch_connections->ConnectionLinks(s,model,true)
                 R.string.watch_account->AccountLinks(s,model,true)
                 R.string.watch_playback->{PlaybackPreferences(true,model);VideoBackdropSettings(true)}
                 R.string.watch_appearance->appearance()
@@ -2605,8 +2607,8 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
         return
     }
     LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
-        item {SettingsCard(appText(R.string.watch_sources_and_server),Icons.Outlined.Hub,false){ConnectionLinks(s,model,false)}}
         if(s.config.historyEnabled)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
+        else item {ConnectionLinks(s,model,false)}
         item {PlaybackPreferences(false,model)}
         if (!s.config.demo && s.config.historyEnabled) item {ReleaseNotificationSetting(s.config)}
         item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
@@ -2661,13 +2663,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
             SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_video_backdrop),null,false) {
                 model.page("settings-backdrop")
             }
-            val suggestTv by model.tvSuggestions.collectAsStateWithLifecycle()
-            SettingsDivider()
-            SettingsToggle(
-                appText(R.string.watch_suggest_connecting_to_a_tv), suggestTv, model::setTvSuggestions,
-                modifier = Modifier.testTag("settings-tv-suggestions"),
-                icon = Icons.Outlined.Tv,
-            )
         }
         }
     }
@@ -2703,12 +2698,9 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     else Surface(onClick=onClick,color=androidx.compose.ui.graphics.Color.Transparent,modifier=Modifier.fillMaxWidth()) {SettingsRow(icon,title,value,Modifier.padding(horizontal=16.dp,vertical=8.dp),expanded=expanded)}
 }
 @Composable private fun ConnectionLinks(s:WatchState,model:WatchModel,tv:Boolean) {
-    SettingsGroup(tv) {
-        SettingsActionRow(Icons.Outlined.Search, appText(R.string.watch_release_search),
-            appText(if (s.config.demo) R.string.watch_demo_mode else R.string.watch_mjwatch_server), tv) {
-            model.page("settings-search")
-        }
-        if (s.config.demo) {
+    SettingsCard(appText(R.string.watch_connections), Icons.Outlined.Hub, tv) {
+        SettingsGroup(tv) {
+            ReleaseSearchLink(s.config, model, tv)
             SettingsDivider()
             SettingsActionRow(Icons.Outlined.Cloud, appText(R.string.watch_mjwatch_server),
                 appText(R.string.management_how_to_connect), tv) { model.page("connection-choice") }

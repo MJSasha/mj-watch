@@ -5,7 +5,6 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -404,27 +403,12 @@ class AdaptiveLayoutTest {
   Assert.assertTrue("Last action scrolls clear of the floating navigation",
    lastAction.getUnclippedBoundsInRoot().bottom<=navigation.getUnclippedBoundsInRoot().top)
  }
- @Test fun settingsSwitchAlignsWithLinksAndCanBeToggled() {
+ @Test fun playbackSettingsEndWithTheVideoBackdrop() {
   val model = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
   ui.waitUntil(15000) { model.state.value.configured }
   ui.runOnIdle { model.page("settings") }
-  val switchTag = "settings-tv-suggestions"
-  ui.scrollToSettingsRow(hasTestTag(switchTag))
-  val suggestion = ui.onNodeWithText("Предлагать подключить ТВ", useUnmergedTree = true)
-  val link = ui.onNodeWithText("Подсветка видео", useUnmergedTree = true)
-  Assert.assertEquals(
-   "Links and switches share the same label alignment",
-   link.getUnclippedBoundsInRoot().left.value, suggestion.getUnclippedBoundsInRoot().left.value, 1f,
-  )
-  fun control() = ui.onNodeWithTag(switchTag).assertIsDisplayed()
-  fun switchState() = ui.onAllNodesWithTag(switchTag).fetchSemanticsNodes()
-   .singleOrNull()?.config?.get(SemanticsProperties.ToggleableState)
-  val initialState = control().fetchSemanticsNode().config[SemanticsProperties.ToggleableState]
-  control().performTouchInput { click() }
-  ui.waitUntil(5000) { switchState()?.let { it != initialState } == true }
-  control().performTouchInput { click() }
-  ui.waitUntil(5000) { switchState() == initialState }
-  capture("settings-aligned-switch")
+  ui.scrollToSettingsRow(hasText("Подсветка видео"))
+  ui.onNodeWithText("Предлагать подключить ТВ", useUnmergedTree = true).assertDoesNotExist()
  }
 
  @Test fun floatingNavigationUsesTheLargerOfSystemInsetAndEightDp() {

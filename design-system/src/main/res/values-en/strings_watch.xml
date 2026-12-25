@@ -194,11 +194,10 @@
     <string name="watch_system_default_2">"System default"</string>
     <string name="watch_app_theme">"App theme"</string>
     <string name="watch_choose_the_appearance_for_this_device">"Choose the appearance for this device."</string>
-    <string name="watch_account">"Account"</string>
+    <string name="watch_account">"Account and server"</string>
     <string name="watch_playback">"Playback"</string>
     <string name="watch_about">"About"</string>
     <string name="watch_exit_app">"Exit app"</string>
-    <string name="watch_sources_and_server">"Search and server"</string>
     <string name="watch_optional_tmdb_catalog_this_product_uses_the">"Optional TMDB catalog. This product uses the TMDB API but is not endorsed or certified by TMDB."</string>
     <string name="watch_app">"App"</string>
     <string name="watch_usage_and_cleanup">"Usage and cleanup"</string>
@@ -213,7 +212,6 @@
     <string name="watch_subtitles">"Subtitles"</string>
     <string name="watch_preferred_quality">"Preferred quality"</string>
     <string name="watch_any">"Any"</string>
-    <string name="watch_suggest_connecting_to_a_tv">"Suggest connecting to a TV"</string>
     <string name="watch_not_configured">"Not configured"</string>
     <string name="watch_preparing_playback">"Preparing playback"</string>
     <string name="watch_could_not_prepare_stream">"Could not prepare stream"</string>
