@@ -153,6 +153,50 @@ class TitleReleaseSearchTest {
             releaseVoices("Алхимия душ / S1E1-20 WEB-DL High Hopes, Green Tea, DublikTV"))
     }
 
+    @Test fun seriesSearchRecognizesSeasonAndEpisodeDetailsAcrossAnimeAliases() = runBlocking {
+        val series = Metadata("anime", "Великая небесная стена", null, null, kind = "tv",
+            year = 2023, originalTitle = "天国大魔境")
+        val videos = listOf(
+            Release("tv", "Иллюзия рая / Tengoku Daimakyou / Heavenly Delusion / Великая небесная стена [TV] E13 of 13 [RUS(int), JAP] [2023, WEBRip]",
+                "RuTracker.org", seeds = 118, categories = setOf(5070, 101105)),
+            Release("season", "Великая небесная стена / Иллюзия рая / Tengoku Daimakyou [S01] (2023) BDRip-HEVC 1080p | D, L",
+                "RuTor", seeds = 14, categories = setOf(8000, 100003)),
+            Release("pack", "Tengoku Daimakyou / Великая небесная стена (13 из 13) Complete [1080p]",
+                "AnimeLayer", seeds = 13),
+            Release("first", "Великая небесная стена | Иллюзия рая | Tengoku Daimakyou | Heavenly Delusion [2023, TV, 13 из 13] WEBRip 1080p",
+                "NoNaMe Club", seeds = 6),
+            Release("last", "Tengoku Daimakyou | Heavenly Delusion | Великая небесная стена [2023, TV, 13 эп.] WEBRip 720p",
+                "NoNaMe Club", seeds = 3),
+        )
+        val audio = Release("audio", "Иллюзия рая / Tengoku Daimakyou / Heavenly Delusion / Великая небесная стена [TV] [13 из 13] [2023, AC3/DD]",
+            "RuTracker.org", categories = setOf(3000, 100809))
+        val result = TitleReleaseSearch.start(series, ReleaseSearchMode.Balanced) { query, _, _ ->
+            when (query) {
+                series.title -> SearchResult(videos.reversed() + audio)
+                series.originalTitle -> SearchResult(emptyList())
+                else -> error("Unexpected fallback: $query")
+            }
+        }.result
+        assertEquals(videos.map { it.id }, result.releases.map { it.id })
+        val strict = SeriesReleaseMatcher(series, strict = true)
+        assertEquals(videos, strict.rank(videos + audio))
+        assertTrue(strict.matches(audio.copy(categories = setOf(5070, 3000))))
+    }
+
+    @Test fun aliasMatchingRequiresAnExactTitleAndSeriesEvidence() {
+        val matcher = SeriesReleaseMatcher(bear)
+        listOf(
+            "Медведь / Другой фильм [1988, TV, 13 из 13]",
+            "Медведь / Another title [S01] (1988)",
+            "The Bear [S01] (1988)",
+            "Медведь / Другой фильм (2025) WEBRip 1080p",
+            "Медведь в лесу / Forest Bear [S01] (2023)",
+            "Белый медведь | Polar Bear [2023, TV, 13 эп.]",
+            "Медведь / Another title [TV] OST",
+            "Another title [S01] | Медведь | 1080p",
+        ).forEach { title -> assertFalse(title, matcher.matches(Release(title, title, "fixture"))) }
+    }
+
     @Test fun modesRankUnconfirmedSearchResultsOrPassThemThrough() = runBlocking {
         val uncertain = Release("uncertain", "Медведь 1080p", "fixture")
         val unrelated = Release("other", "Boonie Bears S01", "fixture")
