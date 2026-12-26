@@ -22,7 +22,7 @@ internal fun ReleaseSearchMode.label() = appText(when (this) {
 
 @Composable
 internal fun ReleaseSearchLink(config: Config, model: WatchModel, tv: Boolean) {
-    MenuRow(Icons.Outlined.Search, appText(R.string.watch_release_search), tv, detail = config.releaseSearchMode.label()) {
+    MenuRow(Icons.Outlined.Search, appText(R.string.watch_release_search), tv, value = config.releaseSearchMode.label()) {
         model.page("settings-search")
     }
 }

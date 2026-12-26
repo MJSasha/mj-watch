@@ -26,7 +26,23 @@ class ManagedController(private val context:android.content.Context,private val 
  val users=UsersController(scope,secrets,config)
  val qr=TvQrController(scope,secrets,config,this)
  fun storePreferences(c:Config){val prefs=context.getSharedPreferences("playback-preferences",0);val row=JSONObject().put("quality",prefs.getString("quality","Все")).put("audioLanguage",prefs.getString("audio-language",null)).put("subtitleLanguage",if(prefs.getBoolean("subtitles-off",false))"off" else prefs.getString("subtitle-language",null));context.getSharedPreferences("profile-playback-preferences",0).edit().putString(c.scope.ifBlank { c.profileKey },row.toString()).apply()}
- private suspend fun restorePreferences(c:Config){val server=if(c.historyEnabled)db.syncDao().entity(c.scope,"preferences","profile")?.takeUnless{it.deleted}?.json else null;val stored=context.getSharedPreferences("profile-playback-preferences",0).getString(c.scope.ifBlank { c.profileKey },null);if(!c.historyEnabled&&server==null&&stored==null)return;val value=JSONObject(server ?: stored ?: "{}");context.getSharedPreferences("playback-preferences",0).edit().putString("quality",value.optString("quality","Все")).putString("audio-language",value.optString("audioLanguage").takeIf{it.isNotBlank()&&it!="null"}).putString("subtitle-language",value.optString("subtitleLanguage").takeIf{it.isNotBlank()&&it!="null"&&it!="off"}).putBoolean("subtitles-off",value.optString("subtitleLanguage","off")=="off").apply()}
+ private suspend fun restorePreferences(c: Config) {
+    val server = if (c.historyEnabled) db.syncDao().entity(c.scope, "preferences", "profile")
+        ?.takeUnless { it.deleted }?.json else null
+    val saved = server ?: context.getSharedPreferences("profile-playback-preferences", 0)
+        .getString(c.scope.ifBlank { c.profileKey }, null)
+    if (saved == null && !c.historyEnabled) return
+
+    val value = JSONObject(saved ?: "{}")
+    // Auto omits subtitleLanguage. Only a new managed profile defaults to Off.
+    val subtitles = if (saved == null) "off" else value.optString("subtitleLanguage")
+    context.getSharedPreferences("playback-preferences", 0).edit()
+        .putString("quality", value.optString("quality", "Все"))
+        .putString("audio-language", value.optString("audioLanguage").takeIf { it.isNotBlank() && it != "null" })
+        .putString("subtitle-language", subtitles.takeIf { it.isNotBlank() && it != "null" && it != "off" })
+        .putBoolean("subtitles-off", subtitles == "off")
+        .apply()
+ }
  private val syncMutex=Mutex()
  private val ratings=TitleRatings(context)
  private val deviceProfileReporter = DeviceProfileReporter()

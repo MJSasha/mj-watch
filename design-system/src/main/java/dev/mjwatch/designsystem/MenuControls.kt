@@ -75,14 +75,20 @@ internal fun MenuRow(
             horizontalArrangement = Arrangement.spacedBy(if (tv) 14.dp else 12.dp)) {
             Icon(icon, null, Modifier.size(if (tv) 28.dp else 24.dp),
                 tint = if (error) colors.error else colors.onSurfaceVariant)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontWeight = FontWeight.Medium, fontSize = if (tv) 20.sp else 16.sp,
-                    lineHeight = if (tv) 26.sp else 22.sp, color = textColor)
-                val sub = listOfNotNull(detail, value.takeIf { stacked }).joinToString(" · ")
-                if (sub.isNotBlank()) Text(sub, color = colors.onSurfaceVariant,
-                    fontSize = if (tv) 19.sp else 14.sp, lineHeight = if (tv) 26.sp else 20.sp)
+            val trailing = value?.takeUnless { stacked }
+            // Let the whole value wrap before a long translation can squeeze the title mid-word.
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.padding(end = if (trailing != null) 6.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, fontWeight = FontWeight.Medium, fontSize = if (tv) 20.sp else 16.sp,
+                        lineHeight = if (tv) 26.sp else 22.sp, color = textColor)
+                    val sub = listOfNotNull(detail, value.takeIf { stacked }).joinToString(" · ")
+                    if (sub.isNotBlank()) Text(sub, color = colors.onSurfaceVariant,
+                        fontSize = if (tv) 19.sp else 14.sp, lineHeight = if (tv) 26.sp else 20.sp)
+                }
+                if (trailing != null) Text(trailing, fontSize = 14.sp, lineHeight = 20.sp, color = colors.onSurfaceVariant)
             }
-            if (!stacked && value != null) Text(value, fontSize = 14.sp, color = colors.onSurfaceVariant)
             if (chevron) Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null,
                 Modifier.size(if (tv) 24.dp else 20.dp), tint = if (focused && active) colors.primary else colors.onSurfaceVariant)
         }

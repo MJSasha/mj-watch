@@ -17,6 +17,28 @@ class AccountSwitchTest {
     @get:Rule(order = 0) val server = AccountServerFixture()
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun automaticSubtitlesSurviveProfileSwitch() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(15000) { model.managed.state.value.syncedAt > 0 }
+        val settings = Settings(compose.activity)
+        val account = runBlocking { settings.config.first() }
+        val prefs = compose.activity.getSharedPreferences("playback-preferences", 0)
+        fun activate(config: Config) {
+            runBlocking { settings.save(config) }
+            compose.waitUntil(5000) { model.managed.state.value.scope == config.scope }
+        }
+
+        prefs.edit().putBoolean("subtitles-off", false).remove("subtitle-language").apply()
+        activate(Config(demo = true))
+        prefs.edit().putBoolean("subtitles-off", true).apply()
+        activate(account)
+        Assert.assertFalse(prefs.getBoolean("subtitles-off", true))
+        Assert.assertNull(prefs.getString("subtitle-language", null))
+        activate(Config(demo = true))
+        Assert.assertTrue(prefs.getBoolean("subtitles-off", false))
+        activate(account)
+    }
+
     @Test fun settingsKeepSelectionAndCancelLocalDeletion() {
         val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
         compose.waitUntil(15000) { model.managed.state.value.syncedAt > 0 }
@@ -41,6 +63,13 @@ class AccountSwitchTest {
         compose.onNode(hasText("1080p") and isSelectable()).performClick()
         compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Качество раздач").assertTextContains("1080p")
+        val screen = compose.activity.resources.configuration
+        if (!split && screen.screenWidthDp >= 380 && screen.fontScale <= 1f) {
+            fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val mode = bounds("Сбалансированный")
+            Assert.assertTrue(mode.left > bounds("Поиск раздач").right)
+            Assert.assertEquals(bounds("1080p").right, mode.right)
+        }
         compose.onNodeWithText("Качество раздач").performClick()
         compose.onNode(hasText("1080p") and isSelectable()).assertIsSelected()
         capture("quality")
