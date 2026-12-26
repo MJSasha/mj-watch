@@ -1,32 +1,32 @@
 package dev.mjwatch.mobile
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.*
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.mjbase.ui.MjBottomNavigation
 import dev.mjbase.ui.MjDestination
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
-private val Spread = CubicBezierEasing(.32f, .72f, 0f, 1f)
-private val Fade = CubicBezierEasing(.23f, 1f, .32f, 1f)
+// A single spring keeps its velocity when Back interrupts the transition.
+private val MenuMotion = spring<Float>(
+    dampingRatio = 1f,
+    stiffness = 480f,
+    visibilityThreshold = .003f,
+)
 
-/** The selected tab stays put, including when the destination is already a child route. */
 @Composable
 internal fun FoldingNavigation(
     destinations: List<MjDestination>,
@@ -35,65 +35,52 @@ internal fun FoldingNavigation(
     swipeTarget: String?,
     visible: Boolean,
 ) {
-    val lastTab = remember { mutableStateOf(active) }
-    if (visible) SideEffect { lastTab.value = active }
-    val anchor = if (visible) active else lastTab.value
-    val spread = remember { Animatable(if (visible) 1f else 0f) }
-    val highlight = remember { Animatable(if (visible) 1f else 0f) }
-    // Cancelling this effect leaves both values at their current positions.
-    // Compose also applies the system animator duration scale to both phases.
-    LaunchedEffect(visible) {
-        suspend fun move(value: Animatable<Float, *>, to: Float, ms: Int, curve: CubicBezierEasing) {
-            val duration = (ms * abs(to - value.value)).roundToInt()
-            if (duration > 0) value.animateTo(to, tween(duration, easing = curve)) else value.snapTo(to)
-        }
-        if (visible) {
-            move(highlight, 1f, 80, Fade)
-            move(spread, 1f, 160, Spread)
-        } else {
-            move(spread, 0f, 120, Spread)
-            move(highlight, 0f, 80, Fade)
-        }
-    }
-    val drawn by remember { derivedStateOf { highlight.value > 0f } }
+    // Remove the layer immediately when the system requests no animation. Re-entry starts at rest.
+    if (destinations.isEmpty() || (!visible && !ValueAnimator.areAnimatorsEnabled())) return
+    var lastTab by remember { mutableStateOf(active) }
+    if (visible) SideEffect { lastTab = active }
+    val anchor = if (visible) active else lastTab
+    val progress = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = MenuMotion,
+        label = "Bottom menu visibility",
+    )
+    val drawn by remember { derivedStateOf { progress.value > 0f } }
     if (!visible && !drawn) return
-    val slot = destinations.indexOfFirst { it.id == anchor }.coerceAtLeast(0)
+
+    // Freeze the pivot for this transition, even if a tab is tapped during entry.
+    val fraction = remember(visible, destinations.size) {
+        (destinations.indexOfFirst { it.id == anchor }.coerceAtLeast(0) + .5f) / destinations.size
+    }
     val insets = WindowInsets.navigationBars
     val density = LocalDensity.current
-    // Report only the system inset while closing, so the next screen never reflows.
-    val layout = if (visible) Modifier else Modifier.clearAndSetSemantics {}.layout { measurable, constraints ->
-        val bar = measurable.measure(constraints)
-        val height = insets.getBottom(density).coerceIn(constraints.minHeight, constraints.maxHeight)
-        layout(bar.width, height) { bar.place(0, height - bar.height) }
-    }
+    val layoutDirection = LocalLayoutDirection.current
+    val semantics = if (visible) Modifier else Modifier.clearAndSetSemantics {}
     MjBottomNavigation(
         destinations, anchor, onSelect,
-        modifier = layout.padding(horizontal = 4.dp)
-            .graphicsLayer { alpha = highlight.value }
-            .drawWithCache {
-                val mask = Path()
-                val left = insets.getLeft(this, layoutDirection) + 8.dp.toPx()
-                val right = size.width - insets.getRight(this, layoutDirection) - 8.dp.toPx()
-                val fraction = (slot + .5f) / destinations.size.coerceAtLeast(1)
-                val x = lerp(left, right, if (layoutDirection == LayoutDirection.Rtl) 1f - fraction else fraction)
-                val y = (size.height - maxOf(insets.getBottom(this).toFloat(), 8.dp.toPx())) / 2f
-                onDrawWithContent {
-                    val t = spread.value
-                    if (t >= 1f) {
-                        drawContent()
-                    } else {
-                        val halfWidth = lerp(16.dp.toPx(), 42.dp.toPx(), highlight.value)
-                        val halfHeight = lerp(lerp(4.dp.toPx(), 21.dp.toPx(), highlight.value), 26.dp.toPx(), t)
-                        mask.reset()
-                        mask.addRoundRect(RoundRect(
-                            lerp(x - halfWidth, left, t), y - halfHeight,
-                            lerp(x + halfWidth, right, t), y + halfHeight,
-                            CornerRadius(halfHeight.coerceAtMost(22.dp.toPx())),
-                        ))
-                        clipPath(mask) { this@onDrawWithContent.drawContent() }
-                    }
-                }
-            },
-        swipeTarget = swipeTarget, enabled = visible,
+        modifier = semantics.layout { measurable, constraints ->
+            val bar = measurable.measure(constraints)
+            // The child screen gets its final padding immediately, independent of the animation.
+            val height = if (visible) bar.height else
+                insets.getBottom(density).coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(bar.width, height) { bar.place(0, height - bar.height) }
+        }.padding(horizontal = 4.dp).graphicsLayer {
+            val t = progress.value.coerceIn(0f, 1f)
+            val left = insets.getLeft(this, layoutDirection) + 8.dp.toPx()
+            val right = size.width - insets.getRight(this, layoutDirection) - 8.dp.toPx()
+            val x = lerp(left, right, if (layoutDirection == LayoutDirection.Rtl) 1f - fraction else fraction)
+            val bottom = maxOf(insets.getBottom(this).toFloat(), 8.dp.toPx())
+            transformOrigin = TransformOrigin(
+                x / size.width.coerceAtLeast(1f),
+                (size.height - bottom) * .5f / size.height.coerceAtLeast(1f),
+            )
+            // Transform the whole surface, including the outline. No moving clip through the icons.
+            scaleX = lerp(.90f, 1f, t)
+            scaleY = scaleX
+            translationY = 10.dp.toPx() * (1f - t)
+            alpha = t
+        },
+        swipeTarget = swipeTarget,
+        enabled = visible,
     )
 }

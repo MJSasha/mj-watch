@@ -384,12 +384,40 @@ class AdaptiveLayoutTest {
   fun captureStep(label: String) {
    if (InstrumentationRegistry.getArguments().getString("menuProof") == null) return
    ui.waitForIdle()
+   // Allow the platform compositor to present the frozen Compose frame.
+   Thread.sleep(80)
    Assert.assertTrue(device.takeScreenshot(File(ui.activity.filesDir, "fold-$label.png")))
+  }
+  fun captureMotion() {
+   val run = InstrumentationRegistry.getArguments().getString("foldProof") ?: return
+   val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+   val root = File(ui.activity.filesDir, "motion-$run").apply { mkdirs() }
+   fun frame(stage: String, step: Int) {
+    ui.waitForIdle()
+    val bitmap = requireNotNull(automation.takeScreenshot())
+    val height = (132 * density).toInt().coerceAtMost(bitmap.height)
+    val crop = Bitmap.createBitmap(bitmap, 0, bitmap.height - height, bitmap.width, height)
+    File(root, "$stage-$step.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    crop.recycle()
+    bitmap.recycle()
+   }
+   for (closing in listOf(true, false)) {
+    val stage = if (closing) "close" else "open"
+    frame(stage, 0)
+    ui.runOnUiThread { if (closing) model.page("settings-search") else model.back() }
+    repeat(24) {
+     ui.mainClock.advanceTimeByFrame()
+     frame(stage, it + 1)
+    }
+    ui.mainClock.advanceTimeBy(400)
+   }
   }
   ui.mainClock.autoAdvance = false
   try {
+   captureMotion()
    ui.runOnUiThread { model.page("settings-search") }
    ui.mainClock.advanceTimeBy(80)
+   if (!ValueAnimator.areAnimatorsEnabled()) bar.assertDoesNotExist()
    captureStep("closing")
    ui.runOnUiThread { model.back() }
    ui.mainClock.advanceTimeBy(400)
@@ -401,6 +429,13 @@ class AdaptiveLayoutTest {
    ui.runOnUiThread { model.back() }
    ui.mainClock.advanceTimeBy(96)
    captureStep("opening")
+   if (ValueAnimator.areAnimatorsEnabled()) {
+    val entering = bar.getUnclippedBoundsInRoot()
+    Assert.assertTrue("The menu returns from below without a jump", entering.top > start.top && entering.top < start.bottom)
+    ui.mainClock.advanceTimeBy(64)
+    val settling = bar.getUnclippedBoundsInRoot()
+    Assert.assertTrue("The menu approaches its resting position without overshoot", settling.top in start.top..entering.top)
+   } else Assert.assertEquals(start, bar.getUnclippedBoundsInRoot())
    ui.mainClock.advanceTimeBy(400)
    Assert.assertEquals(start, bar.getUnclippedBoundsInRoot())
    Assert.assertEquals(anchor, indicator.getUnclippedBoundsInRoot())
