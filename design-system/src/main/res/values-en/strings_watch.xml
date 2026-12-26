@@ -425,10 +425,10 @@
     <string name="watch_fingerprint_matches">"Fingerprint matches"</string>
     <string name="watch_connect_tv">"Connect TV"</string>
     <string name="watch_connecting_to_server">"Connecting to server…"</string>
-    <string name="watch_on_your_phone_open_account_and_sync">"On your phone, open Account and sync → QR scanner → Enter code manually. Enter this code and confirm the device."</string>
+    <string name="watch_on_your_phone_open_account_and_sync">"On your phone, open Devices and sync → Scan QR code → Enter code manually. Enter this code and confirm the device."</string>
     <string name="watch_waiting_for_confirmation_code_expires_in_1">"Waiting for confirmation. Code expires in %1$s min."</string>
     <string name="watch_cancel_sign_in_by_code">"Cancel sign-in by code"</string>
-    <string name="watch_on_a_signed_in_phone_open_account">"On a signed-in phone, open Account and sync → QR scanner → Enter code manually and save the TV settings. Transfer the file to the TV, for example via USB or cloud storage."</string>
+    <string name="watch_on_a_signed_in_phone_open_account">"On a signed-in phone, open Devices and sync → Scan QR code → Enter code manually and save the TV settings. Transfer the file to the TV, for example via USB or cloud storage."</string>
     <string name="watch_import_settings">"Import settings"</string>
     <string name="watch_no_file_picker_is_available_on_this">"No file picker is available on this TV. Install a file manager that supports Android’s file picker or enter the server address."</string>
     <string name="watch_get_code">"Get code"</string>

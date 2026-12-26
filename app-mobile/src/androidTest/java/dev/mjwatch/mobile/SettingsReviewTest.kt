@@ -33,7 +33,15 @@ class SettingsReviewTest {
    if(imeVisible){UiDevice.getInstance(i).pressBack();ui.waitForIdle();Thread.sleep(350)}
    Assert.assertTrue(UiDevice.getInstance(i).takeScreenshot(File(dir,"$page.png")))
    if(page=="settings"){
-    ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Субтитры"));ui.waitForIdle();Thread.sleep(350)
+    val playback = hasText("Поиск и просмотр") and hasClickAction()
+    if (ui.onAllNodes(playback).fetchSemanticsNodes().isNotEmpty()) {
+     ui.onNode(playback).performClick()
+     ui.onNodeWithText("Субтитры").performScrollTo()
+    } else {
+     ui.scrollToSettingsRow(hasText("Субтитры"))
+    }
+    ui.waitForIdle()
+    Thread.sleep(350)
     Assert.assertTrue(UiDevice.getInstance(i).takeScreenshot(File(dir,"settings-playback.png")))
    }
   }

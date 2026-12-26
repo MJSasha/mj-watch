@@ -144,18 +144,18 @@ class AppLifecycleUiTest {
         compose.waitUntil(10000) {model.state.value.config.demo}
         compose.mainClock.advanceTimeBy(1800)
         compose.runOnIdle {model.page("settings")}
-        val exit=compose.onNodeWithText("Выйти из приложения")
+        val exit=compose.onNodeWithText("Закрыть приложение")
         exit.performSemanticsAction(SemanticsActions.RequestFocus).performKeyInput {pressKey(Key.DirectionCenter)}
-        compose.waitUntil(5000) {compose.onNodeWithText("Выйти из MJWatch?").isDisplayed()}
-        compose.onNodeWithText("Выйти из MJWatch?").assertIsDisplayed()
-        compose.waitUntil(5000) {compose.onNodeWithText("Остаться").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused)==true}
-        compose.onNodeWithText("Остаться").performKeyInput {pressKey(Key.DirectionCenter)}
-        compose.onNodeWithText("Выйти из MJWatch?").assertDoesNotExist()
+        compose.waitUntil(5000) {compose.onNodeWithText("Закрыть MJWatch?").isDisplayed()}
+        compose.onNodeWithText("Закрыть MJWatch?").assertIsDisplayed()
+        compose.waitUntil(5000) {compose.onNodeWithText("Отмена").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused)==true}
+        compose.onNodeWithText("Отмена").performKeyInput {pressKey(Key.DirectionCenter)}
+        compose.onNodeWithText("Закрыть MJWatch?").assertDoesNotExist()
         compose.waitUntil(5000) {compose.activity.window.decorView.hasWindowFocus()}
         exit.performSemanticsAction(SemanticsActions.RequestFocus).performKeyInput {pressKey(Key.DirectionCenter)}
-        compose.waitUntil(5000) {compose.onNodeWithText("Остаться").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused)==true}
+        compose.waitUntil(5000) {compose.onNodeWithText("Отмена").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused)==true}
         val activity=compose.activity
-        compose.onNodeWithText("Выйти",substring=false).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().performKeyInput {pressKey(Key.DirectionCenter)}
+        compose.onNode(hasText("Закрыть приложение") and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused().performKeyInput {pressKey(Key.DirectionCenter)}
         compose.waitUntil(5000) {activity.isFinishing||activity.isDestroyed}
         Assert.assertTrue(runBlocking {Settings(activity.applicationContext).config.first().demo})
     }

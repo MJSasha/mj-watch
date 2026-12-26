@@ -58,19 +58,73 @@ class RemoteNavigationUiTest {
         remote.pressDPadRight()
         compose.onNode(hasText("Подключения") and isFocused()).assertIsSelected()
         remote.pressDPadDown()
-        compose.onNode(hasText("Воспроизведение") and isFocused()).assertIsSelected()
-        compose.onNodeWithText("Предпочтительное качество").assertIsDisplayed()
+        compose.onNode(hasText("Поиск и просмотр") and isFocused()).assertIsSelected()
+        compose.onNodeWithText("Качество раздач").assertIsDisplayed()
         compose.onNodeWithText("Оценка фильма").assertDoesNotExist()
-        compose.onNode(hasText("Подсвечивать полосы") and isToggleable()).assertExists()
+        compose.onNode(hasText("Подсветка видео") and hasClickAction()).assertExists()
         remote.pressDPadDown()
         compose.onNode(hasText("Оформление") and isFocused()).assertIsSelected()
-        compose.onNodeWithText("Тема приложения").assertIsDisplayed()
+        compose.onNodeWithText("Тема").assertIsDisplayed()
         shot("tv-settings-preview")
         remote.pressDPadRight()
-        compose.onNode(hasText("Как в системе") and isFocused()).assertExists()
+        compose.onNode(hasText("Тема") and isFocused()).assertExists()
+        remote.pressDPadCenter()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Светлая") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        remote.pressDPadLeft()
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Тема") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
         Assert.assertEquals("light",model.state.value.config.theme)
         remote.pressDPadLeft()
         compose.onNode(hasText("Оформление") and isFocused()).assertExists()
+    }
+
+    @Test fun qualityFocusFollowsSavedValueAfterCancelAndReopen() {
+        val model = startAtHome()
+        val prefs = compose.activity.getSharedPreferences("playback-preferences", 0)
+        val previous = prefs.getString("quality", null)
+        prefs.edit().putString("quality", "Все").apply()
+        fun focused(label: String) {
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(label) and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        }
+        fun capture(name: String) {
+            val proof = InstrumentationRegistry.getArguments().getString("menuProof") ?: return
+            compose.waitForIdle()
+            Thread.sleep(350)
+            Assert.assertTrue(remote.takeScreenshot(File(compose.activity.filesDir, "$proof-$name.png")))
+        }
+        try {
+            compose.runOnIdle { model.page("settings") }
+            compose.onNodeWithText("Подключения").performSemanticsAction(SemanticsActions.RequestFocus)
+            focused("Подключения")
+            remote.pressDPadDown()
+            focused("Поиск и просмотр")
+            remote.pressDPadRight()
+            focused("Поиск раздач")
+            remote.pressDPadDown()
+            focused("Качество раздач")
+            capture("playback")
+            remote.pressDPadCenter()
+            focused("Любое")
+            remote.pressDPadDown()
+            remote.pressDPadDown()
+            focused("1080p")
+            remote.pressDPadCenter()
+            compose.waitUntil(5000) { prefs.getString("quality", null) == "1080p" }
+            repeat(2) {
+                focused("Качество раздач")
+                remote.pressDPadCenter()
+                val selectedQuality = hasText("1080p") and isSelectable() and isFocused()
+                compose.waitUntil(5000) { compose.onAllNodes(selectedQuality).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(selectedQuality).assertIsSelected()
+                capture("quality")
+                remote.pressDPadUp()
+                focused("720p")
+                remote.pressBack()
+                compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+            }
+            Assert.assertEquals("1080p", prefs.getString("quality", null))
+        } finally {
+            prefs.edit().putString("quality", previous).apply()
+        }
     }
 
     @Test fun screenEntranceDrawsIntermediateFrameWithoutKeepingOldDestination() {
@@ -135,10 +189,10 @@ class RemoteNavigationUiTest {
         Assert.assertFalse(compose.runOnIdle {imeVisible()})
         Assert.assertEquals("settings-search",model.state.value.page)
         remote.pressBack()
-        compose.onNodeWithText("Сохранить изменения?").assertIsDisplayed()
-        compose.onNodeWithText("Отмена").assertIsFocused()
+        compose.onNodeWithText("Применить изменения?").assertIsDisplayed()
+        compose.onNodeWithText("Продолжить выбор").assertIsFocused()
         remote.pressDPadCenter()
-        compose.onNodeWithText("Сохранить изменения?").assertDoesNotExist()
+        compose.onNodeWithText("Применить изменения?").assertDoesNotExist()
         Assert.assertEquals("settings-search",model.state.value.page)
     }
 

@@ -17,7 +17,7 @@ import java.io.IOException
 
 enum class ServerMoveStatus { CHECKING, RETRY, CONNECTED }
 
-data class ManagedState(val statusCheckedAt:Long=0,val scope:String="",val busy:Boolean=false,val message:String="",val syncMessage:String="",val me:JSONObject?=null,val data:JSONObject?=null,val pairing:JSONObject?=null,val pairingSetup:ManagedTvSetup?=null,val pending:List<OutboxEntry> = emptyList(),val syncedAt:Long=0,val moveStatus:ServerMoveStatus?=null,val reauthRequired:Boolean=false)
+data class ManagedState(val statusCheckedAt:Long=0,val scope:String="",val busy:Boolean=false,val message:String="",val syncMessage:String="",val me:JSONObject?=null,val data:JSONObject?=null,val pairing:JSONObject?=null,val pairingSetup:ManagedTvSetup?=null,val pending:List<OutboxEntry> = emptyList(),val syncedAt:Long=0,val moveStatus:ServerMoveStatus?=null,val reauthRequired:Boolean=false,val syncFailed:Boolean=false)
 class ManagedController(private val context:android.content.Context,private val scope:CoroutineScope,private val settings:Settings,private val secrets:SecretStore,private val db:WatchDatabase,private val updates:UpdateManager,private val accountLogin:()->AccountLogin?,private val config:()->Config) {
  private val mutable=MutableStateFlow(ManagedState());val state=mutable.asStateFlow()
  val accounts = settings.accounts.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -214,10 +214,10 @@ class ManagedController(private val context:android.content.Context,private val 
     if(settings.config.first().let {it.scope!=c.scope||it.managedUrl!=c.managedUrl})return@withLock false
    }
    restorePreferences(c)
-   mutable.update {it.copy(me=me,syncedAt=System.currentTimeMillis(),syncMessage=if(it.pending.any {p->p.conflict.isNotBlank()}) appText(R.string.management_conflict_detected) else if(it.pending.isEmpty()) appText(R.string.management_synced) else appText(R.string.management_saved_on_this_device),moveStatus=it.moveStatus?.let {ServerMoveStatus.CONNECTED},reauthRequired=false)}
+   mutable.update {it.copy(me=me,syncedAt=System.currentTimeMillis(),syncFailed=false,syncMessage=if(it.pending.any {p->p.conflict.isNotBlank()}) appText(R.string.management_conflict_detected) else if(it.pending.isEmpty()) appText(R.string.management_synced) else appText(R.string.management_saved_on_this_device),moveStatus=it.moveStatus?.let {ServerMoveStatus.CONNECTED},reauthRequired=false)}
    true
   } catch(e:ServerMove) {
-   mutable.update {it.copy(moveStatus=ServerMoveStatus.CHECKING,syncedAt=0,syncMessage="")}
+   mutable.update {it.copy(moveStatus=ServerMoveStatus.CHECKING,syncedAt=0,syncFailed=false,syncMessage="")}
    try {api(c).followMove(e,settings)}
    catch(cancelled:CancellationException){throw cancelled}
    catch(_:Exception){mutable.update {it.copy(moveStatus=ServerMoveStatus.RETRY)}}
@@ -226,7 +226,7 @@ class ManagedController(private val context:android.content.Context,private val 
   catch(e:Exception){
    if(e is ManagedSessionExpired) requireReauth(e)
    else if(mutable.value.scope==c.scope)mutable.update {
-    it.copy(syncMessage=safeError(e),moveStatus=if(it.moveStatus==ServerMoveStatus.CHECKING)ServerMoveStatus.RETRY else it.moveStatus)
+    it.copy(syncFailed=true,syncMessage=safeError(e),moveStatus=if(it.moveStatus==ServerMoveStatus.CHECKING)ServerMoveStatus.RETRY else it.moveStatus)
    }
    false
   }

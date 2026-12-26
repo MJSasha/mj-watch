@@ -63,7 +63,7 @@ class ControlsUiTest {
         }
         try {
             // Scroll past the storage row so its tap target clears the floating navigation bar.
-            compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Выйти из приложения"))
+            compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Закрыть приложение"))
             compose.onNodeWithText("Хранилище и кеш").assertIsDisplayed().performClick()
             val clearCache = hasText("Очистить кеш") and hasClickAction() and isEnabled()
             compose.waitUntil(10_000) {

@@ -17,7 +17,7 @@ import org.junit.*
 import org.junit.runner.RunWith
 import java.io.File
 
-/** The list extends under the floating bar, so a composed row can still be covered. */
+/** A visible setting must be fully reachable above the bottom navigation. */
 internal fun ComposeTestRule.scrollToSettingsRow(matcher: SemanticsMatcher): SemanticsNodeInteraction {
     val list = onNodeWithTag("settings-list")
     list.performScrollToNode(matcher)
@@ -58,25 +58,31 @@ class SettingsUiTest {
     screenshot("settings")
     compose.onNodeWithText("Поиск раздач").performClick()
     compose.onNodeWithText("Сбалансированный").assertIsSelected()
+    compose.onNodeWithText("Применить").assertDoesNotExist()
     screenshot("release-search-modes")
+    compose.onNodeWithText("Точный").performClick()
+    compose.onNodeWithText("Применить").assertExists()
+    compose.onNodeWithText("Сбалансированный").performClick()
+    compose.onNodeWithText("Применить").assertDoesNotExist()
     compose.onNodeWithText("Без обработки").performClick()
     compose.onNodeWithText("Без обработки").assertIsSelected()
     compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
     compose.onNodeWithText("Адрес TorrServer").assertDoesNotExist()
-    compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить"))
-    compose.onNodeWithText("Сохранить").performClick()
+    compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Применить"))
+    compose.onNodeWithText("Применить").performClick()
     compose.waitUntil(10000) {model.state.value.page=="settings"&&model.state.value.config.releaseSearchMode==ReleaseSearchMode.Raw}
     compose.onNodeWithText("TorrServer").assertDoesNotExist()
     compose.onNodeWithText("Поиск раздач").performClick()
+    compose.onNodeWithText("Без обработки").assertIsSelected()
     compose.onNodeWithText("Сбалансированный").performClick()
     compose.onNodeWithContentDescription("Назад").performClick()
-    compose.onNodeWithText("Сохранить изменения?").assertExists()
-    compose.onNodeWithText("Не сохранять").performClick()
+    compose.onNodeWithText("Применить изменения?").assertExists()
+    compose.onNodeWithText("Выйти без изменений").performClick()
     compose.waitUntil(5000) {model.state.value.page=="settings"}
     Assert.assertEquals(ReleaseSearchMode.Raw, model.state.value.config.releaseSearchMode)
     compose.onNodeWithText("Каталог TMDB").assertDoesNotExist()
     openSettingsRow("Субтитры")
-    compose.onNode(hasText("Выключены") and isSelectable()).performClick()
+    compose.onNode(hasText("Выкл.") and isSelectable()).performClick()
     val prefs=InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("playback-preferences",0)
     Assert.assertTrue(prefs.getBoolean("subtitles-off",false))
     compose.onNodeWithText("Оценка фильма").assertDoesNotExist()
@@ -97,10 +103,10 @@ class SettingsUiTest {
     compose.waitUntil(10000){model.state.value.config.historyEnabled}
     compose.runOnIdle{model.page("settings-search")}
     val list=compose.onNodeWithTag("settings-list")
-    val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."
-    list.performScrollToNode(hasText(managedHint))
-    compose.onNodeWithText(managedHint).assertExists()
-    compose.onNodeWithText("Проверить поиск").assertExists()
+    val managedHint="Проверка покажет, доступны ли источники"
+    list.performScrollToNode(hasText(managedHint,substring=true))
+    compose.onNodeWithText(managedHint,substring=true).assertExists()
+    compose.onNodeWithText("Проверить источники").assertExists()
     compose.onNodeWithText("Внешний источник").assertDoesNotExist()
     compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
 

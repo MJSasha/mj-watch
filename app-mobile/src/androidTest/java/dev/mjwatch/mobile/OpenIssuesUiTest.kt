@@ -70,7 +70,7 @@ class OpenIssuesUiTest {
         ui.onNodeWithText("Отмена").performClick()
         ui.onNodeWithContentDescription("Мой сервер",substring=true).assertDoesNotExist()
         ui.runOnIdle {model.page("managed-account")}
-        ui.onNodeWithContentDescription("Синхронизировать").assertIsDisplayed()
+        ui.onNodeWithText("Синхронизировать").assertIsDisplayed()
         ui.onNodeWithText("Устройства").assertIsDisplayed()
         capture("account")
     }

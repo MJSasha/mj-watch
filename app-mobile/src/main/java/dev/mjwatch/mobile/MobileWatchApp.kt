@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import dev.mjbase.ui.MjBottomNavigation
 import dev.mjbase.ui.MjBoundedPane
 import dev.mjbase.ui.MjDestination
 import dev.mjbase.ui.MjDestinationSwipeState
@@ -55,7 +54,7 @@ internal fun MobileWatchApp(
         preferences = MobilePreferences,
         mobileUi = BaseMobileUi,
         bottomNavigation = { destinations, active, swipeTarget, visible, onSelect ->
-            MjBottomNavigation(
+            FoldingNavigation(
                 destinations = destinations.map { MjDestination(it.id, it.title, it.icon) },
                 active = active,
                 onSelect = onSelect,

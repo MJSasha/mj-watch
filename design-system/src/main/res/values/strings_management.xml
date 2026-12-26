@@ -13,7 +13,7 @@
     <string name="management_confirm">"Подтвердить"</string>
     <string name="management_cancel">"Отмена"</string>
     <string name="management_sign_out_of_your_account">"Выйти из аккаунта?"</string>
-    <string name="management_changes_waiting_to_sync">"Изменений, ещё не отправленных на сервер: %1$s."</string>
+    <string name="management_changes_waiting_to_sync">"Неотправленные изменения · %1$s"</string>
     <string name="management_keep_data_on_this_device">"Сохранить данные на этом устройстве"</string>
     <string name="management_data_and_unsent_changes_will_be">"Данные и неотправленные изменения останутся доступны только этому аккаунту после повторного входа."</string>
     <string name="management_remove_history_and_the_queue_from">"Удалить историю и очередь с устройства"</string>
@@ -373,7 +373,7 @@
     <string name="management_password">"Пароль"</string>
     <string name="management_sign_in">"Войти"</string>
     <string name="management_sign_in_with_a_tv_code">"Войти по коду TV"</string>
-    <string name="management_the_code_is_valid_for_5">"Код действует 5 минут. На вошедшем устройстве откройте «Аккаунт и синхронизация → QR-сканер → Ввести код вручную»."</string>
+    <string name="management_the_code_is_valid_for_5">"Код действует 5 минут. На вошедшем устройстве откройте «Устройства и синхронизация → Сканировать QR-код → Ввести код вручную»."</string>
     <string name="management_cancel_code_sign_in">"Отменить вход по коду"</string>
     <string name="management_manual_connection_settings">"Параметры подключения вручную"</string>
     <string name="management_one_time_invitation">"Одноразовое приглашение"</string>

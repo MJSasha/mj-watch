@@ -177,20 +177,17 @@ class AppLifecycleUiTest {
         compose.waitUntil(10000) {model.state.value.config.demo}
         compose.mainClock.advanceTimeBy(1800)
         compose.runOnIdle {model.page("settings")}
-        val exit=compose.onNodeWithText("Выйти из приложения")
+        val exit=compose.onNodeWithText("Закрыть приложение")
         val settings=compose.onNodeWithTag("settings-list")
-        // The scroll viewport extends behind the floating navigation. Scroll to the footer
-        // so the exit button sits above the navigation before sending a real touch.
-        settings.performScrollToNode(hasText("Тестовое видео:",substring=true))
-        settings.performTouchInput {swipeUp()}
-        exit.performClick()
-        compose.onNodeWithText("Выйти из MJWatch?").assertIsDisplayed()
-        compose.onNodeWithText("Остаться").performClick()
-        compose.onNodeWithText("Выйти из MJWatch?").assertDoesNotExist()
+        settings.performScrollToNode(hasText("Закрыть приложение"))
+        exit.performTouchInput { click() }
+        compose.onNodeWithText("Закрыть MJWatch?").assertIsDisplayed()
+        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText("Закрыть MJWatch?").assertDoesNotExist()
         exit.performClick()
         capture("exit")
         val activity=compose.activity
-        compose.onNodeWithText("Выйти",substring=false).performClick()
+        compose.onNode(hasText("Закрыть приложение") and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(5000) {activity.isFinishing||activity.isDestroyed}
         Assert.assertTrue(runBlocking {Settings(activity.applicationContext).config.first().demo})
     }

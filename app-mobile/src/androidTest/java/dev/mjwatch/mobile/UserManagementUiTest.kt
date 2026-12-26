@@ -140,15 +140,15 @@ class UserManagementUiTest {
         compose.waitUntil(15000){model.managed.state.value.me!=null}
         compose.runOnIdle {model.page("managed-account")}
         compose.onNodeWithText("Код телевизора").assertDoesNotExist()
-        compose.onNodeWithText("Устройства").performClick()
+        compose.onNodeWithText("Мои устройства").performScrollTo().performClick()
         compose.waitUntil(10000){!model.managed.state.value.busy&&model.managed.state.value.data?.has("devices")==true}
         compose.onNodeWithText("Это устройство",substring=true).assertExists()
         compose.runOnIdle {model.back()}
-        compose.onNodeWithText("Дополнительные действия").performClick()
+        compose.onNodeWithText("Импорт прежней истории").performScrollTo().performClick()
         compose.onNodeWithText("Импорт прежней истории · 0").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Нет прежней истории для импорта").assertExists()
         compose.onNodeWithText("Выйти из аккаунта").performScrollTo().performClick()
-        compose.onNode(hasText("Сохранить данные на этом устройстве") and isSelectable()).assertIsSelected()
+        compose.onNode(hasText("Сохранить данные") and isSelectable()).assertIsSelected()
         compose.onNodeWithText("Отмена").performClick()
         compose.runOnIdle {model.page("settings")}
         compose.onNodeWithTag("settings-list").performScrollToNode(hasText("Субтитры"))

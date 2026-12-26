@@ -66,10 +66,10 @@ class WatchPartyTest {
 
     @Test fun invitationOpensRoomAndRemoteControlCanResume() {
         ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java].page("settings") }
-        val playbackTab = ui.onNode(hasText("Воспроизведение") and hasClickAction())
+        val playbackTab = ui.onNode(hasText("Поиск и просмотр") and hasClickAction())
         playbackTab.performSemanticsAction(SemanticsActions.RequestFocus)
         playbackTab.assertIsSelected()
-        ui.onNodeWithText("Предпочтительное качество").assertIsDisplayed()
+        ui.onNodeWithText("Качество раздач").assertIsDisplayed()
         ui.onNodeWithText("Войти в комнату").assertDoesNotExist()
         capture("01-tv-settings")
         val activity = ui.activity

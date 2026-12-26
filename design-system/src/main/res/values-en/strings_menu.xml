@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_playback">Search and playback</string>
+    <string name="menu_switch">Switch</string>
+    <string name="menu_close">Close app</string>
+    <string name="menu_app_exit_title">Close MJWatch?</string>
+    <string name="menu_app_exit_body">Playback and update downloads will stop. Your account will stay on this device.</string>
+    <string name="menu_apply">Apply</string>
+    <string name="menu_discard">Leave without changes</string>
+    <string name="menu_continue">Keep editing</string>
+    <string name="menu_dirty_title">Apply changes?</string>
+    <string name="menu_dirty_body">The new mode is “%1$s”. If you leave without applying, the previous mode will stay active.</string>
+    <string name="menu_check">Check sources</string>
+    <string name="menu_check_help">Check whether the sources on %1$s are available with this mode. The check does not save your selection.</string>
+    <string name="menu_quality_help">Any removes the filter. Automatic playback prefers this quality but can use another one. Applies immediately.</string>
+    <string name="menu_audio_help">The player will use this language when available. A track you chose for a video takes priority.</string>
+    <string name="menu_subs_help">Choose the default subtitle language. You can change it during playback.</string>
+    <string name="menu_applies">Changes apply immediately.</string>
+    <string name="menu_remote">OK to select, left to cancel</string>
+    <string name="menu_off">Off</string>
+    <string name="menu_on">On</string>
+    <string name="menu_notifications">Notifications</string>
+    <string name="menu_new">New episodes and movies</string>
+    <string name="menu_notify_hint">Notify this device about new episodes and movies. Applies immediately.</string>
+    <string name="menu_enabled">On</string>
+    <string name="menu_catalog">Catalog and credits</string>
+    <string name="menu_credits">Sample video — Android Emulator virtual scene, Apache 2.0.</string>
+    <string name="menu_devices">Devices and sync</string>
+    <string name="menu_my_devices">My devices</string>
+    <string name="menu_data">Data</string>
+    <string name="menu_server">Manage server</string>
+    <string name="menu_sync_info">History and bookmarks are available on devices using this account.</string>
+    <string name="menu_sign_out">Sign out of %1$s?</string>
+    <string name="menu_sign_out_hint">What should happen to the history, bookmarks and unsent changes on this device? Synced data will stay on the server.</string>
+    <string name="menu_keep">Keep data</string>
+    <string name="menu_keep_hint">Data stays on this device. Sign back into this account to access it.</string>
+    <string name="menu_remove">Remove from device</string>
+    <string name="menu_remove_hint">Local data and unsent changes will be deleted.</string>
+    <string name="menu_sign_out_remove">Sign out and remove from device</string>
+    <string name="menu_scan_qr">Scan QR code</string>
+</resources>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_playback">Поиск и просмотр</string>
+    <string name="menu_switch">Сменить</string>
+    <string name="menu_close">Закрыть приложение</string>
+    <string name="menu_app_exit_title">Закрыть MJWatch?</string>
+    <string name="menu_app_exit_body">Воспроизведение и загрузка обновлений остановятся. Аккаунт останется на устройстве.</string>
+    <string name="menu_apply">Применить</string>
+    <string name="menu_discard">Выйти без изменений</string>
+    <string name="menu_continue">Продолжить выбор</string>
+    <string name="menu_dirty_title">Применить изменения?</string>
+    <string name="menu_dirty_body">Новый режим — «%1$s». Без применения останется прежний режим.</string>
+    <string name="menu_check">Проверить источники</string>
+    <string name="menu_check_help">Проверка покажет, доступны ли источники на %1$s с выбранным режимом. Сам режим при этом не сохранится.</string>
+    <string name="menu_quality_help">«Любое» снимает фильтр. При автоподборе плеер предпочитает выбранное качество, но может выбрать другое. Выбор действует сразу.</string>
+    <string name="menu_audio_help">Плеер выберет дорожку на этом языке, если она есть. Для начатого видео сохранится ваш выбор.</string>
+    <string name="menu_subs_help">Выберите язык субтитров по умолчанию. Во время просмотра его можно изменить.</string>
+    <string name="menu_applies">Выбор применяется сразу.</string>
+    <string name="menu_remote">ОК — выбрать, влево — отменить</string>
+    <string name="menu_off">Выкл.</string>
+    <string name="menu_on">Вкл.</string>
+    <string name="menu_notifications">Уведомления</string>
+    <string name="menu_new">Новые серии и фильмы</string>
+    <string name="menu_notify_hint">Сообщать на этом устройстве о новых сериях и фильмах. Выбор действует сразу.</string>
+    <string name="menu_enabled">Включены</string>
+    <string name="menu_catalog">Каталог и материалы</string>
+    <string name="menu_credits">Тестовое видео — Android Emulator virtual scene, Apache 2.0.</string>
+    <string name="menu_devices">Устройства и синхронизация</string>
+    <string name="menu_my_devices">Мои устройства</string>
+    <string name="menu_data">Данные</string>
+    <string name="menu_server">Управление сервером</string>
+    <string name="menu_sync_info">История и закладки доступны на устройствах этого аккаунта.</string>
+    <string name="menu_sign_out">Выйти из аккаунта «%1$s»?</string>
+    <string name="menu_sign_out_hint">Что сделать с историей и закладками на этом устройстве? Уже отправленные данные останутся на сервере.</string>
+    <string name="menu_keep">Сохранить данные</string>
+    <string name="menu_keep_hint">Данные останутся на устройстве до следующего входа в этот аккаунт.</string>
+    <string name="menu_remove">Удалить с устройства</string>
+    <string name="menu_remove_hint">Локальные данные и неотправленные изменения будут удалены.</string>
+    <string name="menu_sign_out_remove">Выйти и удалить с устройства</string>
+    <string name="menu_scan_qr">Сканировать QR-код</string>
+</resources>

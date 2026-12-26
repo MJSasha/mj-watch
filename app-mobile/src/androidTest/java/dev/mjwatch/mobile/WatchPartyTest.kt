@@ -117,7 +117,7 @@ class WatchPartyTest {
         capture("06-home")
         val model = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
         ui.runOnIdle { model.page("settings") }
-        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Предпочтительное качество"))
+        ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Качество раздач"))
         ui.onNodeWithText("Войти в комнату").assertDoesNotExist()
         capture("07-playback-settings")
         ui.runOnIdle { model.page("home") }

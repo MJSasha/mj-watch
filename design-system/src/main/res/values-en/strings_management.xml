@@ -13,7 +13,7 @@
     <string name="management_confirm">"Confirm"</string>
     <string name="management_cancel">"Cancel"</string>
     <string name="management_sign_out_of_your_account">"Sign out of your account?"</string>
-    <string name="management_changes_waiting_to_sync">"Changes waiting to sync: %1$s."</string>
+    <string name="management_changes_waiting_to_sync">"Unsynced changes · %1$s"</string>
     <string name="management_keep_data_on_this_device">"Keep data on this device"</string>
     <string name="management_data_and_unsent_changes_will_be">"Data and unsent changes will be available only to this account after you sign in again."</string>
     <string name="management_remove_history_and_the_queue_from">"Remove history and the queue from this device"</string>
@@ -373,7 +373,7 @@
     <string name="management_password">"Password"</string>
     <string name="management_sign_in">"Sign in"</string>
     <string name="management_sign_in_with_a_tv_code">"Sign in with a TV code"</string>
-    <string name="management_the_code_is_valid_for_5">"The code is valid for 5 minutes. On a signed-in device, go to Account and sync → Scan QR code → Enter code manually."</string>
+    <string name="management_the_code_is_valid_for_5">"The code is valid for 5 minutes. On a signed-in device, go to Devices and sync → Scan QR code → Enter code manually."</string>
     <string name="management_cancel_code_sign_in">"Cancel code sign-in"</string>
     <string name="management_manual_connection_settings">"Manual connection settings"</string>
     <string name="management_one_time_invitation">"One-time invitation"</string>

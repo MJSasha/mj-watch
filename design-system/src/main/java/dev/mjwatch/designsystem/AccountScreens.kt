@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,27 +28,27 @@ import org.json.JSONObject
     val state by model.managed.state.collectAsState()
     val account = state.takeIf { it.scope == s.config.scope }
     val me = account?.me
-    val status = when {
-        account?.reauthRequired == true -> appText(R.string.watch_sign_in_again_2)
-        account != null && account.pending.isNotEmpty() ->
-            appText(R.string.management_changes_waiting_to_sync, account.pending.size.toString())
-        account != null && account.syncedAt > 0 && account.syncMessage.isNotBlank() -> account.syncMessage
-        else -> s.config.managedUrl.removePrefix("https://").trimEnd('/')
-    }
-    SettingsGroup(tv) {
+    MenuGroup(tv) {
         AccountSwitcher(s.config,model,tv)
-        SettingsActionRow(Icons.Outlined.ManageAccounts,appText(R.string.management_account_and_sync),status,tv){model.page("managed-account")}
-        if(me?.optString("role")=="admin") {
-            SettingsDivider()
-            SettingsActionRow(Icons.Outlined.AdminPanelSettings,appText(R.string.management_my_server),s.config.managedUrl,tv){model.page("server-overview")}
+        MenuDivider(tv)
+        MenuRow(Icons.Outlined.Devices, appText(R.string.menu_devices), tv, detail = syncStatus(account),
+            error = account?.reauthRequired == true || account?.syncFailed == true) {
+            model.page("managed-account")
         }
-        SettingsDivider()
-        ReleaseSearchLink(s.config, model, tv)
+        if (me?.optString("role") == "admin") {
+            MenuDivider(tv)
+            MenuRow(Icons.Outlined.AdminPanelSettings, appText(R.string.menu_server), tv,
+                detail = s.config.managedUrl.removePrefix("https://").trimEnd('/')) { model.page("server-overview") }
+        }
     }
 }
 
-@Composable internal fun DeviceSettingsLink(model:WatchModel,tv:Boolean) {
-    SettingsActionRow(Icons.Outlined.Devices,appText(R.string.management_device_settings),appText(R.string.management_local_settings),tv){model.page("settings-device")}
+private fun syncStatus(account: ManagedState?): String = when {
+    account?.reauthRequired == true -> appText(R.string.watch_sign_in_again_2)
+    account?.syncFailed == true -> account.syncMessage
+    account?.pending?.isNotEmpty() == true -> appText(R.string.management_changes_waiting_to_sync, account.pending.size.toString())
+    account != null && account.syncMessage.isNotBlank() -> account.syncMessage
+    else -> appText(R.string.management_checking_sync)
 }
 
 @Composable internal fun DeviceSettings(model:WatchModel,tv:Boolean) {
@@ -84,18 +85,32 @@ import org.json.JSONObject
     val managed=raw.takeIf {it.scope==s.config.scope} ?: ManagedState()
     var confirm by remember(s.page) {mutableStateOf<Pair<String,()->Unit>?>(null)}
     var logout by remember {mutableStateOf(false)}
-    var keepData by remember {mutableStateOf(true)}
+    val accounts by controller.accounts.collectAsStateWithLifecycle()
+    val name = accounts.firstOrNull { it.scope == s.config.scope }?.name
+        ?: managed.me?.optString("name")?.takeIf { it.isNotBlank() } ?: s.config.userId
     LaunchedEffect(s.page,s.config.scope,s.config.managedUrl) {if(s.page=="managed-devices"){controller.state.first { !it.busy };controller.load("devices")}}
     confirm?.let {(text,action)->AlertDialog(onDismissRequest={confirm=null},title={Text(text)},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null;action()}){Text(appText(R.string.management_confirm))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={confirm=null}){Text(appText(R.string.management_cancel))}})}
-    if(logout)AlertDialog(onDismissRequest={logout=false},title={Text(appText(R.string.management_sign_out_of_your_account))},text={Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-        Text(appText(R.string.management_changes_waiting_to_sync, (managed.pending.size).toString()))
-        PreferenceChoice(appText(R.string.management_keep_data_on_this_device),keepData,tv){keepData=true}
-        Text(appText(R.string.management_data_and_unsent_changes_will_be),color=MaterialTheme.colorScheme.onSurfaceVariant)
-        PreferenceChoice(appText(R.string.management_remove_history_and_the_queue_from),!keepData,tv){keepData=false}
-        Text(appText(R.string.management_local_history_favorites_and_unsent_account),color=MaterialTheme.colorScheme.onSurfaceVariant)
-    }},confirmButton={TextButton(modifier=Modifier.tvFocusRing(tv),enabled=!managed.busy,onClick={logout=false;controller.logout(!keepData) {model.page("connection-choice")}}){Text(appText(R.string.management_sign_out))}},dismissButton={TextButton(modifier=Modifier.tvFocusRing(tv),onClick={logout=false}){Text(appText(R.string.management_cancel))}})
+    if (logout) {
+        var keepData by remember { mutableStateOf(true) }
+        MenuDialog(appText(R.string.menu_sign_out, name), appText(R.string.menu_sign_out_hint), tv, { logout = false }, choices = {
+            if (managed.pending.isNotEmpty()) Text(appText(R.string.management_changes_waiting_to_sync, managed.pending.size.toString()))
+            MenuChoice(appText(R.string.menu_keep), keepData, tv, Modifier.tvDialogStartFocus(tv),
+                appText(R.string.menu_keep_hint)) { keepData = true }
+            MenuChoice(appText(R.string.menu_remove), !keepData, tv,
+                description = appText(R.string.menu_remove_hint)) { keepData = false }
+        }) {
+            FilledTonalButton(onClick = {
+                logout = false
+                controller.logout(!keepData) { model.page("connection-choice") }
+            }, enabled = !managed.busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).tvFocusRing(tv)) {
+                Text(appText(if (keepData) R.string.management_sign_out_of_account else R.string.menu_sign_out_remove),
+                    color = MaterialTheme.colorScheme.error)
+            }
+            Action(appText(R.string.management_cancel), tv, Modifier.fillMaxWidth(), secondary = true) { logout = false }
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        if (s.page != "managed-account") Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(when(s.page){"managed-devices"->appText(R.string.management_devices);"managed-pairing"->appText(R.string.management_connect_a_device);else->managed.me?.optString("name") ?: appText(R.string.management_account)},fontSize=26.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).semantics {heading()})
             if(scanQr!=null&&s.page in setOf("managed-account","managed-pairing")) FilledTonalIconButton(
                 onClick={model.page("managed-pairing");scanQr()},
@@ -155,23 +170,44 @@ import org.json.JSONObject
                 }
             }
             else->{
-                SettingsCard(appText(R.string.management_account_and_sync),Icons.Outlined.ManageAccounts,tv) {
-                    Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                            Icon(if(managed.syncedAt>0)Icons.Outlined.CloudDone else Icons.Outlined.CloudSync,null,tint=if(managed.syncedAt>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                MenuGroup(tv) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AccountInitial(name, 0)
                             Column(Modifier.weight(1f)) {
-                                Text(appText(R.string.management_sync),style=MaterialTheme.typography.titleMedium)
-                                if(managed.moveStatus!=ServerMoveStatus.CHECKING&&managed.moveStatus!=ServerMoveStatus.RETRY)Text(managed.syncMessage.ifBlank {appText(R.string.management_checking_sync)},style=MaterialTheme.typography.bodySmall,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
+                                Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(s.config.managedUrl.removePrefix("https://").trimEnd('/'),
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(enabled=!managed.busy,onClick={controller.syncNow()},modifier=Modifier.size(48.dp).tvFocusRing(tv)){Icon(Icons.Outlined.Sync,appText(R.string.management_sync_now))}
                         }
-                        Text(s.config.managedUrl,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (managed.moveStatus != ServerMoveStatus.CHECKING && managed.moveStatus != ServerMoveStatus.RETRY) {
+                            Text(syncStatus(managed), style = MaterialTheme.typography.titleMedium,
+                                color = if (managed.syncFailed || managed.reauthRequired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        }
+                        if (managed.syncedAt > 0 && managed.pending.isEmpty() && managed.syncMessage == appText(R.string.management_synced))
+                            Text(appText(R.string.menu_sync_info), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ServerMoveStatusMessage(managed.moveStatus,tv,managed.busy,controller::syncNow)
+                        FilledTonalButton(onClick = { controller.syncNow() }, enabled = !managed.busy,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).tvFocusRing(tv)) {
+                            Text(appText(R.string.management_sync_now))
+                        }
                     }
                 }
-                SettingsGroup(tv) {
-                    SettingsActionRow(Icons.Outlined.Devices,appText(R.string.management_devices),appText(R.string.management_manage_connected_devices),tv){model.page("managed-devices")}
-                    if(scanQr==null) {SettingsDivider();SettingsActionRow(Icons.Outlined.DevicesOther,appText(R.string.management_connect_a_device),appText(R.string.management_use_a_connection_code),tv){model.page("managed-pairing")}}
+                MenuHeading(appText(R.string.management_devices))
+                MenuGroup(tv) {
+                    MenuRow(Icons.Outlined.Devices, appText(R.string.menu_my_devices), tv) { model.page("managed-devices") }
+                    MenuDivider(tv)
+                    if (scanQr == null) MenuRow(Icons.Outlined.DevicesOther, appText(R.string.management_connect_a_device), tv,
+                        detail = appText(R.string.management_use_a_connection_code)) { model.page("managed-pairing") }
+                    else MenuRow(Icons.Outlined.QrCodeScanner, appText(R.string.menu_scan_qr), tv,
+                        modifier = Modifier.semantics { contentDescription = appText(R.string.management_scan_qr_code) }) {
+                        if (!managed.busy && qr.stage !in setOf("sending","waiting","approving")) {
+                            model.page("managed-pairing")
+                            scanQr()
+                        }
+                    }
                 }
                 val history by model.scopedLibrary.collectAsState()
                 managed.pending.filter {it.conflict.isNotBlank()}.forEach {pending->
@@ -187,15 +223,20 @@ import org.json.JSONObject
                     }
                 }
                 var advanced by rememberSaveable {mutableStateOf(false)}
-                SettingsGroup(tv) {SettingsActionRow(Icons.Outlined.MoreHoriz,appText(R.string.management_more_actions),appText(R.string.management_import_previous_history),tv){advanced=!advanced}}
+                MenuHeading(appText(R.string.menu_data))
+                MenuGroup(tv) {
+                    MenuRow(Icons.Outlined.MoreHoriz, appText(R.string.management_import_previous_history), tv) { advanced = !advanced }
+                    MenuDivider(tv)
+                    DiagnosticsSettings(model.diagnostics,tv)
+                }
                 if(advanced) {
                     var count by remember {mutableIntStateOf(0)}
                     LaunchedEffect(s.config.scope){count=model.dao.library().first().count {it.openedAt>0}+model.dao.progress().first().size}
                     if(count==0)Text(appText(R.string.management_no_previous_history_to_import))
                     Action(appText(R.string.management_import_previous_history_2, count.toString()),tv,secondary=true,enabled=count>0&&!managed.busy){confirm=appText(R.string.management_import_records_into_the_account_on, count.toString(), (managed.me?.optString("name")).toString(), (s.config.managedUrl).toString()) to {controller.importLegacy()}}
                 }
-                DiagnosticsSettings(model.diagnostics,tv)
-                TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),onClick={logout=true}){Text(appText(R.string.management_sign_out_of_account),color=MaterialTheme.colorScheme.error)}
+                MenuRow(Icons.AutoMirrored.Outlined.ExitToApp, appText(R.string.management_sign_out_of_account), tv,
+                    error = true, chevron = false) { logout = true }
             }
         }
     }

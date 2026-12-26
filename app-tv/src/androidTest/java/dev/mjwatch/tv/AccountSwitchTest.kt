@@ -22,18 +22,20 @@ class AccountSwitchTest {
             compose.onNodeWithTag("account-switcher").assertDoesNotExist()
             compose.onNodeWithText("Настройки").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) { it() }
             remote.pressDPadRight()
-            compose.waitUntil(5000) { compose.onAllNodes(hasText("Аккаунт и сервер") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5000) { compose.onAllNodes(hasText("Аккаунт") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
             remote.pressDPadRight()
             compose.onNodeWithTag("account-switcher").assertIsFocused()
             compose.onNodeWithText("Поиск и сервер").assertDoesNotExist()
-            compose.onNodeWithText("Поиск раздач").assertIsDisplayed()
-            compose.onNodeWithText("Сбалансированный").assertIsDisplayed()
+            compose.onNodeWithText("Поиск и просмотр").assertIsDisplayed()
+            compose.onNodeWithText("Устройства и синхронизация").assertIsDisplayed()
         }
         settings()
         if (InstrumentationRegistry.getArguments().getString("accountProof") == "true")
             remote.takeScreenshot(File(compose.activity.filesDir, "account-settings.png"))
         remote.pressDPadCenter()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText("Михаил") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Анна") and isFocused() and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        remote.pressDPadDown()
+        compose.onNode(hasText("Михаил") and isFocused()).assertExists()
         compose.onNode(hasText("Анна") and isSelected()).assertIsDisplayed()
         if (InstrumentationRegistry.getArguments().getString("accountProof") == "true")
             remote.takeScreenshot(File(compose.activity.filesDir, "accounts.png"))
@@ -41,14 +43,18 @@ class AccountSwitchTest {
         compose.onNodeWithTag("account-switcher").assertIsFocused()
         Assert.assertEquals("viewer", model.state.value.config.userId)
         remote.pressDPadCenter()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText("Михаил") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Анна") and isFocused() and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        remote.pressDPadDown()
+        compose.onNode(hasText("Михаил") and isFocused()).assertExists()
         remote.pressDPadCenter()
         compose.waitUntil(15000) { model.state.value.config.userId == "second" &&
             model.scopedLibrary.value.entries.map { it.id } == listOf("second") }
         settings()
         compose.onNodeWithTag("account-switcher").assertTextContains("Михаил")
         remote.pressDPadCenter()
-        compose.waitUntil(5000) { compose.onAllNodes(hasText("Анна") and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodes(hasText("Михаил") and isFocused() and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        remote.pressDPadDown()
+        compose.onNode(hasText("Анна") and isFocused()).assertExists()
         remote.pressDPadDown()
         compose.onNodeWithText("Добавить аккаунт").assertIsFocused()
         remote.pressDPadCenter()

@@ -328,13 +328,17 @@ internal fun DailyUpdateOffer(manager: UpdateManager, state: UpdateState, tv: Bo
 @Composable internal fun ReleaseNotificationSetting(config: Config) {
     val context = LocalContext.current
     var enabled by remember(config) { mutableStateOf(ReleaseNotifications.enabled(context, config)) }
-    SettingsCard(appText(R.string.watch_release_notifications), Icons.Outlined.Notifications, false) {
-        SettingsToggle(appText(R.string.watch_notify_new_releases), enabled, {
-            ReleaseNotifications.setEnabled(context, config, it)
-            enabled = it
-        })
-        if (enabled) NotificationPermission(ReleaseNotifications.CHANNEL)
+    var open by remember { mutableStateOf(false) }
+    val title = appText(R.string.menu_notifications)
+    MenuRow(Icons.Outlined.Notifications, title, false,
+        value = appText(if (enabled) R.string.menu_on else R.string.menu_off),
+        detail = appText(R.string.menu_new)) { open = true }
+    if (open) MenuPicker(title, false, enabled, listOf(true to appText(R.string.menu_enabled),
+        false to appText(R.string.watch_off)), { open = false }, appText(R.string.menu_notify_hint)) {
+        ReleaseNotifications.setEnabled(context, config, it)
+        enabled = it
     }
+    if (enabled) NotificationPermission(ReleaseNotifications.CHANNEL)
 }
 
 @Composable private fun NotificationPermission(channelId: String) {

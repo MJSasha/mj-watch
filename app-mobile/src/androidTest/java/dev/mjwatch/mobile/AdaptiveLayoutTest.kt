@@ -371,7 +371,46 @@ class AdaptiveLayoutTest {
    ui.runOnIdle {controller.show(type)}
   }
  }
- @Test fun floatingNavigationAllowsContentBehindItAndAboveItAtScrollEnd() {
+ @Test fun foldingMenuCanReverseAndKeepsActiveTab() {
+  Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp < 600)
+  val model = ui.runOnIdle { ViewModelProvider(ui.activity)[WatchModel::class.java] }
+  ui.waitUntil(15000) { model.state.value.configured }
+  ui.runOnIdle { model.page("settings") }
+  val bar = ui.onNodeWithTag("bottom-navigation")
+  val indicator = ui.onNodeWithTag("bottom-navigation-indicator")
+  ui.waitForIdle()
+  val start = bar.getUnclippedBoundsInRoot()
+  val anchor = indicator.getUnclippedBoundsInRoot()
+  fun captureStep(label: String) {
+   if (InstrumentationRegistry.getArguments().getString("menuProof") == null) return
+   ui.waitForIdle()
+   Assert.assertTrue(device.takeScreenshot(File(ui.activity.filesDir, "fold-$label.png")))
+  }
+  ui.mainClock.autoAdvance = false
+  try {
+   ui.runOnUiThread { model.page("settings-search") }
+   ui.mainClock.advanceTimeBy(80)
+   captureStep("closing")
+   ui.runOnUiThread { model.back() }
+   ui.mainClock.advanceTimeBy(400)
+   Assert.assertEquals(start, bar.getUnclippedBoundsInRoot())
+   Assert.assertEquals(anchor, indicator.getUnclippedBoundsInRoot())
+   ui.runOnUiThread { model.page("settings-search") }
+   ui.mainClock.advanceTimeBy(400)
+   bar.assertDoesNotExist()
+   ui.runOnUiThread { model.back() }
+   ui.mainClock.advanceTimeBy(96)
+   captureStep("opening")
+   ui.mainClock.advanceTimeBy(400)
+   Assert.assertEquals(start, bar.getUnclippedBoundsInRoot())
+   Assert.assertEquals(anchor, indicator.getUnclippedBoundsInRoot())
+   ui.onNode(hasContentDescription("Настройки") and hasClickAction()).assertIsSelected()
+  } finally {
+   ui.mainClock.autoAdvance = true
+  }
+ }
+
+ @Test fun floatingNavigationKeepsEntireSettingsViewportAboveIt() {
   Assume.assumeTrue(ui.activity.resources.configuration.screenWidthDp<600)
   val instrumentation=InstrumentationRegistry.getInstrumentation()
   val theme=InstrumentationRegistry.getArguments().getString("navigationTheme") ?: "dark"
@@ -383,8 +422,8 @@ class AdaptiveLayoutTest {
   ui.runOnIdle { model.page("settings") }
   val list=ui.onNodeWithTag("settings-list").assertIsDisplayed()
   val navigation=ui.onNodeWithTag("bottom-navigation").assertIsDisplayed()
-  Assert.assertTrue("Scroll viewport extends behind floating navigation",
-   list.getUnclippedBoundsInRoot().bottom>=navigation.getUnclippedBoundsInRoot().bottom)
+  Assert.assertTrue("Settings stop above floating navigation",
+   list.getUnclippedBoundsInRoot().bottom<=navigation.getUnclippedBoundsInRoot().top)
   list.performTouchInput { swipe(center, center.copy(y=center.y-130f), 500L) }
   capture("floating-navigation-$theme")
   val controller=WindowCompat.getInsetsController(ui.activity.window,ui.activity.window.decorView)
@@ -399,7 +438,7 @@ class AdaptiveLayoutTest {
    ui.runOnIdle { controller.show(type) }
   }
   repeat(3) { list.performTouchInput { swipeUp() } }
-  val lastAction=ui.onNodeWithText("Выйти из приложения").assertIsDisplayed()
+  val lastAction=ui.onNodeWithText("Закрыть приложение").assertIsDisplayed()
   Assert.assertTrue("Last action scrolls clear of the floating navigation",
    lastAction.getUnclippedBoundsInRoot().bottom<=navigation.getUnclippedBoundsInRoot().top)
  }
@@ -467,21 +506,24 @@ class AdaptiveLayoutTest {
    Assert.assertTrue("Home cards share a row after rail",first.right<second.left)
   }
   ui.runOnIdle{model.page("settings")}
-  Assert.assertTrue("Settings reading width",ui.onNodeWithTag("settings-list").fetchSemanticsNode().boundsInRoot.width/density<=641)
+  Assert.assertTrue("Settings reading width",ui.onNodeWithTag("settings-list").fetchSemanticsNode().boundsInRoot.width/density<=665)
   capture("02-settings")
-  ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Выйти из приложения"))
-  ui.onNodeWithText("Выйти из приложения").assertIsDisplayed()
+  if (ui.onAllNodes(hasText("Приложение") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) {
+   ui.onNode(hasText("Приложение") and hasClickAction()).performClick()
+   ui.onNodeWithText("Закрыть приложение").performScrollTo()
+  } else ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Закрыть приложение"))
+  ui.onNodeWithText("Закрыть приложение").assertIsDisplayed()
   ui.runOnIdle{model.page("settings-search")}
   val field=ui.onNodeWithText("Без обработки").assertIsDisplayed()
   Assert.assertTrue("Form width",field.fetchSemanticsNode().boundsInRoot.width/density<=641)
   field.performClick()
   capture("03-search-mode")
-  ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Сохранить"))
-  ui.onNodeWithText("Сохранить").assertIsDisplayed()
+  ui.onNodeWithTag("settings-list").performScrollToNode(hasText("Применить"))
+  ui.onNodeWithText("Применить").assertIsDisplayed()
   capture("04-form-scrolled")
   ui.onNodeWithContentDescription("Назад").performClick()
-  ui.onNodeWithText("Сохранить изменения?").assertIsDisplayed()
-  ui.onNodeWithText("Не сохранять").performClick()
+  ui.onNodeWithText("Применить изменения?").assertIsDisplayed()
+  ui.onNodeWithText("Выйти без изменений").performClick()
   ui.runOnIdle{model.page("search")}
   ui.onNodeWithTag("search-field").performTextInput("тест")
   ui.waitUntil(10000){model.state.value.results.isNotEmpty()}

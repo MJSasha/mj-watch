@@ -17,6 +17,57 @@ class AccountSwitchTest {
     @get:Rule(order = 0) val server = AccountServerFixture()
     @get:Rule(order = 1) val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun settingsKeepSelectionAndCancelLocalDeletion() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
+        compose.waitUntil(15000) { model.managed.state.value.syncedAt > 0 }
+        compose.runOnIdle { model.page("settings") }
+        val prefs = compose.activity.getSharedPreferences("playback-preferences", 0)
+        val originalQuality = prefs.getString("quality", null)
+        val proof = InstrumentationRegistry.getArguments().getString("menuProof")
+        fun capture(name: String) {
+            if (proof == null) return
+            compose.waitForIdle()
+            Thread.sleep(350)
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            Assert.assertTrue(device.takeScreenshot(File(compose.activity.filesDir, "$proof-$name.png")))
+        }
+        val playback = hasText("Поиск и просмотр") and hasClickAction()
+        val split = compose.onAllNodes(playback).fetchSemanticsNodes().isNotEmpty()
+        capture("main")
+        if (split) compose.onNode(playback).performClick()
+        else compose.scrollToSettingsRow(hasText("Качество раздач"))
+        capture("playback")
+        compose.onNodeWithText("Качество раздач").performClick()
+        compose.onNode(hasText("1080p") and isSelectable()).performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Качество раздач").assertTextContains("1080p")
+        compose.onNodeWithText("Качество раздач").performClick()
+        compose.onNode(hasText("1080p") and isSelectable()).assertIsSelected()
+        capture("quality")
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        compose.waitUntil(5000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
+        prefs.edit().putString("quality", originalQuality).apply()
+        if (split) compose.onNode(hasText("Аккаунт") and hasClickAction()).performClick()
+        else compose.scrollToSettingsRow(hasText("Устройства и синхронизация"))
+        compose.onNodeWithText("Устройства и синхронизация").performClick()
+        compose.onNodeWithText("Мои устройства").assertExists()
+        capture("devices")
+        compose.onNodeWithText("Выйти из аккаунта").performScrollTo().performClick()
+        compose.onNodeWithText("Удалить с устройства").performScrollTo().performClick()
+        val confirm = compose.onNodeWithText("Выйти и удалить с устройства")
+        val config = compose.activity.resources.configuration
+        if (config.screenHeightDp / config.fontScale >= 420) {
+            confirm.assertIsDisplayed()
+            compose.onNodeWithText("Отмена").assertIsDisplayed()
+        } else confirm.performScrollTo().assertIsDisplayed()
+        capture("logout")
+        compose.onNodeWithText("Отмена").apply { if (!isDisplayed()) performScrollTo() }.assertIsDisplayed().performClick()
+        compose.onNodeWithText("Выйти из аккаунта").performClick()
+        compose.onNodeWithText("Сохранить данные").assertIsSelected()
+        compose.onNodeWithText("Отмена").apply { if (!isDisplayed()) performScrollTo() }.assertIsDisplayed().performClick()
+        Assert.assertEquals("viewer", model.state.value.config.userId)
+    }
+
     @Test fun addSwitchAndRenewWithoutLosingTheActiveSession() {
         val model = compose.runOnIdle { ViewModelProvider(compose.activity)[WatchModel::class.java] }
         fun expect(id: String) = compose.waitUntil(15000) {

@@ -21,14 +21,10 @@ import dev.mjwatch.core.AppUpdate
 import dev.mjwatch.core.UpdateState
 
 @Composable fun ExitAppDialog(tv:Boolean,onDismiss:()->Unit,onExit:()->Unit) {
-    val focus=remember {FocusRequester()}
-    AlertDialog(onDismissRequest=onDismiss,title={Text(appText(R.string.watch_exit_mjwatch))},text={Text(appText(R.string.watch_playback_and_update_downloads_will_stop_settings))},
-        confirmButton={Action(appText(R.string.watch_exit),tv,onClick=onExit)},
-        dismissButton={
-            val windowFocused=LocalWindowInfo.current.isWindowFocused
-            LaunchedEffect(windowFocused) {if(tv&&windowFocused)focus.requestFocus()}
-            Action(appText(R.string.watch_stay),tv,Modifier.focusRequester(focus),secondary=true,onClick=onDismiss)
-        })
+    MenuDialog(appText(R.string.menu_app_exit_title), appText(R.string.menu_app_exit_body), tv, onDismiss) {
+        Action(appText(R.string.management_cancel), tv, Modifier.fillMaxWidth().tvDialogStartFocus(tv), onClick = onDismiss)
+        Action(appText(R.string.menu_close), tv, Modifier.fillMaxWidth(), secondary = true, onClick = onExit)
+    }
 }
 
 /** Outside the settings list so progress stays visible after focus or page changes. */

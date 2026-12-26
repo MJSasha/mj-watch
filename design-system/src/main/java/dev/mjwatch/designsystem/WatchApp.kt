@@ -271,7 +271,7 @@ typealias WatchStartup = @Composable (
             val page=if(handingOff) "preparing" else route
             val searchDetail=page=="detail"&&state.originPage=="search"
             val rail=tv||(!searchDetail&&width>=600&&LocalConfiguration.current.screenHeightDp>=480&&!imeVisible)
-            val railItems=if(rail) listOf(destinations[0],destinations[1],WatchDestination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
+            val railItems=if(tv) listOf(destinations[0],destinations[1],WatchDestination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val librarySection=LibrarySection.fromRoute(page)
             val libraryPage=page in setOf("library","history")||librarySection!=null
             val indexedFiles = if (state.page == "files") {
@@ -310,6 +310,7 @@ typealias WatchStartup = @Composable (
             var railArrowHeld by remember {mutableStateOf(false)}
             var enterRailPage by remember {mutableStateOf<String?>(null)}
             val displayedRailDestination=when {
+                !tv && page=="history" -> "library"
                 top -> page
                 librarySection!=null || (nestedRail && LibrarySection.fromRoute(state.originPage)!=null) -> "library"
                 page.startsWith("settings-") || page.startsWith("managed-") || page.startsWith("server-") ||
@@ -547,15 +548,15 @@ typealias WatchStartup = @Composable (
                             .focusRequester(nestedContentFocus).focusRestorer().focusGroup() else Modifier)
                         .then(screenMotion)) {
                         if(!(tv&&(cinematic||page=="search"))&&page!="detail"&&page!="preparing"&&!(tv&&page=="settings"&&!state.configured)) {
-                            Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(showTvHeader) 8.dp else 12.dp)) {
+                            Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else if(page=="settings" && rail) 32.dp else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(showTvHeader) 8.dp else 12.dp)) {
                                 if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back))}
-                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"settings-search"->appText(R.string.watch_release_search);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
+                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"settings-about"->appText(R.string.watch_about);"managed-account"->appText(R.string.menu_devices);"settings-search"->appText(R.string.watch_release_search);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->appText(R.string.watch_choose_a_release);else->""}
                                 val libraryOverview=page=="library"
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark(scaleWithFont = tv)} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
-                                    fontSize=when {tv->30.sp;libraryOverview->34.sp;else->24.sp},
+                                    fontSize=when {tv->30.sp;libraryOverview->34.sp;page=="settings"->30.sp;page=="managed-account"->22.sp;else->24.sp},
                                     fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                                 if(page=="home") HomeServerButton(state,model,tv)
                                 else if(libraryOverview) LibraryHeaderActions(model, width>=360&&LocalDensity.current.fontScale<1.5f, tv) {
@@ -565,7 +566,7 @@ typealias WatchStartup = @Composable (
                                 if(showTvHeader) tvHeader(false)
                             }
                         }
-                        val inset=if(tv) tvUnit(40f) else 20.dp
+                        val inset=if(tv) tvUnit(40f) else if(page=="settings" && rail) 32.dp else 20.dp
                         if(state.config.historyEnabled&&reauthRequired&&
                             (top||page in setOf("server-overview","managed-account"))) {
                             Surface(
@@ -591,7 +592,7 @@ typealias WatchStartup = @Composable (
                                 .then(if(releaseSheet || movieConfirmation) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                         ) {
                             val bounded=if(tv) page=="settings-search"
-                                else page in setOf("settings","settings-search","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")
+                                else page in setOf("settings-about","settings-search","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")
                             BoundedPane(bounded,maxWidth=if(tv) tvUnit(720f) else if(page=="releases"||page=="files") 840.dp else 640.dp) {
                             CompositionLocalProvider(LocalFloatingNavigationClearance provides clearance) {
                             if(page=="preparing") PreparingScreen(state.copy(busy=state.busy||handingOff),model,tv)
@@ -607,7 +608,8 @@ typealias WatchStartup = @Composable (
                                     "managed-account","managed-devices","managed-pairing"->AccountScreen(state,model,tv,scanQr)
                                     "settings-device"->DeviceSettings(model,tv)
                                     "settings-storage"->StorageSettings(model, snackbar)
-                                    "settings-backdrop"->VideoBackdropSettings(tv)
+                                    "settings-about"->AboutSettings(model)
+                                    "settings-backdrop"->if (tv) Column(Modifier.verticalScroll(rememberScrollState())) { VideoBackdropSettings(true) } else VideoBackdropSettings(false)
                                     "server-users","server-user","server-user-create","server-user-invite","server-user-devices"->UsersScreen(state,model,tv)
                                     "connection-choice","managed-login","server-overview","server-resources","server-tmdb","server-history","server-retention","server-torr","server-prowlarr","server-install","server-maintenance","server-update","server-migration"->ServerScreen(state,model,tv,onBack={
                                         if(!state.configured&&page=="connection-choice") exitRequested=true else model.back()
@@ -2498,23 +2500,18 @@ private fun DownloadConfirmation(
         onDispose { registerBack(null) }
     }
     BackHandler(tv || dirty) { requestBack.value() }
-    if (leave) AlertDialog(
-        onDismissRequest = { leave = false },
-        title = { Text(appText(R.string.watch_save_changes)) },
-        text = { Text(appText(R.string.watch_your_changes_haven_t_been_applied_yet)) },
-        confirmButton = { TextButton(modifier = Modifier.tvFocusRing(tv), onClick = {
+    if (leave) MenuDialog(appText(R.string.menu_dirty_title), appText(R.string.menu_dirty_body, mode.label()), tv, { leave = false }) {
+        Action(appText(R.string.menu_apply), tv, Modifier.fillMaxWidth(), enabled = !s.busy) {
             leave = false
             model.saveSearchSettings(draft)
-        }) { Text(appText(R.string.watch_save)) } },
-        dismissButton = { Row {
-            TextButton(modifier = Modifier.tvFocusRing(tv), onClick = { leave = false; model.back() }) {
-                Text(appText(R.string.watch_discard))
-            }
-            TextButton(modifier = Modifier.tvDialogStartFocus(tv).tvFocusRing(tv), onClick = { leave = false }) {
-                Text(appText(R.string.watch_cancel_2))
-            }
-        } },
-    )
+        }
+        Action(appText(R.string.menu_discard), tv, Modifier.fillMaxWidth(), secondary = true) {
+            leave = false
+            model.back()
+        }
+        TextButton(onClick = { leave = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .tvDialogStartFocus(tv).tvFocusRing(tv)) { Text(appText(R.string.menu_continue)) }
+    }
     val focus = remember { FocusRequester() }
     val window = LocalWindowInfo.current
     LaunchedEffect(tv, window) {
@@ -2528,19 +2525,25 @@ private fun DownloadConfirmation(
     var checking by remember { mutableStateOf(false) }
     var result by remember(mode) { mutableStateOf("") }
     LazyColumn(Modifier.fillMaxSize().testTag("settings-list"), verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 24.dp)) {
+        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
         item { ReleaseSearchModeSettings(draft, tv, focus) { mode = it.releaseSearchMode } }
+        if (dirty) item {
+            Action(appText(R.string.menu_apply), tv, Modifier.fillMaxWidth(), enabled = !s.busy,
+                loading = s.busy) { model.saveSearchSettings(draft) }
+        }
         if (s.config.historyEnabled) item {
-            SettingsCard(appText(R.string.watch_connection), Icons.Outlined.Search, tv) {
+            Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MenuHeading(appText(R.string.watch_connection))
                 val account by model.managed.state.collectAsStateWithLifecycle()
-                SettingsHint(appText(R.string.watch_the_mjwatch_server_administrator_configures_the_available))
+                Text(appText(R.string.menu_check_help, s.config.managedUrl.removePrefix("https://").trimEnd('/')),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (account.scope == draft.scope && account.me?.optString("role") == "admin") {
                     Action(appText(R.string.watch_manage_search), tv, secondary = true, icon = Icons.Outlined.Tune) {
                         model.page("server-prowlarr")
                     }
                 }
-                Action(appText(R.string.watch_test_search), tv, Modifier.fillMaxWidth(), secondary = true,
-                    icon = Icons.Outlined.Refresh, enabled = !checking, loading = checking) {
+                Action(appText(R.string.menu_check), tv, Modifier.fillMaxWidth(), secondary = true,
+                    enabled = !checking, loading = checking) {
                     scope.launch {
                         checking = true
                         try {
@@ -2553,120 +2556,11 @@ private fun DownloadConfirmation(
                 if (result.isNotBlank()) OperationMessage(result)
             }
         }
-        item {
-            Action(appText(R.string.watch_save), tv, Modifier.fillMaxWidth(), enabled = !s.busy,
-                icon = Icons.Outlined.Check, loading = s.busy) { model.saveSearchSettings(draft) }
-        }
         if (s.message.isNotBlank()) item { OperationMessage(s.message, error = true) }
     }
 }
 
 internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
-
-@Composable private fun SettingsOverview(s:WatchState,model:WatchModel,tv:Boolean,sectionFocus:FocusRequester,onExit:()->Unit) {
-    var selectedSection by rememberSaveable(s.config.profileKey) {
-        mutableIntStateOf(if (s.config.historyEnabled) R.string.watch_account else R.string.watch_connections)
-    }
-    val context=LocalContext.current;val scope=rememberCoroutineScope()
-    var themes by remember {mutableStateOf(false)}
-    if(themes) AlertDialog(onDismissRequest={themes=false},title={Text(appText(R.string.watch_theme))},text={Column {listOf("system" to appText(R.string.watch_system_default_2),"dark" to appText(R.string.watch_dark),"light" to appText(R.string.watch_light)).forEach {(id,label)->PreferenceChoice(label,s.config.theme==id) {scope.launch {Settings(context).save(s.config.copy(theme=id))};themes=false}}}},confirmButton={TextButton(onClick={themes=false}) {Text(appText(R.string.watch_close))}})
-    val appearance:@Composable ()->Unit={SettingsCard(appText(R.string.watch_app_theme),Icons.Outlined.Palette,tv) {
-        Text(appText(R.string.watch_choose_the_appearance_for_this_device),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        listOf("system" to appText(R.string.watch_system_default_2),"dark" to appText(R.string.watch_dark),"light" to appText(R.string.watch_light)).forEach {(id,label)->PreferenceChoice(label,s.config.theme==id,tv) {scope.launch {Settings(context).save(s.config.copy(theme=id))}}}
-        SettingsDivider()
-        AppLanguageSetting(tv)
-    }}
-    if(tv) {
-        val sections = listOf(if (s.config.historyEnabled) R.string.watch_account else R.string.watch_connections,
-            R.string.watch_playback, R.string.watch_appearance, R.string.watch_about)
-        val section = selectedSection.takeIf { it in sections } ?: sections.first()
-        val panelFocus=remember {FocusRequester()}
-        Row(Modifier.fillMaxSize(),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
-            Column(Modifier.width(tvUnit(320f)).verticalScroll(rememberScrollState()).focusProperties {
-                onEnter={if(requestedFocusDirection==FocusDirection.Left) sectionFocus.requestFocus()}
-            }.focusGroup(),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                sections.forEach {id->
-                    val active=section==id
-                    Action(appText(id),true,Modifier.fillMaxWidth().then(if(active) Modifier.focusRequester(sectionFocus) else Modifier)
-                        .focusProperties {right=panelFocus}
-                        .onFocusChanged {if(it.isFocused) selectedSection=id}
-                        .semantics {selected=active;role=Role.Tab},secondary=!active) {selectedSection=id}
-                }
-                Action(appText(R.string.watch_exit_app),true,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)
-            }
-            val sectionScroll=key(section) {rememberScrollState()}
-            Column(Modifier.weight(1f).tvPaneEntrance(section).verticalScroll(sectionScroll).padding(vertical=4.dp)
-                .focusRequester(panelFocus).focusGroup(),verticalArrangement=Arrangement.spacedBy(16.dp)) {when(section) {
-                R.string.watch_connections->ConnectionLinks(s,model,true)
-                R.string.watch_account->AccountLinks(s,model,true)
-                R.string.watch_playback->{PlaybackPreferences(true,model);VideoBackdropSettings(true)}
-                R.string.watch_appearance->appearance()
-                else->Column(verticalArrangement=Arrangement.spacedBy(20.dp)) {Wordmark();UpdateLink(model,true);if(!s.config.historyEnabled)DeviceSettingsLink(model,true);Text(appText(R.string.watch_optional_tmdb_catalog_this_product_uses_the))}
-            }}
-        }
-        return
-    }
-    LazyColumn(Modifier.testTag("settings-list"),verticalArrangement=Arrangement.spacedBy(20.dp),contentPadding=PaddingValues(top=16.dp,bottom=16.dp+LocalFloatingNavigationClearance.current)) {
-        if(s.config.historyEnabled)item {SettingsCard(appText(R.string.watch_account),Icons.Outlined.PersonOutline,false){AccountLinks(s,model,false)}}
-        else item {ConnectionLinks(s,model,false)}
-        item {PlaybackPreferences(false,model)}
-        if (!s.config.demo && s.config.historyEnabled) item {ReleaseNotificationSetting(s.config)}
-        item {SettingsCard(appText(R.string.watch_appearance),Icons.Outlined.Contrast,false) {
-            SettingsGroup(false) {
-                SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_theme),when(s.config.theme) {"dark"->appText(R.string.watch_dark);"light"->appText(R.string.watch_light);else->appText(R.string.watch_system_default_2)},false) {themes=true}
-                SettingsDivider()
-                AppLanguageSetting(false)
-            }
-        }}
-        item {SettingsCard(appText(R.string.watch_app),Icons.Outlined.Info,false) {
-            SettingsGroup(false) {
-                SettingsActionRow(Icons.Outlined.Storage,appText(R.string.watch_storage_and_cache),appText(R.string.watch_usage_and_cleanup),false){model.page("settings-storage")}
-                SettingsDivider()
-                UpdateLink(model,false)
-                if(!s.config.historyEnabled) {
-                    SettingsDivider()
-                    DeviceSettingsLink(model,false)
-                }
-            }
-        }}
-        item {Action(appText(R.string.watch_exit_app),false,Modifier.fillMaxWidth(),secondary=true,icon=Icons.Outlined.ExitToApp,onClick=onExit)}
-        item {Text(appText(R.string.watch_mjwatch_1_noptional_tmdb_catalog_this_product, model.updates.versionName),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}
-    }
-}
-@Composable private fun PlaybackPreferences(tv:Boolean,model:WatchModel) {
-    val context=LocalContext.current
-    val prefs=remember {context.getSharedPreferences("playback-preferences",0)}
-    var audio by remember {mutableStateOf(prefs.getString("audio-language",null))}
-    var subtitlesOff by remember {mutableStateOf(prefs.getBoolean("subtitles-off",false))}
-    var quality by remember {mutableStateOf(prefs.getString("quality","Все") ?: "Все")}
-    var qualityDialog by remember {mutableStateOf(false)}
-    if(qualityDialog) AlertDialog(onDismissRequest={qualityDialog=false},title={Text(appText(R.string.watch_release_quality))},text={Column {listOf("Все","720p","1080p","2160p").forEach {label->PreferenceChoice(releaseFacetLabel(label),quality==label,tv) {quality=label;prefs.edit().putString("quality",label).apply();model.preferencesChanged();qualityDialog=false}}}},confirmButton={TextButton(onClick={qualityDialog=false}) {Text(appText(R.string.watch_close))}})
-    var dialog by remember {mutableStateOf(false)}
-    if(dialog) AlertDialog(onDismissRequest={dialog=false},title={Text(appText(R.string.watch_audio_language))},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {listOf(null to appText(R.string.watch_auto),"ru" to appText(R.string.watch_russian),"en" to appText(R.string.watch_english),"ja" to appText(R.string.watch_japanese)).forEach {(id,label)->PreferenceChoice(label,audio==id,tv) {audio=id;prefs.edit().putString("audio-language",id).apply();model.preferencesChanged();dialog=false}}}},confirmButton={TextButton(onClick={dialog=false}) {Text(appText(R.string.watch_close))}})
-    var subtitles by remember {mutableStateOf(prefs.getString("subtitle-language",null))}
-    var subtitleDialog by remember {mutableStateOf(false)}
-    val subtitleLabel=if(subtitlesOff) appText(R.string.watch_off) else when(subtitles) {"ru"->appText(R.string.watch_russian);"en"->appText(R.string.watch_english);else->appText(R.string.watch_automatic)}
-    if(subtitleDialog) AlertDialog(onDismissRequest={subtitleDialog=false},title={Text(appText(R.string.watch_subtitles))},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf("auto" to appText(R.string.watch_automatic),"off" to appText(R.string.watch_off),"ru" to appText(R.string.watch_russian),"en" to appText(R.string.watch_english)).forEach {(id,label)->PreferenceChoice(label,if(id=="off") subtitlesOff else !subtitlesOff&&(subtitles ?: "auto")==id,tv) {
-            subtitlesOff=id=="off";subtitles=id.takeIf {it!="auto"&&it!="off"};prefs.edit().putBoolean("subtitles-off",subtitlesOff).putString("subtitle-language",subtitles).apply();model.preferencesChanged();subtitleDialog=false
-        }}
-    }},confirmButton={TextButton(onClick={subtitleDialog=false}) {Text(appText(R.string.watch_close))}})
-    SettingsCard(appText(R.string.watch_playback),Icons.Outlined.PlayCircleOutline,tv) {
-        SettingsGroup(tv) {
-        SettingsActionRow(Icons.Outlined.HighQuality,appText(R.string.watch_preferred_quality),if(quality=="Все") appText(R.string.watch_any) else quality,tv) {qualityDialog=true}
-        SettingsDivider()
-        SettingsActionRow(Icons.Outlined.Translate,appText(R.string.watch_audio_language),when(audio) {"ru"->appText(R.string.watch_russian);"en"->appText(R.string.watch_english);"ja"->appText(R.string.watch_japanese);else->appText(R.string.watch_auto)},tv) {dialog=true}
-        SettingsDivider()
-        SettingsActionRow(Icons.Outlined.Subtitles,appText(R.string.watch_subtitles),subtitleLabel,tv) {subtitleDialog=true}
-        if (!tv) {
-            SettingsDivider()
-            SettingsActionRow(Icons.Outlined.Palette,appText(R.string.watch_video_backdrop),null,false) {
-                model.page("settings-backdrop")
-            }
-        }
-        }
-    }
-}
 
 @Composable internal fun SettingsRow(icon:ImageVector,title:String,value:String?,modifier:Modifier=Modifier,chevron:Boolean=true,expanded:Boolean?=null) {
     Row(modifier.fillMaxWidth().heightIn(min=48.dp),horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -2696,23 +2590,6 @@ internal fun time(ms:Long):String = "%d:%02d".format(ms/60000,ms/1000%60)
     if(tv) NativeCard(true,Modifier.fillMaxWidth(),onClick=onClick) {SettingsRow(icon,title,value,Modifier.padding(16.dp),expanded=expanded)}
     else if (preferences != null) preferences.Link(icon, title, value?.ifBlank { appText(R.string.watch_not_configured) }, expanded, onClick)
     else Surface(onClick=onClick,color=androidx.compose.ui.graphics.Color.Transparent,modifier=Modifier.fillMaxWidth()) {SettingsRow(icon,title,value,Modifier.padding(horizontal=16.dp,vertical=8.dp),expanded=expanded)}
-}
-@Composable private fun ConnectionLinks(s:WatchState,model:WatchModel,tv:Boolean) {
-    SettingsCard(appText(R.string.watch_connections), Icons.Outlined.Hub, tv) {
-        SettingsGroup(tv) {
-            ReleaseSearchLink(s.config, model, tv)
-            SettingsDivider()
-            SettingsActionRow(Icons.Outlined.Cloud, appText(R.string.watch_mjwatch_server),
-                appText(R.string.management_how_to_connect), tv) { model.page("connection-choice") }
-        }
-    }
-}
-@Composable private fun UpdateLink(model:WatchModel,tv:Boolean) {
-    val update by model.updates.state.collectAsStateWithLifecycle()
-    val requester=remember {FocusRequester()}
-    var restoreFocus by rememberSaveable {mutableStateOf(false)}
-    LaunchedEffect(Unit) {if(tv&&restoreFocus) {withFrameNanos {};requester.requestFocus()}}
-    SettingsGroup(tv) {Box(Modifier.focusRequester(requester).focusGroup()) {SettingsActionRow(Icons.Outlined.SystemUpdate,appText(R.string.watch_updates),update.available?.let {appText(R.string.watch_1_available_build_2, it.versionName, it.versionCode)} ?: appText(R.string.watch_version_1_build_2, model.updates.versionName, model.updates.versionCode),tv) {restoreFocus=true;model.page("settings-updates")}}}
 }
 @Composable private fun RailButton(tv:Boolean,icon:ImageVector,label:String,selected:Boolean,modifier:Modifier,previewOnFocus:Boolean,onClick:()->Unit) {
     val colors=MaterialTheme.colorScheme;val shape=RoundedCornerShape(12.dp)

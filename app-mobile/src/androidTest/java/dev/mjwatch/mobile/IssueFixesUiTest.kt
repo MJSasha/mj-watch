@@ -62,12 +62,11 @@ class IssueFixesUiTest {
         screenshot("member-settings")
         compose.onNode(hasText("Поиск раздач") and hasClickAction()).performClick()
         val list=compose.onNodeWithTag("settings-list")
-        val managedHint="Доступные поисковики настраивает администратор сервера MJWatch."
-        list.performScrollToNode(hasText(managedHint))
-        compose.onNodeWithText(managedHint).assertExists()
+        val managedHint="Проверка покажет, доступны ли источники"
+        list.performScrollToNode(hasText(managedHint,substring=true))
+        compose.onNodeWithText(managedHint,substring=true).assertExists()
         compose.onNodeWithText("Адрес Prowlarr").assertDoesNotExist()
-        list.performScrollToNode(hasText("Сохранить"))
-        compose.onNodeWithText("Сохранить").assertExists()
+        compose.onNodeWithText("Применить").assertDoesNotExist()
         compose.onNodeWithContentDescription("Назад").performClick()
         compose.waitUntil(10000) {model.state.value.page=="settings"}
         Assert.assertEquals(config.scope,model.state.value.config.scope)
