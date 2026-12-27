@@ -5,9 +5,6 @@ import dev.mjwatch.core.appText
 import dev.mjwatch.core.SegmentKind
 import dev.mjwatch.core.SkipSegment
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.CubicBezierEasing
 
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKey
@@ -22,6 +19,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Replay10
@@ -344,25 +342,7 @@ import kotlinx.coroutines.delay
                             val menu = remember(hasEpisodes) {
                                 listOfNotNull(episodesFocus.takeIf { hasEpisodes }, tracksFocus, audioFocus, videoFocus)
                             }
-                            val selected = menu.indexOf(lastFocused)
-                            val outline = if (selected >= 0) {
-                                animateFloatAsState(
-                                    selected.toFloat(),
-                                    tween(140, easing = CubicBezierEasing(.333f, .667f, .667f, 1f)),
-                                    label = "Player menu focus",
-                                )
-                            } else null
-                            Row(Modifier.drawBehind {
-                                if (outline != null) {
-                                    val offset = (52.dp.roundToPx() + 4.dp.roundToPx()) * outline.value
-                                    val stroke = 2.dp.toPx()
-                                    val radius = CornerRadius(14.dp.toPx())
-                                    val side = size.height
-                                    drawRoundRect(Color(0x17FFFFFF), Offset(offset, 0f), Size(side, side), radius)
-                                    drawRoundRect(Color(0xFFF4F4FA), Offset(offset + stroke/2, stroke/2),
-                                        Size(side - stroke, side - stroke), radius, style = Stroke(stroke))
-                                }
-                            }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 @Composable fun menuAction(target: FocusRequester, tag: String, icon: androidx.compose.ui.graphics.vector.ImageVector?, label: Int, action: () -> Unit) {
                                     val index = menu.indexOf(target)
                                     PlayerMenuButton(icon, appText(label),
@@ -371,11 +351,13 @@ import kotlinx.coroutines.delay
                                             down = playFocus
                                             menu.getOrNull(index - 1)?.let { left = it }
                                             right = menu.getOrNull(index + 1) ?: FocusRequester.Cancel
+                                        }.drawBehind {
+                                            if (lastFocused == target) drawMenuFocus()
                                         }) { interact(); openPanel(target, action) }
                                 }
                                 if (hasEpisodes) menuAction(episodesFocus, "player-episodes", Icons.Outlined.List, R.string.player_choose_episode, onEpisodes)
                                 menuAction(tracksFocus, "player-tracks", null, R.string.player_subtitles, onTracks)
-                                menuAction(audioFocus, "player-audio", Icons.Outlined.VolumeUp, R.string.player_audio_short, onAudio)
+                                menuAction(audioFocus, "player-audio", Icons.Outlined.RecordVoiceOver, R.string.player_audio_short, onAudio)
                                 menuAction(videoFocus, "player-video", Icons.Outlined.Settings, R.string.player_video_settings, onVideo)
                             }
                         }
@@ -405,6 +387,14 @@ import kotlinx.coroutines.delay
         else -> Color.Transparent
     }
     return BorderStroke(2.dp, color)
+}
+
+private fun DrawScope.drawMenuFocus() {
+    val stroke = 2.dp.toPx()
+    val radius = CornerRadius(14.dp.toPx())
+    drawRoundRect(Color(0x17FFFFFF), cornerRadius = radius)
+    drawRoundRect(Color(0xFFF4F4FA), Offset(stroke / 2, stroke / 2),
+        Size(size.width - stroke, size.height - stroke), radius, style = Stroke(stroke))
 }
 
 /** Transport focus extends slightly beyond the target, leaving the icons anchored. */

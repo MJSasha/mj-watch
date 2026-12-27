@@ -180,6 +180,29 @@ class TvRemoteControlsTest {
         compose.runOnIdle {compose.activity.dispatchKeyEvent(KeyEvent(time,time+1100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_DPAD_CENTER,0))}
         compose.waitForIdle();assertEquals(1,toggles);assertFalse(playing)
     }
+    @Test fun menuOutlineMovesToAudioOnTheFirstFrame() {
+        start(shown = true)
+        focus("player-tracks")
+        compose.waitForIdle()
+        fun hasOutline(tag: String): Boolean {
+            val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+            // Sample the top edge, clear of the icon and rounded corners.
+            return pixels[pixels.width / 2, 0].red > .8f
+        }
+        assertTrue(hasOutline("player-tracks"))
+        compose.mainClock.autoAdvance = false
+        try {
+            key(Key.DirectionRight)
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("player-audio").assertIsFocused()
+            assertTrue(hasOutline("player-audio"))
+            assertFalse(hasOutline("player-tracks"))
+            captureBuffering("tv-menu-audio-first-frame")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun lateWindowFocusCallbackCannotUndoANewRemoteMove() {
         start(true)
         focus("player-tracks")

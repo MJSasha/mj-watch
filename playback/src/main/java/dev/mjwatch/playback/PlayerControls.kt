@@ -213,7 +213,7 @@ internal val PlayerMint=Color(0xFF31F5C8)
                                 ) { touch(onEpisodes) }
                                 PlayerMenuButton(null, appText(R.string.player_subtitles),
                                     Modifier.testTag("player-tracks").playerFocus()) { touch(onTracks) }
-                                PlayerMenuButton(Icons.Outlined.VolumeUp, appText(R.string.player_audio_short),
+                                PlayerMenuButton(Icons.Outlined.RecordVoiceOver, appText(R.string.player_audio_short),
                                     Modifier.testTag("player-audio").playerFocus()) { touch(onAudio) }
                                 PlayerMenuButton(Icons.Outlined.Settings, appText(R.string.player_video_settings),
                                     Modifier.testTag("player-video").playerFocus()) { touch(onVideo) }
