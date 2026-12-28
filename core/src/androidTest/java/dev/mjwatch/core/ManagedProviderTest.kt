@@ -103,6 +103,48 @@ class ManagedProviderTest {
         }
     }
 
+    @Test fun unlabelledAnimeEpisodesUseManualMarkersWithinSeasonOne() = runBlocking {
+        MockWebServer().use { server ->
+            val config = server.startMjServer()
+            val secrets = SecretStore(app)
+            suspend fun markers(number: String, season: Int? = null) = loadSkipSegments(
+                config, secrets, "tmdb:tv:73223",
+                "[SubsPlease] Black Clover - $number [WEBRip 1920x1080 x264 AACx2].mkv",
+                1_435_000, season, null,
+            )
+            server.enqueue(MockResponse().setBody("""{
+                "external_ids":{"imdb_id":"tt7441658"},"original_language":"ja","genres":[{"id":16}],
+                "number_of_seasons":2,"seasons":[{"season_number":0,"episode_count":2},
+                {"season_number":1,"episode_count":170},{"season_number":2,"episode_count":26}]
+            }"""))
+            server.enqueue(MockResponse().setBody("""{"segments":{
+                "intro":{"start_ms":123900,"end_ms":213900,"match":"agnostic","confidence":0.75},
+                "outro":{"start_ms":1298900,"end_ms":1388800,"match":"exact","confidence":1}
+            }}"""))
+            assertEquals(listOf(
+                SkipSegment(SegmentKind.INTRO, 123_900, 213_900, manualOnly = true),
+                SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_388_800, manualOnly = true),
+            ), markers("06"))
+            assertTrue(markers("171").isEmpty())
+            assertEquals(2, server.requestCount)
+            server.enqueue(MockResponse().setBody("""{"mappings":{
+                "mal_id":33950,"type":"OVA","imdb_id":"tt7441658","themoviedb_id":"73223"
+            }}"""))
+            server.enqueue(MockResponse().setBody("""{"found":true,"results":[
+                {"skipType":"op","episodeLength":1435,"interval":{"startTime":124,"endTime":214}}
+            ]}"""))
+            assertEquals(listOf(
+                SkipSegment(SegmentKind.INTRO, 124_000, 214_000),
+                SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_388_800),
+            ), markers("06", season = 1))
+            assertEquals(4, server.requestCount)
+            for (route in listOf("tv/73223?external=1", "segments/series/tt7441658/1/6/1435",
+                "segments/mappings/tt7441658", "segments/anime/34572/6/1435000")) {
+                assertEquals("/api/v1/metadata/$route", server.takeRequest().path)
+            }
+        }
+    }
+
     @Test fun cancelActiveStreamRetryRemoveAndRejectMissingMedia() = runBlocking {
         MockWebServer().use { server ->
             val config = server.startMjServer()

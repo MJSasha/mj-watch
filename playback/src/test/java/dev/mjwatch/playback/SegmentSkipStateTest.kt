@@ -9,6 +9,20 @@ class SegmentSkipStateTest {
     private val recap = SkipSegment(SegmentKind.RECAP, 1_000, 30_000)
     private val preview = SkipSegment(SegmentKind.PREVIEW, 50_000, 60_000)
 
+    @Test fun approximateCreditsNeverCountDownOrAdvanceTheQueue() {
+        val credits = SkipSegment(SegmentKind.OUTRO, 70_000, 90_000, manualOnly = true)
+        for (timing in listOf(AutoSkip(AutoSkipStart.EARLY), AutoSkip(AutoSkipStart.AT_MARKER, 0))) {
+            val state = SegmentSkipState()
+            fun tick(position: Long) =
+                state.update(listOf(credits), position, 100_000, true, false, timing, position)
+            tick(69_999)
+            assertNull(state.offer)
+            repeat(25) { tick(70_000L + it * 250) }
+            assertEquals(SkipOffer(credits, null), state.offer)
+            assertEquals(90_000L, state.takeTarget(76_000, 100_000) { error("Unexpected advance") })
+        }
+    }
+
     @Test fun countdownUsesActiveTimeAndCanBeDisabled() {
         val state = SegmentSkipState()
         var now = 0L
