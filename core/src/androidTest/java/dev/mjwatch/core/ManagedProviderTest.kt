@@ -126,7 +126,7 @@ class ManagedProviderTest {
         }
     }
 
-    @Test fun unlabelledAnimeEpisodesUseManualMarkersWithinSeasonOne() = runBlocking {
+    @Test fun unlabelledAnimeEpisodesAddRecapsToSeasonOneMarkers() = runBlocking {
         MockWebServer().use { server ->
             val config = server.startMjServer()
             val secrets = SecretStore(app)
@@ -144,19 +144,21 @@ class ManagedProviderTest {
                 "intro":{"start_ms":123900,"end_ms":213900,"match":"agnostic","confidence":0.75},
                 "outro":{"start_ms":1298900,"end_ms":1388800,"match":"exact","confidence":1}
             }}"""))
-            assertEquals(listOf(
-                SkipSegment(SegmentKind.INTRO, 123_900, 213_900, manualOnly = true),
-                SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_388_800, manualOnly = true),
-            ), markers("06"))
-            assertTrue(markers("171").isEmpty())
-            assertEquals(2, server.requestCount)
             server.enqueue(MockResponse().setBody("""{"mappings":{
                 "mal_id":33950,"type":"OVA","imdb_id":"tt7441658","themoviedb_id":"73223"
             }}"""))
             server.enqueue(MockResponse().setBody("""{"found":true,"results":[
+                {"skipType":"recap","episodeLength":1433.766,"interval":{"startTime":5.097,"endTime":123}},
                 {"skipType":"op","episodeLength":1435,"interval":{"startTime":124,"endTime":214}}
             ]}"""))
             assertEquals(listOf(
+                SkipSegment(SegmentKind.RECAP, 5_097, 123_000, approximate = true),
+                SkipSegment(SegmentKind.INTRO, 123_900, 213_900, approximate = true),
+                SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_388_800, approximate = true),
+            ), markers("06"))
+            assertTrue(markers("171").isEmpty())
+            assertEquals(listOf(
+                SkipSegment(SegmentKind.RECAP, 5_097, 123_000),
                 SkipSegment(SegmentKind.INTRO, 124_000, 214_000),
                 SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_388_800),
             ), markers("06", season = 1))

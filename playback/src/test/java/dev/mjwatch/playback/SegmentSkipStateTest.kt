@@ -9,17 +9,23 @@ class SegmentSkipStateTest {
     private val recap = SkipSegment(SegmentKind.RECAP, 1_000, 30_000)
     private val preview = SkipSegment(SegmentKind.PREVIEW, 50_000, 60_000)
 
-    @Test fun approximateCreditsNeverCountDownOrAdvanceTheQueue() {
-        val credits = SkipSegment(SegmentKind.OUTRO, 70_000, 90_000, manualOnly = true)
-        for (timing in listOf(AutoSkip(AutoSkipStart.EARLY), AutoSkip(AutoSkipStart.AT_MARKER, 0))) {
+    @Test fun approximateMarkersFollowTheViewersTimerAndPerKindSettings() {
+        for (kind in SegmentKind.entries) {
+            val segment = SkipSegment(kind, 70_000, 90_000, approximate = true)
             val state = SegmentSkipState()
-            fun tick(position: Long) =
-                state.update(listOf(credits), position, 100_000, true, false, timing, position)
-            tick(69_999)
+            fun tick(position: Long, setting: AutoSkipStart, delay: Int = 5, enabled: Boolean = true) =
+                state.update(listOf(segment), position, 100_000, true, false, AutoSkip(setting, delay), position) { enabled }
+            tick(65_000, AutoSkipStart.EARLY)
+            assertEquals(5_000L, state.offer?.remainingMs)
+            repeat(20) { tick(65_250L + it * 250, AutoSkipStart.EARLY) }
+            assertEquals(0L, state.offer?.remainingMs)
+            tick(70_000, AutoSkipStart.OFF)
+            assertEquals(SkipOffer(segment, null), state.offer)
+            tick(70_000, AutoSkipStart.AT_MARKER, delay = 0, enabled = false)
             assertNull(state.offer)
-            repeat(25) { tick(70_000L + it * 250) }
-            assertEquals(SkipOffer(credits, null), state.offer)
-            assertEquals(90_000L, state.takeTarget(76_000, 100_000) { error("Unexpected advance") })
+            tick(70_000, AutoSkipStart.AT_MARKER, delay = 0)
+            assertEquals(0L, state.offer?.remainingMs)
+            assertEquals(90_000L, state.takeTarget(70_000, 100_000))
         }
     }
 

@@ -33,7 +33,7 @@ func (s *Server) segments(w http.ResponseWriter, r *http.Request, path string, i
 		limit = 512 << 10
 	} else if m := animeSegments.FindStringSubmatch(path); m != nil {
 		ms, _ := strconv.Atoi(m[3])
-		q := url.Values{"types[]": {"op", "ed"}, "episodeLength": {strconv.FormatFloat(float64(ms)/1000, 'f', -1, 64)}}
+		q := url.Values{"types[]": {"op", "ed", "recap"}, "episodeLength": {strconv.FormatFloat(float64(ms)/1000, 'f', -1, 64)}}
 		target = "https://api.aniskip.com/v2/skip-times/" + m[1] + "/" + m[2] + "?" + q.Encode()
 	}
 	if target == "" || r.URL.RawQuery != "" {

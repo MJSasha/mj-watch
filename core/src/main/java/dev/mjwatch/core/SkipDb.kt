@@ -44,13 +44,13 @@ suspend fun loadSkipSegments(
         (0 until genres.length()).any { genres.optJSONObject(it)?.optInt("id") == 16 }
     val knownSeason = number.season ?: seasonHint ?: 1.takeIf { series.optInt("number_of_seasons") == 1 }
     // A new season in TMDB must not invalidate older anime packs named "Title - 06".
-    // Numbering may restart in a later season, so inferred matches are manual only.
+    // Numbering can restart, so prefer the original markers when the season was inferred.
     val season = knownSeason ?: 1.takeIf {
         anime && absoluteEpisode == episode && series.hasFirstSeasonEpisode(episode)
     } ?: return emptyList()
     if (season !in 1..999) return emptyList()
     fun forSeason(segments: List<SkipSegment>) =
-        if (knownSeason == null) segments.map { it.copy(manualOnly = true) } else segments
+        if (knownSeason == null) segments.map { it.copy(approximate = true) } else segments
 
     val seconds = (durationMs + 500) / 1_000
     val response = cachedSkipResponse("${config.scope}:skip:$imdb:$season:$episode:$seconds") {
@@ -58,8 +58,9 @@ suspend fun loadSkipSegments(
     }
     val primary = forSeason(parseSkipSegments(response, durationMs))
     fun hasBestMatch(kind: SegmentKind) =
-        primary.any { it.kind == kind && (knownSeason == null || !it.manualOnly) }
-    if (!anime || (hasBestMatch(SegmentKind.INTRO) && hasBestMatch(SegmentKind.OUTRO))) return primary
+        primary.any { it.kind == kind && (knownSeason == null || !it.approximate) }
+    if (!anime || (hasBestMatch(SegmentKind.INTRO) && hasBestMatch(SegmentKind.OUTRO) &&
+            hasBestMatch(SegmentKind.RECAP))) return primary
 
     if (primary.isNotEmpty()) onPrimary(primary)
     val fallback = try {
@@ -69,8 +70,8 @@ suspend fun loadSkipSegments(
     } catch (_: Exception) {
         emptyList()
     }
-    val best = (primary + forSeason(fallback)).sortedBy { it.manualOnly }.distinctBy { it.kind }
-    return trimCreditsBeforePreview(best)
+    val best = (primary + forSeason(fallback)).sortedBy { it.approximate }.distinctBy { it.kind }
+    return trimOverlappingSegments(best)
 }
 
 private fun JSONObject.hasFirstSeasonEpisode(episode: Int): Boolean {
@@ -114,6 +115,7 @@ internal fun parseAnimeSkipSegments(response: JSONObject, durationMs: Long): Lis
         val kind = when (result.optString("skipType")) {
             "op" -> SegmentKind.INTRO
             "ed" -> SegmentKind.OUTRO
+            "recap" -> SegmentKind.RECAP
             else -> return@mapNotNull null
         }
         val declaredMs = result.optDouble("episodeLength") * 1000
@@ -137,26 +139,28 @@ fun parseSkipSegments(response: JSONObject, durationMs: Long): List<SkipSegment>
         val end = marker.optLong("end_ms", -1)
         val match = marker.optString("match")
         val shifted = match == "shifted" && marker.optLong("offset_ms", Long.MAX_VALUE) in -15_000L..15_000L
-        val manualOnly = match == "agnostic"
-        if ((match != "exact" && !shifted && !manualOnly) || !(marker.optDouble("confidence") >= 0.7) ||
+        val approximate = match == "agnostic"
+        if ((match != "exact" && !shifted && !approximate) || !(marker.optDouble("confidence") >= 0.7) ||
             start !in 0 until durationMs || end <= start || end > durationMs + 2_000 ||
             minOf(end, durationMs) - start < 5_000) {
             return@mapNotNull null
         }
-        SkipSegment(kind, start, end.coerceAtMost(durationMs), manualOnly)
+        SkipSegment(kind, start, end.coerceAtMost(durationMs), approximate)
     }
-    return trimCreditsBeforePreview(matches)
+    return trimOverlappingSegments(matches)
 }
 
-private fun trimCreditsBeforePreview(matches: List<SkipSegment>): List<SkipSegment> {
-    val preview = matches.firstOrNull { it.kind == SegmentKind.PREVIEW }
+internal fun trimOverlappingSegments(matches: List<SkipSegment>): List<SkipSegment> {
     return matches.mapNotNull { segment ->
-        if (segment.kind != SegmentKind.OUTRO || preview == null || preview.startMs >= segment.endMs ||
-            preview.endMs <= segment.startMs) segment
-        else if (preview.startMs > segment.startMs) segment.copy(
-            endMs = preview.startMs, manualOnly = segment.manualOnly || preview.manualOnly,
-        )
-        else null
+        val nextKind = when (segment.kind) {
+            SegmentKind.RECAP -> SegmentKind.INTRO
+            SegmentKind.OUTRO -> SegmentKind.PREVIEW
+            else -> return@mapNotNull segment
+        }
+        val next = matches.firstOrNull { it.kind == nextKind } ?: return@mapNotNull segment
+        if (next.startMs >= segment.endMs || next.endMs <= segment.startMs) return@mapNotNull segment
+        if (next.startMs - segment.startMs < 5_000) return@mapNotNull null
+        segment.copy(endMs = next.startMs, approximate = segment.approximate || next.approximate)
     }.sortedBy { it.startMs }
 }
 
@@ -178,7 +182,7 @@ enum class SegmentKind(
 
 data class SkipSegment(
     val kind: SegmentKind, val startMs: Long, val endMs: Long,
-    val manualOnly: Boolean = false,
+    val approximate: Boolean = false,
 ) {
     fun isValidFor(duration: Long) = startMs >= 0 && endMs > startMs && endMs <= duration
 

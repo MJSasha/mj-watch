@@ -10,6 +10,19 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35], manifest = org.robolectric.annotation.Config.NONE)
 class AnimeSkipTest {
+    @Test fun blackCloverNineAcceptsOnlyTheRecapForThisCut() {
+        val response = JSONObject("""{"found":true,"results":[
+            {"skipType":"op","episodeLength":1432.12,"interval":{"startTime":152.62,"endTime":245.62}},
+            {"skipType":"ed","episodeLength":1432.12,"interval":{"startTime":1299.789,"endTime":1432}},
+            {"skipType":"recap","episodeLength":1433.766,"interval":{"startTime":4.92,"endTime":146}}
+        ]}""")
+        val recap = SkipSegment(SegmentKind.RECAP, 4_920, 146_000)
+        assertEquals(listOf(recap), parseAnimeSkipSegments(response, 1_435_000))
+        val intro = SkipSegment(SegmentKind.INTRO, 142_000, 232_000)
+        assertEquals(listOf(recap.copy(endMs = intro.startMs), intro),
+            trimOverlappingSegments(listOf(intro, recap)))
+    }
+
     @Test fun blackCloverOvaCollisionIsLimitedToTheOriginalTvRun() {
         val ova = JSONObject("""{
             "mappings":{"mal_id":33950,"type":"OVA","imdb_id":"tt7441658","themoviedb_id":"73223"},
@@ -33,17 +46,17 @@ class AnimeSkipTest {
             "preview":{"start_ms":1390000,"end_ms":1450000,"match":"agnostic","confidence":0.8}
         }}""")
         assertEquals(listOf(
-            SkipSegment(SegmentKind.INTRO, 123_900, 213_900, manualOnly = true),
-            SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_388_800, manualOnly = true),
+            SkipSegment(SegmentKind.INTRO, 123_900, 213_900, approximate = true),
+            SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_388_800, approximate = true),
         ), parseSkipSegments(response, 1_435_000))
     }
 
-    @Test fun approximatePreviewCannotSetAnAutomaticSkipTarget() {
+    @Test fun approximatePreviewMakesTheTrimmedCreditsApproximate() {
         val response = JSONObject("""{"segments":{
             "outro":{"start_ms":1298900,"end_ms":1435000,"match":"exact","confidence":1},
             "preview":{"start_ms":1390000,"end_ms":1435000,"match":"agnostic","confidence":0.75}
         }}""")
-        assertEquals(SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_390_000, manualOnly = true),
+        assertEquals(SkipSegment(SegmentKind.OUTRO, 1_298_900, 1_390_000, approximate = true),
             parseSkipSegments(response, 1_435_000).first())
     }
 

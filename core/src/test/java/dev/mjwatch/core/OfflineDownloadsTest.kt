@@ -69,11 +69,14 @@ class OfflineDownloadsTest {
 
     @Test fun savedSkipTimelineKeepsSegmentsFromPreviousVersions() {
         val segments = listOf(
-            SkipSegment(SegmentKind.INTRO, 5_000, 65_000, manualOnly = true),
+            SkipSegment(SegmentKind.INTRO, 5_000, 65_000, approximate = true),
             SkipSegment(SegmentKind.OUTRO, 95_000, 110_000),
             SkipSegment(SegmentKind.PREVIEW, 110_000, 130_000)
         )
         assertEquals(segments, decodeSegments(encodeSegments(segments)))
+        assertEquals(listOf(segments[0]), decodeSegments(
+            """[{"kind":"intro","startMs":5000,"endMs":65000,"manualOnly":true}]"""
+        ))
         assertEquals(listOf(segments[1]), decodeSegments(
             """[{"kind":"outro","startMs":95000,"endMs":110000,"auto":false}]"""
         ))

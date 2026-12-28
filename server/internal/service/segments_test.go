@@ -34,7 +34,7 @@ func TestSegmentsRequireAccountAndOnlyCallFixedProviders(t *testing.T) {
 	expected := []string{
 		"https://api.skipdb.tv/api/segments?duration=1400&episode=7&imdb_id=tt1234567&season=2",
 		"https://api.ani.zip/mappings?imdb_id=tt1234567",
-		"https://api.aniskip.com/v2/skip-times/127/7?episodeLength=1430.5&types%5B%5D=op&types%5B%5D=ed",
+		"https://api.aniskip.com/v2/skip-times/127/7?episodeLength=1430.5&types%5B%5D=op&types%5B%5D=ed&types%5B%5D=recap",
 	}
 	for j, want := range expected {
 		if requests[j] != want {

@@ -141,7 +141,7 @@ internal class SegmentSkipState {
             offer = null
             return
         }
-        val delayMs = autoSkip.delayMs.takeUnless { next.manualOnly }
+        val delayMs = autoSkip.delayMs
         if (delayMs != null && playing && !blocked) {
             previousTick?.let { elapsed += (now - it).coerceIn(0, 500) }
             previousTick = now
@@ -154,7 +154,7 @@ internal class SegmentSkipState {
     fun takeTarget(position: Long, duration: Long, advanceAfterCredits: () -> Boolean = { false }): Long? {
         val segment = offer?.segment?.takeIf { it.inOfferWindow(position, duration, timing.start.leadMs) } ?: return null
         dismiss()
-        return segment.endMs.takeUnless { !segment.manualOnly && segment.kind == SegmentKind.OUTRO && advanceAfterCredits() }
+        return segment.endMs.takeUnless { segment.kind == SegmentKind.OUTRO && advanceAfterCredits() }
     }
 
     fun dismiss() {
@@ -175,8 +175,7 @@ internal class SegmentSkipState {
 }
 
 private fun SkipSegment.inOfferWindow(position: Long, duration: Long, leadMs: Long) =
-    if (manualOnly) contains(position, duration)
-    else isValidFor(duration) && position in (startMs - leadMs).coerceAtLeast(0) until endMs
+    isValidFor(duration) && position in (startMs - leadMs).coerceAtLeast(0) until endMs
 
 internal fun SegmentSkipState.seek(player: Player, advanceAfterCredits: () -> Boolean) {
     if (player.isCurrentMediaItemSeekable) takeTarget(player.currentPosition, player.duration, advanceAfterCredits)?.let(player::seekTo)
