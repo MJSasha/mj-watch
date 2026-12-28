@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -44,7 +45,12 @@ internal data class PlaybackArtwork(
     val backdrop: String?,
     val poster: String?,
     val logo: String?,
+    val seasonPoster: String? = null,
 )
+
+private val loadingFont = FontFamily(Font(R.font.lora_italic, style = FontStyle.Italic))
+
+fun TextStyle.playbackLoadingStyle() = copy(fontFamily = loadingFont, fontStyle = FontStyle.Italic)
 
 @Composable
 internal fun PlaybackSplash(
@@ -82,8 +88,11 @@ private fun SplashContent(
     onCancel: () -> Unit,
     onAudioRecovery: () -> Unit,
 ) {
-    var backdropFailed by remember(artwork?.backdrop) { mutableStateOf(false) }
-    val background = if (backdropFailed) artwork?.poster else artwork?.backdrop ?: artwork?.poster
+    val backgrounds = remember(artwork) {
+        listOfNotNull(artwork?.seasonPoster, artwork?.backdrop, artwork?.poster).distinct()
+    }
+    var backgroundIndex by remember(backgrounds) { mutableIntStateOf(0) }
+    val background = backgrounds.getOrNull(backgroundIndex)
 
     BoxWithConstraints(
         Modifier.fillMaxSize().testTag("playback-splash").background(Color(0xFF10141E)),
@@ -95,7 +104,7 @@ private fun SplashContent(
                 contentDescription = null,
                 modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
-                onError = { backdropFailed = true },
+                onError = { backgroundIndex++ },
             )
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
@@ -143,7 +152,7 @@ private fun SplashContent(
                         displayTitle,
                         modifier = progressFill,
                         color = Color.White,
-                        fontFamily = remember { FontFamily(Font(R.font.lora_italic, style = FontStyle.Italic)) },
+                        fontFamily = loadingFont,
                         fontStyle = FontStyle.Italic,
                         fontSize = 54.sp,
                         letterSpacing = 0.sp,

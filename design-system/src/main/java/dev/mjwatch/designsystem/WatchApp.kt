@@ -1865,6 +1865,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         .putExtra("segmentSeason",season ?: -1).putExtra("segmentEpisode",episode ?: -1)
                         .putExtra(PlaybackActivity.EXTRA_SEGMENT_QUEUE_SEASON,implicitSeason ?: -1)
                         .putExtra("artBackdrop",metadata?.backdrop).putExtra("artPoster",metadata?.poster).putExtra("artLogo",metadata?.logo)
+                        .putExtra("artSeasonPoster",metadata?.seasonPoster(file.path, season ?: implicitSeason))
                         .putExtra("trackerSeeders",release.seeds ?: -1).putExtra(PlaybackQueue.EXTRA,queue.token)
                         .putExtra("contentKey",identity(file)).putExtra("uri",request.uri).putExtra("releaseId",release.id)
                         .putExtra("fileId",file.serverFileId).putExtra("path",file.path).putExtra("mobile",!tv)
@@ -2234,7 +2235,10 @@ private fun DownloadConfirmation(
         } else Row(Modifier.fillMaxWidth().background(surface),
             verticalAlignment=Alignment.CenterVertically) {
             Box(Modifier.size(width=artHeight*PosterAspectRatio,height=artHeight).testTag("library-poster-${e.id}")) {
-                Artwork(metadata,config,Modifier.matchParentSize(),backdrop=true,demo=demoArt,posterFirst=true)
+                val cover = remember(metadata, p?.path) {
+                    metadata?.seasonPoster(p?.path, null)?.let { metadata.copy(poster = it) } ?: metadata
+                }
+                Artwork(cover,config,Modifier.matchParentSize(),backdrop=true,demo=demoArt,posterFirst=true)
             }
             Column(Modifier.weight(1f).padding(
                 start=if(tv) tvUnit(24f) else 12.dp,end=if(tv) tvUnit(24f) else 12.dp,

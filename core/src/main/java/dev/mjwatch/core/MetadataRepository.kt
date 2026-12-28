@@ -21,11 +21,34 @@ internal fun JSONObject.runtimeMinutes(): Int? = optInt("runtime").takeIf { it >
 internal fun JSONObject.tmdbRating(): Double? = optDouble("vote_average")
     .takeIf { it in 0.0..10.0 && optInt("vote_count") > 0 }
 
+internal fun JSONObject.seasonPosters(resolve: (String) -> String?): List<SeasonPoster> {
+    val rows = optJSONArray("seasons") ?: return emptyList()
+    return (0 until rows.length()).mapNotNull { index ->
+        val row = rows.optJSONObject(index) ?: return@mapNotNull null
+        val number = row.optInt("season_number", -1).takeIf { it >= 0 } ?: return@mapNotNull null
+        val url = resolve(row.optString("poster_path")) ?: return@mapNotNull null
+        SeasonPoster(number, row.optInt("episode_count"), url)
+    }
+}
+
+fun Metadata.seasonPoster(path: String?, seasonHint: Int?): String? {
+    if (seasonPosters.isEmpty()) return null
+    val season = seasonHint ?: path?.let { episodeNumber(it).season }
+    if (season != null) return seasonPosters.firstOrNull { it.number == season }?.url
+    if (!animation || originalLanguage != "ja") return null
+    val episode = path?.let(::animeEpisodeNumber) ?: return null
+    return seasonPosters.firstOrNull { it.number == 1 && episode in 1..it.episodeCount }?.url
+}
+
 fun Metadata.json():String=JSONObject().put("id",id).put("title",title).put("poster",poster).put("overview",overview)
+    .put("seasons", JSONArray(seasonPosters.map {
+        JSONObject().put("season_number", it.number).put("episode_count", it.episodeCount).put("poster_path", it.url)
+    }))
     .put("kind",kind).put("year",year).put("backdrop",backdrop).put("animation",animation).put("originalLanguage",originalLanguage).put("genre",genre).put("runtimeMinutes",runtimeMinutes).put("logo",logo).put("originalTitle",originalTitle).put("tmdbRating",tmdbRating ?: JSONObject.NULL).toString()
 fun metadataFromJson(raw:String):Metadata {val j=JSONObject(raw)
     fun optional(key:String)=if(j.isNull(key)) null else j.optString(key)
-    return Metadata(j.getString("id"),j.getString("title"),optional("poster"),optional("overview"),j.optString("kind","movie"),if(j.isNull("year")) null else j.getInt("year"),optional("backdrop"),j.optBoolean("animation"),optional("originalLanguage"),optional("genre"),j.optInt("runtimeMinutes").takeIf { it > 0 },optional("logo"),optional("originalTitle"),j.optDouble("tmdbRating").takeIf { it in 0.0..10.0 })
+    return Metadata(j.getString("id"),j.getString("title"),optional("poster"),optional("overview"),j.optString("kind","movie"),if(j.isNull("year")) null else j.getInt("year"),optional("backdrop"),j.optBoolean("animation"),optional("originalLanguage"),optional("genre"),j.optInt("runtimeMinutes").takeIf { it > 0 },optional("logo"),optional("originalTitle"),j.optDouble("tmdbRating").takeIf { it in 0.0..10.0 },
+        j.seasonPosters { it.takeIf(String::isNotBlank) })
 }
 data class MetadataResult(val items:List<Metadata>,val cached:Boolean)
 class MetadataRepository(private val adapter:MetadataAdapter,private val dao:WatchDao,private val namespace:String="") {
@@ -50,7 +73,9 @@ class MetadataRepository(private val adapter:MetadataAdapter,private val dao:Wat
         // response when refreshing a shelf replaces a catalogue entry.
         val key = if(withArtwork) "$namespace:artwork:$id" else "$namespace:detail:$id"
         val cached = dao.metadata(key)
-        if (cached != null && System.currentTimeMillis() - cached.updatedAt < 86_400_000L) return metadataFromJson(cached.json)
+        if (cached != null && System.currentTimeMillis() - cached.updatedAt < 86_400_000L &&
+            !(withArtwork && id.startsWith("tmdb:tv:") && !JSONObject(cached.json).has("seasons"))
+        ) return metadataFromJson(cached.json)
         return try {
             (if(withArtwork) adapter.artworkDetails(id) else adapter.details(id))?.let { detail ->
                 val rating = detail.tmdbRating ?: cached?.let { metadataFromJson(it.json).tmdbRating }

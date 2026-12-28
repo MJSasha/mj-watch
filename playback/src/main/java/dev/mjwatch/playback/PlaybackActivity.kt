@@ -43,6 +43,7 @@ import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.Futures
 import coil.ImageLoader
 import dev.mjwatch.core.*
+import dev.mjwatch.core.Metadata
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -192,6 +193,7 @@ class PlaybackActivity : ComponentActivity() {
     private var lastKnownTracks = Tracks.EMPTY
     private var status by androidx.compose.runtime.mutableStateOf<PlaybackStatus?>(bufferingStatus(false))
     private var artwork by androidx.compose.runtime.mutableStateOf<PlaybackArtwork?>(null)
+    private var artworkDetails: Metadata? = null
     private var artworkJob: Job? = null
     private val networkBytes = AtomicLong()
     private var streamByteBaseline = 0L
@@ -686,21 +688,27 @@ class PlaybackActivity : ComponentActivity() {
         val poster = intent.getStringExtra("artPoster")
         val logo = intent.getStringExtra("artLogo")
         if (metadataId == null && backdrop == null && poster == null && logo == null && episodes.none { it.still != null }) return
+        artworkJob?.cancel()
+        val season = currentEpisodeIdentity()?.season
         artworkJob = scope.launch {
             try {
-                val client = withContext(Dispatchers.IO) { managedImageClient(config, playbackApi.secrets) }
-                val loader = ImageLoader.Builder(applicationContext).okHttpClient(client).memoryCache(null)
-                    .diskCache(ArtworkCache.get(applicationContext)).build()
-                artwork = PlaybackArtwork(loader, backdrop, poster, logo)
-                if (logo == null && metadataId != null) {
-                    val metadata = withContext(Dispatchers.IO) {
+                val loader = artwork?.loader ?: run {
+                    val client = withContext(Dispatchers.IO) { managedImageClient(config, playbackApi.secrets) }
+                    ImageLoader.Builder(applicationContext).okHttpClient(client).memoryCache(null)
+                        .diskCache(ArtworkCache.get(applicationContext)).build()
+                }
+                fun show(details: Metadata?) {
+                    artwork = PlaybackArtwork(loader, details?.backdrop ?: backdrop, details?.poster ?: poster,
+                        details?.logo ?: logo, details?.seasonPoster(path, season) ?: intent.getStringExtra("artSeasonPoster"))
+                }
+                show(artworkDetails)
+                if (artworkDetails == null && metadataId != null && (logo == null || metadataId.startsWith("tmdb:tv:"))) {
+                    artworkDetails = withContext(Dispatchers.IO) {
                         val adapter = ManagedMetadata(playbackApi)
                         MetadataRepository(adapter, db.dao(), config.scope)
                             .details(metadataId, withArtwork = true)
                     }
-                    if (metadata != null) {
-                        artwork = PlaybackArtwork(loader, metadata.backdrop ?: backdrop, metadata.poster ?: poster, metadata.logo)
-                    }
+                    show(artworkDetails)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -746,6 +754,8 @@ class PlaybackActivity : ComponentActivity() {
         intent.putExtra("uri",episode.uri).putExtra("path",path).putExtra("fileId",fileId).putExtra("contentKey",contentIdentity)
         intent.removeExtra("segmentSeason")
         intent.removeExtra("segmentEpisode")
+        intent.removeExtra("artSeasonPoster")
+        if (!offline) loadArtwork(config)
         intent.removeExtra(EXTRA_FILE_BYTES)
         controlsVisible=true;status=PlaybackStatus(appText(R.string.player_preparing_video),appText(R.string.player_episode_loading),loading=true)
         episodeLoad=scope.launch {

@@ -30,6 +30,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.appText
+import dev.mjwatch.core.historyEnabled
+import dev.mjwatch.core.seasonPoster
+import dev.mjwatch.playback.playbackLoadingStyle
 
 @Composable
 internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
@@ -42,11 +45,26 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
             primaryFocus.requestFocus()
         }
     }
-    val title = s.selectedMetadata?.title ?: s.selected?.displayTitle().orEmpty()
+    val selected = s.selectedMetadata
+    val title = selected?.title ?: s.selected?.displayTitle().orEmpty()
+    var artwork by remember(selected, s.config) { mutableStateOf(selected) }
+    LaunchedEffect(selected, s.config) {
+        if (s.config.historyEnabled && selected != null && selected.id.startsWith("tmdb:tv:") &&
+            selected.seasonPosters.isEmpty()) {
+            artwork = model.playbackArtwork(selected, s.config)
+        }
+    }
+    val background = remember(artwork, s.resumePath, s.releaseSeason) {
+        artwork?.let { item ->
+            item.seasonPoster(s.resumePath, s.releaseSeason)?.let { poster ->
+                item.copy(backdrop = poster, poster = item.backdrop ?: item.poster)
+            } ?: item
+        }
+    }
     val inset = if (tv) 44.dp else 24.dp
     Box(Modifier.fillMaxSize().testTag("playback-preparation").background(colors.background), contentAlignment = Alignment.Center) {
-        if (s.selectedMetadata?.backdrop != null || s.config.demo) {
-            Artwork(s.selectedMetadata, s.config, Modifier.matchParentSize(), backdrop = true, demo = s.config.demo)
+        if (background?.backdrop != null || background?.poster != null || s.config.demo) {
+            Artwork(background, s.config, Modifier.matchParentSize(), backdrop = true, demo = s.config.demo)
             Box(Modifier.matchParentSize()
                 .background(Brush.verticalGradient(
                     listOf(colors.background.copy(alpha = .73f), colors.background.copy(alpha = .94f), colors.background)
@@ -83,7 +101,7 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                     }
                 }
             }
-            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium,
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium.playbackLoadingStyle(),
                 textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
             Crossfade(s.preparation to s.busy, animationSpec = tween(240), label = "Playback message") { (phase, running) ->
                 Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
@@ -98,9 +116,9 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                         PlaybackPreparation.Choosing -> R.string.watch_auto_choosing_hint
                         PlaybackPreparation.Connecting -> R.string.watch_auto_connecting_hint
                     })
-                    Text(appText(headline), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                    Text(appText(headline), style = MaterialTheme.typography.headlineMedium.playbackLoadingStyle(), textAlign = TextAlign.Center)
                     if (body.isNotBlank() && body != appText(headline))
-                        Text(body, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Text(body, style = MaterialTheme.typography.bodyLarge.playbackLoadingStyle(), color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
             }
             if (s.busy && model.isAutomaticPreparation) Row(

@@ -52,7 +52,9 @@ interface MetadataAdapter {
     suspend fun actorFilmography(personId: Long): List<Metadata> = emptyList()
 }
 data class CastMember(val id: Long, val name: String, val character: String, val profile: String?)
-data class Metadata(val id: String, val title: String, val poster: String?, val overview: String?, val kind:String="movie", val year:Int?=null, val backdrop:String?=null, val animation:Boolean=false, val originalLanguage:String?=null, val genre:String?=null, val runtimeMinutes:Int?=null, val logo:String?=null, val originalTitle:String?=null, val tmdbRating:Double?=null)
+data class SeasonPoster(val number: Int, val episodeCount: Int, val url: String)
+data class Metadata(val id: String, val title: String, val poster: String?, val overview: String?, val kind:String="movie", val year:Int?=null, val backdrop:String?=null, val animation:Boolean=false, val originalLanguage:String?=null, val genre:String?=null, val runtimeMinutes:Int?=null, val logo:String?=null, val originalTitle:String?=null, val tmdbRating:Double?=null,
+    val seasonPosters: List<SeasonPoster> = emptyList())
 object DemoReleases : ReleaseRepository {
     val items get(): List<Release> {
         val source = appTextOr(R.string.core_local_fixture, "Локальный fixture")

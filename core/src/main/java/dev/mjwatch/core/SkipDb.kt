@@ -14,6 +14,9 @@ private val tmdbSeriesId = Regex("tmdb:tv:([1-9][0-9]{0,9})")
 private val imdbSeriesId = Regex("tt[0-9]{7,12}")
 private val animeEpisode = Regex("""\s[-–]\s([0-9]{1,3})(?:v[0-9]+)?(?:\s*[\[(]|\s*$)""", RegexOption.IGNORE_CASE)
 
+internal fun animeEpisodeNumber(path: String): Int? =
+    animeEpisode.find(path.substringAfterLast('/').substringBeforeLast('.'))?.groupValues?.get(1)?.toIntOrNull()
+
 private suspend fun cachedSkipResponse(key: String, read: suspend () -> JSONObject): JSONObject {
     val now = android.os.SystemClock.elapsedRealtime()
     skipCache.get(key)?.takeIf { it.expiresAt > now }?.let { return it.json }
@@ -26,8 +29,7 @@ suspend fun loadSkipSegments(
 ): List<SkipSegment> {
     val id = tmdbSeriesId.matchEntire(metadataId.orEmpty())?.groupValues?.get(1) ?: return emptyList()
     val number = episodeNumber(path)
-    val absoluteEpisode = animeEpisode.find(path.substringAfterLast('/').substringBeforeLast('.'))
-        ?.groupValues?.get(1)?.toIntOrNull()
+    val absoluteEpisode = animeEpisodeNumber(path)
     val episode = number.episode ?: episodeHint ?: absoluteEpisode ?: return emptyList()
     if (episode !in 1..9999 || durationMs < 1_000) return emptyList()
     if (!config.historyEnabled) return emptyList()

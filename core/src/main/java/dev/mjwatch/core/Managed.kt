@@ -484,11 +484,19 @@ class ManagedGateway(private val api:ManagedApi,private val releases:ManagedRele
 class ManagedMetadata(private val api:ManagedApi):MetadataAdapter {
  private fun parse(j: JSONObject): List<Metadata> = parseItems(j.optJSONArray("results") ?: JSONArray())
  private fun parseItems(a:JSONArray):List<Metadata> {return (0 until a.length()).mapNotNull {index->val v=a.getJSONObject(index);val kind=v.optString("media_type");if(kind !in setOf("movie","tv")) null else {
-  fun image(k:String)=v.optString(k).takeIf {it.startsWith("/api/v1/metadata/images/")}?.let {api.base.child(it.removePrefix("/api/v1/").let {p->"api/v1/$p"}).toString()}
+  fun image(path: String) = path.takeIf { it.startsWith("/api/v1/metadata/images/") }
+      ?.let { api.base.child(it.removePrefix("/")).toString() }
   val genres=v.optJSONArray("genre_ids") ?: JSONArray()
-  Metadata("tmdb:$kind:${v.getInt("id")}",v.optString(if(kind=="movie") "title" else "name"),image("poster_path"),v.optString("overview"),kind,v.optString(if(kind=="movie") "release_date" else "first_air_date").take(4).toIntOrNull(),image("backdrop_path"),(0 until genres.length()).any {genres.optInt(it)==16},v.optString("original_language"),v.primaryGenre(),v.runtimeMinutes(),tmdbLogo(v) { file ->
-      file.takeIf {it.startsWith("/api/v1/metadata/images/")}?.let {api.base.child(it.removePrefix("/")).toString()}
-  }, v.optString(if(kind=="movie") "original_title" else "original_name").takeIf {it.isNotBlank()}, v.tmdbRating())
+  val details = v.optJSONArray("genres")
+  val animation = (0 until genres.length()).any { genres.optInt(it) == 16 } ||
+      (details != null && (0 until details.length()).any { details.optJSONObject(it)?.optInt("id") == 16 })
+  Metadata("tmdb:$kind:${v.getInt("id")}",v.optString(if(kind=="movie") "title" else "name"),
+      image(v.optString("poster_path")),v.optString("overview"),kind,
+      v.optString(if(kind=="movie") "release_date" else "first_air_date").take(4).toIntOrNull(),
+      image(v.optString("backdrop_path")),animation,v.optString("original_language"),v.primaryGenre(),
+      v.runtimeMinutes(),tmdbLogo(v, ::image),
+      v.optString(if(kind=="movie") "original_title" else "original_name").takeIf {it.isNotBlank()},
+      v.tmdbRating(),v.seasonPosters(::image))
  }}}
  override suspend fun cast(id: String): List<CastMember> =
   parseCast(api.authorized("metadata/${titleCreditsPath(id)}")) { path ->

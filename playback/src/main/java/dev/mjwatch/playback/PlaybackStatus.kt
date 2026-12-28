@@ -173,6 +173,7 @@ internal fun PlaybackStatusOverlay(
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (status.loading) {
+                val loadingText = MaterialTheme.typography.bodyMedium.playbackLoadingStyle()
                 if (showStatus || progress != null || transferred == null) Row(
                     Modifier.heightIn(min = 18.dp).semantics {
                         if (!metricsAvailable && progress == null) liveRegion = LiveRegionMode.Polite
@@ -181,32 +182,32 @@ internal fun PlaybackStatusOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (showStatus) Text(status.title, color = foreground, style = MaterialTheme.typography.bodyMedium)
+                    if (showStatus) Text(status.title, color = foreground, style = loadingText)
                     if (status.compact) LinearProgressIndicator(
                         Modifier.width(34.dp).height(3.dp), color = foreground, trackColor = Color.DarkGray,
                     )
                     if (progress == null) {
                         if (!showStatus && transferred == null) Text(appText(R.string.player_waiting_for_data), color = foreground,
-                            style = MaterialTheme.typography.bodyMedium)
+                            style = loadingText)
                     } else {
                         Text("≈${(progress.fraction * 100f).roundToInt()}%", color = foreground,
-                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                            fontWeight = FontWeight.Bold, style = loadingText)
                         progress.remainingSeconds?.let { seconds ->
                             Text(appText(R.string.player_loading_eta, seconds), color = foreground,
-                                style = MaterialTheme.typography.bodyMedium)
+                                style = loadingText)
                         }
                     }
                 }
                 if (metricsAvailable) {
-                    if (transferred != null) Text(transferred, color = foreground, style = MaterialTheme.typography.bodyMedium)
-                    Text(speed, color = foreground, style = MaterialTheme.typography.bodyMedium)
-                    Text(seeders, color = muted, style = MaterialTheme.typography.bodyMedium)
+                    if (transferred != null) Text(transferred, color = foreground, style = loadingText)
+                    Text(speed, color = foreground, style = loadingText)
+                    Text(seeders, color = muted, style = loadingText)
                     if (peers != null && totalPeers != null && available >= 405.dp) {
-                        Text("$peers / $totalPeers", color = muted, style = MaterialTheme.typography.bodyMedium)
+                        Text("$peers / $totalPeers", color = muted, style = loadingText)
                     }
                 }
                 if (status.message.isNotBlank() && available >= 570.dp) {
-                    Text(status.message, color = muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text(status.message, color = muted, style = MaterialTheme.typography.bodySmall.playbackLoadingStyle(), maxLines = 1)
                 }
             } else {
                 Row(

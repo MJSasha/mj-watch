@@ -63,8 +63,17 @@ class PlaybackSplashArtworkUiTest {
         val hash="0123456789012345678901234567890123456789"
         val cachedBytes=AtomicLong(1_000_000)
         val keepFillingCache=AtomicBoolean(false)
+        val seasonPoster = CountDownLatch(1)
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):MockResponse = request.accountResponse() ?: when(request.requestUrl?.encodedPath) {
+                "/api/v1/metadata/tv/73223" -> MockResponse().setBody("""{
+                    "id":73223,"name":"Тихая орбита","original_language":"ja","genres":[{"id":16}],
+                    "seasons":[{"season_number":1,"episode_count":170,"poster_path":"/api/v1/metadata/images/w500/first.png"}]
+                }""")
+                "/api/v1/metadata/images/w500/first.png" -> {
+                    seasonPoster.countDown()
+                    MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(backdrop))
+                }
                 "/backdrop.png" -> MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(backdrop))
                 "/logo.png" -> MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(logoBytes))
                 "$playbackPath/$fixtureHandle/stats" -> {
@@ -80,11 +89,15 @@ class PlaybackSplashArtworkUiTest {
         }
         context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("uri",server.streamUrl()).putExtra("title","Тихая орбита")
-            .putExtra("artBackdrop",server.url("/backdrop.png").toString()).apply { if (withLogo) putExtra("artLogo",server.url("/logo.png").toString()) }
+            .putExtra("artBackdrop",server.url("/backdrop.png").toString()).apply {
+                if (withLogo) putExtra("artLogo",server.url("/logo.png").toString())
+                    .putExtra("metadataId","tmdb:tv:73223").putExtra("path","Тихая орбита - 06.mkv")
+            }
             .putExtra("torrentHandle",fixtureHandle).putExtra("fileId",1))
         val logoDescription=if (withLogo) hasContentDescription("Тихая орбита") else hasText("Тихая орбита")
         awaitNode(hasTestTag("playback-splash"))
         awaitNode(logoDescription)
+        if (withLogo) check(seasonPoster.await(8, TimeUnit.SECONDS)) { "Season poster not requested" }
         awaitNode(hasText("57 Мбит/с"))
         awaitNode(hasText("Сиды 12"))
         val cacheLabel=hasText("В кэше раздачи ",substring=true)

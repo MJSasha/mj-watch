@@ -95,9 +95,15 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         // Observe changes without materializing the entire catalogue or another account's cache.
         combine(libraryRows(c), db.invalidationTracker.createFlow("metadataCache")) { rows, _ ->
             val ids = rows.entries.mapNotNull { it.metadataId }.distinct()
-            val cached = dao.metadataById(ids.map { "$namespace:$it" })
+            val artworkKeys = ids.filter { it.startsWith("tmdb:tv:") }.map { "$namespace:artwork:$it" }
+            val cached = dao.metadataById(ids.map { "$namespace:$it" } + artworkKeys)
             val metadata = ids.mapNotNull { id ->
-                cached["$namespace:$id"]?.let { runCatching { id to metadataFromJson(it.json) }.getOrNull() }
+                val title = cached["$namespace:$id"]?.let { runCatching { metadataFromJson(it.json) }.getOrNull() }
+                val details = cached["$namespace:artwork:$id"]?.let { runCatching { metadataFromJson(it.json) }.getOrNull() }
+                val item = if (title == null || details == null || details.seasonPosters.isEmpty()) title ?: details
+                    else title.copy(seasonPosters = details.seasonPosters, animation = details.animation,
+                        originalLanguage = details.originalLanguage)
+                item?.let { id to it }
             }.toMap()
             LibrarySnapshot(c.profileKey, rows.entries, rows.positions, metadata)
         }
@@ -318,6 +324,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     private fun metadataRepository(c:Config=state.value.config) =
         MetadataRepository(ManagedMetadata(ManagedApi(c,secrets)),dao,c.scope)
+    internal suspend fun playbackArtwork(item: Metadata, config: Config): Metadata = withContext(Dispatchers.IO) {
+        metadataRepository(config).titleFacts(item.id, withArtwork = true) ?: item
+    }
     internal suspend fun cast(id: String, config: Config): List<CastMember> =
         withContext(Dispatchers.IO) { metadataRepository(config).cast(id) }
 
@@ -349,7 +358,10 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                 overview = detail.overview?.takeIf(String::isNotBlank) ?: selected.overview, year = detail.year ?: selected.year,
                 genre = detail.genre ?: selected.genre, runtimeMinutes = detail.runtimeMinutes ?: selected.runtimeMinutes,
                 logo = detail.logo ?: selected.logo, originalTitle = detail.originalTitle ?: selected.originalTitle,
-                tmdbRating = detail.tmdbRating ?: selected.tmdbRating
+                tmdbRating = detail.tmdbRating ?: selected.tmdbRating,
+                seasonPosters = detail.seasonPosters.ifEmpty { selected.seasonPosters },
+                animation = detail.animation || selected.animation,
+                originalLanguage = detail.originalLanguage ?: selected.originalLanguage,
             ))
         }
     }

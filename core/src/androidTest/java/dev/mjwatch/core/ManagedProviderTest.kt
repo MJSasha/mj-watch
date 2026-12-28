@@ -80,6 +80,29 @@ class ManagedProviderTest {
         }
     }
 
+    @Test fun playbackArtworkKeepsTheSeasonPostersWhenCached() = runBlocking {
+        MockWebServer().use { server ->
+            val config = server.startMjServer()
+            val adapter = ManagedMetadata(ManagedApi(config, SecretStore(app)))
+            server.enqueue(MockResponse().setBody("""{
+                "id":73223,"name":"Чёрный клевер","original_language":"ja","genres":[{"id":16}],
+                "poster_path":"/api/v1/metadata/images/w500/series.jpg","seasons":[
+                    {"season_number":0,"poster_path":"https://unrelated.invalid/special.jpg"},
+                    {"season_number":1,"episode_count":170,"poster_path":"/api/v1/metadata/images/w500/first.jpg"},
+                    {"season_number":2,"episode_count":26,"poster_path":"/api/v1/metadata/images/w500/second.jpg"}
+                ]}"""))
+            val item = metadataFromJson(requireNotNull(adapter.artworkDetails("tmdb:tv:73223")).json())
+            val path = "[SubsPlease] Black Clover - 06 [WEBRip 1920x1080 x264 AACx2].mkv"
+            assertEquals(server.url("/api/v1/metadata/images/w500/first.jpg").toString(), item.seasonPoster(path, null))
+            val second = server.url("/api/v1/metadata/images/w500/second.jpg").toString()
+            assertEquals(second, item.seasonPoster(path, 2))
+            assertEquals(second, item.seasonPoster("Series/S02E06.mkv", null))
+            assertNull(item.seasonPoster(path, 0))
+            assertNull(item.seasonPoster("Black Clover - 171.mkv", null))
+            assertNull(item.copy(animation = false).seasonPoster(path, null))
+        }
+    }
+
     @Test fun skipMarkersOnlyUseAuthenticatedServerRoutes() = runBlocking {
         MockWebServer().use { server ->
             val config = server.startMjServer()
