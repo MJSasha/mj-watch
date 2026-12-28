@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.appText
 import dev.mjwatch.core.historyEnabled
 import dev.mjwatch.core.seasonPoster
-import dev.mjwatch.playback.playbackLoadingStyle
 
 @Composable
 internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
@@ -101,7 +100,7 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                     }
                 }
             }
-            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium.playbackLoadingStyle(),
+            if (title.isNotBlank()) Text(title, style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center, color = colors.onSurfaceVariant)
             Crossfade(s.preparation to s.busy, animationSpec = tween(240), label = "Playback message") { (phase, running) ->
                 Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
@@ -116,9 +115,9 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                         PlaybackPreparation.Choosing -> R.string.watch_auto_choosing_hint
                         PlaybackPreparation.Connecting -> R.string.watch_auto_connecting_hint
                     })
-                    Text(appText(headline), style = MaterialTheme.typography.headlineMedium.playbackLoadingStyle(), textAlign = TextAlign.Center)
+                    Text(appText(headline), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                     if (body.isNotBlank() && body != appText(headline))
-                        Text(body, style = MaterialTheme.typography.bodyLarge.playbackLoadingStyle(), color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Text(body, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
             }
             if (s.busy && model.isAutomaticPreparation) Row(

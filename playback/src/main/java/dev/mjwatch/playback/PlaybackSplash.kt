@@ -29,7 +29,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -47,10 +46,6 @@ internal data class PlaybackArtwork(
     val logo: String?,
     val seasonPoster: String? = null,
 )
-
-private val loadingFont = FontFamily(Font(R.font.lora_italic, style = FontStyle.Italic))
-
-fun TextStyle.playbackLoadingStyle() = copy(fontFamily = loadingFont, fontStyle = FontStyle.Italic)
 
 @Composable
 internal fun PlaybackSplash(
@@ -152,7 +147,7 @@ private fun SplashContent(
                         displayTitle,
                         modifier = progressFill,
                         color = Color.White,
-                        fontFamily = loadingFont,
+                        fontFamily = remember { FontFamily(Font(R.font.lora_italic, style = FontStyle.Italic)) },
                         fontStyle = FontStyle.Italic,
                         fontSize = 54.sp,
                         letterSpacing = 0.sp,
