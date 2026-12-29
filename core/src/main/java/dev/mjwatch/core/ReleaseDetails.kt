@@ -15,6 +15,8 @@ private val seasonLabel=Regex("(?iu)(?<![\\p{L}\\p{N}])(?:сезон(?:ы|ов|�
 private val episodeMarker=Regex("(?iu)(?:S[0-9]{1,2}\\s*E|(?<![a-z])E|(?<![0-9])[0-9]{1,2}x|серия\\s*[: №]*|эпизод\\s*[: №]*|episode\\s*[: №]*)([0-9]{1,4})(?![0-9])")
 private val episodePrefix=Regex("^([0-9]{1,3})(?:[ ._-]|$)")
 private val episodeAfterTitle = Regex("""(?i)\s+[-–]\s+(\d{1,3})(?:v\d+)?(?=\s*(?:\[|\(|$))""")
+private val bracketedEpisode = Regex("""(?i)(?:^|[ ._-])\[(\d{1,3})(?:v\d+)?\](?=$|[ ._\[(-])""")
+private val resolutionHeights = setOf(240, 360, 480, 540, 576, 720)
 // Later parts can restart their numbering, so only the first part maps directly to season episodes.
 private val firstTvPartEpisode = Regex("""(?i)(?<![\p{L}\p{N}])TV-(\d{1,2})\s+Part\s+0?1\s+(\d{1,3})(?=\s*(?:\[|\(|$))""")
 
@@ -40,6 +42,16 @@ fun seasonNumbers(title:String):Set<Int> {
 }
 
 data class EpisodeNumber(val season:Int?,val episode:Int?)
+
+private fun animeEpisodeInName(name: String): Int? {
+    episodeAfterTitle.find(name)?.let { return it.groupValues[1].toInt() }
+    // AniLibria uses Title_[04]_[Group]_[Quality]. A bare [720] can also be the resolution.
+    return bracketedEpisode.find(name)?.groupValues?.get(1)?.toInt()
+        ?.takeUnless { it in resolutionHeights }
+}
+
+internal fun animeEpisodeNumber(path: String): Int? =
+    animeEpisodeInName(path.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.'))
 
 private val markedReleaseEpisodes = Regex(
     """(?i)(?<![a-z0-9])(?:S(\d{1,2})[ ._-]*E|(\d{1,2})x)(\d{1,4})((?:[ ._]*E\d{1,4}|[ ._]*[-–][ ._]*E?\d{1,4})*)(?![a-z0-9])"""
@@ -70,11 +82,11 @@ fun episodeNumber(path:String):EpisodeNumber {
     val name=normalized.substringAfterLast('/').substringBeforeLast('.')
     val season=normalized.split('/').asReversed().firstNotNullOfOrNull {seasonNumbers(it).singleOrNull()}
     val marked=episodeMarker.find(name)?.groupValues?.get(1)?.toIntOrNull()
-    val plain=(episodePrefix.find(name) ?: episodeAfterTitle.find(name))?.groupValues?.get(1)?.toIntOrNull()
     val tvPart = firstTvPartEpisode.find(name)
     return EpisodeNumber(
         season ?: tvPart?.groupValues?.get(1)?.toIntOrNull(),
-        marked ?: tvPart?.groupValues?.get(2)?.toIntOrNull() ?: plain,
+        marked ?: tvPart?.groupValues?.get(2)?.toIntOrNull()
+            ?: episodePrefix.find(name)?.groupValues?.get(1)?.toIntOrNull() ?: animeEpisodeInName(name),
     )
 }
 

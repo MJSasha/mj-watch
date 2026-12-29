@@ -126,6 +126,40 @@ class ManagedProviderTest {
         }
     }
 
+    @Test fun bracketedAniLibriaEpisodeLoadsIntroAndCreditsWithoutHints() = runBlocking {
+        MockWebServer().use { server ->
+            val config = server.startMjServer()
+            server.enqueue(MockResponse().setBody("""{
+                "external_ids":{"imdb_id":"tt21209804"},"original_language":"ja","genres":[{"id":16}],
+                "number_of_seasons":1
+            }"""))
+            server.enqueue(MockResponse().setBody("""{"segments":{
+                "intro":{"start_ms":33000,"end_ms":123000,"match":"agnostic","confidence":0.75},
+                "outro":{"start_ms":1326000,"end_ms":1416000,"match":"agnostic","confidence":0.75}
+            }}"""))
+            server.enqueue(MockResponse().setBody("""{
+                "mappings":{"mal_id":52211,"imdb_id":"tt21209804","themoviedb_id":"204832"},
+                "episodes":{"4":{"seasonNumber":1,"episodeNumber":4}}
+            }"""))
+            server.enqueue(MockResponse().setBody("""{"found":true,"results":[
+                {"skipType":"op","episodeLength":1420.055,"interval":{"startTime":32.331,"endTime":122.331}},
+                {"skipType":"ed","episodeLength":1420,"interval":{"startTime":1325,"endTime":1415}}
+            ]}"""))
+            val markers = loadSkipSegments(config, SecretStore(app), "tmdb:tv:204832",
+                "Mashle - AniLibria.TV [WEBRip 1080p]/Mashle_[04]_[AniLibria_TV]_[WEBRip_1080p].mkv",
+                1_420_138, null, null)
+            assertEquals(listOf(
+                SkipSegment(SegmentKind.INTRO, 32_331, 122_331),
+                SkipSegment(SegmentKind.OUTRO, 1_325_000, 1_415_000),
+            ), markers)
+            assertEquals(4, server.requestCount)
+            for (route in listOf("tv/204832?external=1", "segments/series/tt21209804/1/4/1420",
+                "segments/mappings/tt21209804", "segments/anime/52211/4/1420138")) {
+                assertEquals("/api/v1/metadata/$route", server.takeRequest().path)
+            }
+        }
+    }
+
     @Test fun unlabelledAnimeEpisodesAddRecapsToSeasonOneMarkers() = runBlocking {
         MockWebServer().use { server ->
             val config = server.startMjServer()

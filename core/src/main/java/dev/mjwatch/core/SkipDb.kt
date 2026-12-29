@@ -12,10 +12,6 @@ private data class CachedSkipResponse(val json: JSONObject, val expiresAt: Long)
 private val skipCache = LruCache<String, CachedSkipResponse>(256)
 private val tmdbSeriesId = Regex("tmdb:tv:([1-9][0-9]{0,9})")
 private val imdbSeriesId = Regex("tt[0-9]{7,12}")
-private val animeEpisode = Regex("""\s[-–]\s([0-9]{1,3})(?:v[0-9]+)?(?:\s*[\[(]|\s*$)""", RegexOption.IGNORE_CASE)
-
-internal fun animeEpisodeNumber(path: String): Int? =
-    animeEpisode.find(path.substringAfterLast('/').substringBeforeLast('.'))?.groupValues?.get(1)?.toIntOrNull()
 
 private suspend fun cachedSkipResponse(key: String, read: suspend () -> JSONObject): JSONObject {
     val now = android.os.SystemClock.elapsedRealtime()
@@ -29,8 +25,7 @@ suspend fun loadSkipSegments(
 ): List<SkipSegment> {
     val id = tmdbSeriesId.matchEntire(metadataId.orEmpty())?.groupValues?.get(1) ?: return emptyList()
     val number = episodeNumber(path)
-    val absoluteEpisode = animeEpisodeNumber(path)
-    val episode = number.episode ?: episodeHint ?: absoluteEpisode ?: return emptyList()
+    val episode = number.episode ?: episodeHint ?: return emptyList()
     if (episode !in 1..9999 || durationMs < 1_000) return emptyList()
     if (!config.historyEnabled) return emptyList()
     val api = ManagedApi(config, secrets)
@@ -43,10 +38,10 @@ suspend fun loadSkipSegments(
     val anime = series.optString("original_language") == "ja" && genres != null &&
         (0 until genres.length()).any { genres.optJSONObject(it)?.optInt("id") == 16 }
     val knownSeason = number.season ?: seasonHint ?: 1.takeIf { series.optInt("number_of_seasons") == 1 }
-    // A new season in TMDB must not invalidate older anime packs named "Title - 06".
+    // A new season in TMDB must not invalidate older packs named "Title - 06" or "Title_[06]".
     // Numbering can restart, so prefer the original markers when the season was inferred.
     val season = knownSeason ?: 1.takeIf {
-        anime && absoluteEpisode == episode && series.hasFirstSeasonEpisode(episode)
+        anime && animeEpisodeNumber(path) == episode && series.hasFirstSeasonEpisode(episode)
     } ?: return emptyList()
     if (season !in 1..999) return emptyList()
     fun forSeason(segments: List<SkipSegment>) =

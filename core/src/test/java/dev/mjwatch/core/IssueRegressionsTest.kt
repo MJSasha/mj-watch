@@ -55,6 +55,22 @@ class IssueRegressionsTest {
         assertEquals(EpisodeNumber(null, 3), episodeNumber("Anime - 03v2 [1920x1080].mkv"))
         assertEquals(EpisodeNumber(null, null), episodeNumber("Movie - 2026 [1080p].mkv"))
     }
+    @Test fun bracketedAnimeEpisodesAreSharedByTheQueueAndMarkerLookup() {
+        fun file(number: String) = TorrentFile(number.toInt(),
+            "Mashle - AniLibria.TV [WEBRip 1080p]/Mashle_[$number]_[AniLibria_TV]_[WEBRip_1080p].mkv", 10)
+        val fourth = file("04")
+        val fifth = file("05")
+        assertEquals(EpisodeNumber(null, 4), episodeNumber(fourth.path))
+        assertEquals(4, animeEpisodeNumber(fourth.path))
+        assertEquals(fifth, nextEpisodeFile(listOf(fifth, fourth), fourth.path))
+        assertEquals(EpisodeNumber(2, 103), episodeNumber("S02/Anime [103v2] [1080p].mkv"))
+        assertEquals(EpisodeNumber(1, 3), episodeNumber("Anime_S01E03_[04].mkv"))
+        for (name in listOf("Movie_[2026]", "Movie_[720]", "Movie_[1080p]", "Movie_[10bit]",
+            "Anime_[01-12]", "Anime_[04]/Feature")) {
+            assertEquals(name, EpisodeNumber(null, null), episodeNumber("$name.mkv"))
+            assertNull(name, animeEpisodeNumber("$name.mkv"))
+        }
+    }
     @Test fun firstPartOfAnAnimeSeasonRecognizesTheEpisodeAfterThePartNumber() {
         val fifth = TorrentFile(12, "Sakamoto Days TV-1 Part 1 05.mkv", 10)
         val sixth = TorrentFile(30, "Sakamoto Days TV-1 Part 1 06.mkv", 10)
