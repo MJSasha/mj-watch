@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import coil.compose.AsyncImage
+import dev.mjwatch.core.playbackBackgrounds
 
 internal data class PlaybackArtwork(
     val loader: ImageLoader,
@@ -46,6 +49,31 @@ internal data class PlaybackArtwork(
     val logo: String?,
     val seasonPoster: String? = null,
 )
+
+@Composable
+fun PlaybackBackground(
+    loader: ImageLoader,
+    backdrop: String?,
+    seasonPoster: String?,
+    poster: String?,
+    modifier: Modifier = Modifier,
+) {
+    val size = LocalWindowInfo.current.containerSize
+    val images = remember(backdrop, seasonPoster, poster, size) {
+        playbackBackgrounds(backdrop, seasonPoster, poster, size.width, size.height)
+    }
+    var index by remember(images) { mutableIntStateOf(0) }
+    val image = images.getOrNull(index) ?: return
+    AsyncImage(
+        model = image,
+        imageLoader = loader,
+        contentDescription = null,
+        modifier = modifier,
+        alignment = BiasAlignment(0f, -.3f),
+        contentScale = ContentScale.Crop,
+        onError = { index++ },
+    )
+}
 
 @Composable
 internal fun PlaybackSplash(
@@ -83,24 +111,11 @@ private fun SplashContent(
     onCancel: () -> Unit,
     onAudioRecovery: () -> Unit,
 ) {
-    val backgrounds = remember(artwork) {
-        listOfNotNull(artwork?.seasonPoster, artwork?.backdrop, artwork?.poster).distinct()
-    }
-    var backgroundIndex by remember(backgrounds) { mutableIntStateOf(0) }
-    val background = backgrounds.getOrNull(backgroundIndex)
-
     BoxWithConstraints(
         Modifier.fillMaxSize().testTag("playback-splash").background(Color(0xFF10141E)),
     ) {
-        if (artwork != null && background != null) {
-            AsyncImage(
-                model = background,
-                imageLoader = artwork.loader,
-                contentDescription = null,
-                modifier = Modifier.matchParentSize(),
-                contentScale = ContentScale.Crop,
-                onError = { backgroundIndex++ },
-            )
+        if (artwork != null) {
+            PlaybackBackground(artwork.loader, artwork.backdrop, artwork.seasonPoster, artwork.poster, Modifier.matchParentSize())
         }
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
             Color(0x45090C15), Color(0x66090C15), Color(0xF0090C15),

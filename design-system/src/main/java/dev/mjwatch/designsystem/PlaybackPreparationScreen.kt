@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import dev.mjwatch.core.appText
 import dev.mjwatch.core.historyEnabled
 import dev.mjwatch.core.seasonPoster
+import dev.mjwatch.playback.PlaybackBackground
 
 @Composable
 internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
@@ -48,32 +49,27 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
     val title = selected?.title ?: s.selected?.displayTitle().orEmpty()
     var artwork by remember(selected, s.config) { mutableStateOf(selected) }
     LaunchedEffect(selected, s.config) {
-        if (s.config.historyEnabled && selected != null && selected.id.startsWith("tmdb:tv:") &&
-            selected.seasonPosters.isEmpty()) {
+        if (s.config.historyEnabled && selected != null && selected.id.startsWith("tmdb:") &&
+            (selected.backdrop.isNullOrBlank() || selected.kind == "tv" && selected.seasonPosters.isEmpty())) {
             artwork = model.playbackArtwork(selected, s.config)
         }
     }
-    val background = remember(artwork, s.resumePath, s.releaseSeason) {
-        artwork?.let { item ->
-            item.seasonPoster(s.resumePath, s.releaseSeason)?.let { poster ->
-                item.copy(backdrop = poster, poster = item.backdrop ?: item.poster)
-            } ?: item
-        }
+    val backdrop = artwork?.backdrop ?: selected?.backdrop
+    val poster = artwork?.poster ?: selected?.poster
+    val seasonPoster = remember(artwork, selected, s.resumePath, s.releaseSeason) {
+        artwork?.seasonPoster(s.resumePath, s.releaseSeason) ?: selected?.seasonPoster(s.resumePath, s.releaseSeason)
     }
     val inset = if (tv) 44.dp else 24.dp
     Box(Modifier.fillMaxSize().testTag("playback-preparation").background(colors.background), contentAlignment = Alignment.Center) {
-        if (background?.backdrop != null || background?.poster != null || s.config.demo) {
-            Artwork(background, s.config, Modifier.matchParentSize(), backdrop = true, demo = s.config.demo)
-            Box(Modifier.matchParentSize()
-                .background(Brush.verticalGradient(
-                    listOf(colors.background.copy(alpha = .73f), colors.background.copy(alpha = .94f), colors.background)
-                ))
-                .background(Brush.horizontalGradient(
-                    0f to colors.background,
-                    .12f to colors.background.copy(alpha = 0f),
-                    .88f to colors.background.copy(alpha = 0f),
-                    1f to colors.background,
-                )))
+        if (s.config.demo || s.config.historyEnabled && (backdrop != null || seasonPoster != null || poster != null)) {
+            if (s.config.demo) {
+                Artwork(selected, s.config, Modifier.matchParentSize(), backdrop = true, demo = true)
+            } else {
+                PlaybackBackground(LocalImages.current, backdrop, seasonPoster, poster, Modifier.matchParentSize())
+            }
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                listOf(colors.background.copy(alpha = .16f), colors.background.copy(alpha = .82f), colors.background)
+            )))
         }
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(inset),

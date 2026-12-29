@@ -581,7 +581,7 @@ typealias WatchStartup = @Composable (
                                 }
                             }
                         }
-                        val edge=page in setOf("home","detail")||page=="releases"&&!tv||page=="settings"&&!state.configured&&!tv
+                        val edge=page in setOf("home","detail","preparing")||page=="releases"&&!tv||page=="settings"&&!state.configured&&!tv
                         Box(
                             Modifier.weight(1f).fillMaxWidth()
                                 .then(if(tv) Modifier.testTag("tv-screen-content").focusRequester(screenFocus).onFocusChanged {
@@ -592,7 +592,7 @@ typealias WatchStartup = @Composable (
                                 .then(if(releaseSheet || movieConfirmation) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                         ) {
                             val bounded=if(tv) page=="settings-search"
-                                else page in setOf("settings-about","settings-search","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","preparing","files","releases")
+                                else page in setOf("settings-about","settings-search","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","files","releases")
                             BoundedPane(bounded,maxWidth=if(tv) tvUnit(720f) else if(page=="releases"||page=="files") 840.dp else 640.dp) {
                             CompositionLocalProvider(LocalFloatingNavigationClearance provides clearance) {
                             if(page=="preparing") PreparingScreen(state.copy(busy=state.busy||handingOff),model,tv)

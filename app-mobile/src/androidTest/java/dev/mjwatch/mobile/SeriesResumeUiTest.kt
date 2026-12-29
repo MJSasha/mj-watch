@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit
 class SeriesResumeUiTest {
     private val hash="08ada5a7a6183aae1e09d831df6748d566095a10"
     private val config=Config(managedUrl="https://127.0.0.1:1",serverId="series-resume",userId="fixture-${java.util.UUID.randomUUID()}",demo=false)
-    private val metadata=Metadata("tmdb:tv:777777","Сериал для продолжения",null,null,kind="tv")
+    private val metadata=Metadata("tmdb:tv:777777","Сериал для продолжения",null,null,kind="tv",
+        backdrop="android.resource://dev.mjwatch.mobile/${dev.mjwatch.designsystem.R.drawable.demo_orbit}")
     private val release=Release("fixture:series","Series S01","Fixture",hash,"magnet:?xt=urn:btih:$hash")
     private val files=listOf(TorrentFile(3,"Series.S01E01.mp4",2400000),TorrentFile(17,"Series.S01E02.mp4",2400000))
     private val saved=Progress(contentKey(hash,files[1].path,files[1].size),release.id,17,files[1].path,4000,12000,2,false)
@@ -172,6 +173,7 @@ class SeriesResumeUiTest {
         try {
             compose.waitUntil(10000) {openingStream.count==0L}
             compose.onNodeWithTag("playback-preparation").assertIsDisplayed()
+            if (InstrumentationRegistry.getArguments().getString("capturePlaybackPreview") == "true") Thread.sleep(4500)
             compose.onNodeWithText(appText(dev.mjwatch.designsystem.R.string.watch_choose_an_episode)).assertDoesNotExist()
             compose.onNodeWithTag("file-list").assertDoesNotExist()
         } finally {

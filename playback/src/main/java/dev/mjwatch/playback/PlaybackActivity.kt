@@ -702,7 +702,7 @@ class PlaybackActivity : ComponentActivity() {
                         details?.logo ?: logo, details?.seasonPoster(path, season) ?: intent.getStringExtra("artSeasonPoster"))
                 }
                 show(artworkDetails)
-                if (artworkDetails == null && metadataId != null && (logo == null || metadataId.startsWith("tmdb:tv:"))) {
+                if (artworkDetails == null && metadataId != null && (backdrop.isNullOrBlank() || logo == null || metadataId.startsWith("tmdb:tv:"))) {
                     artworkDetails = withContext(Dispatchers.IO) {
                         val adapter = ManagedMetadata(playbackApi)
                         MetadataRepository(adapter, db.dao(), config.scope)

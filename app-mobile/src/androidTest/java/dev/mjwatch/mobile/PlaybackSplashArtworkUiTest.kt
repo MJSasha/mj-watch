@@ -63,18 +63,24 @@ class PlaybackSplashArtworkUiTest {
         val hash="0123456789012345678901234567890123456789"
         val cachedBytes=AtomicLong(1_000_000)
         val keepFillingCache=AtomicBoolean(false)
-        val seasonPoster = CountDownLatch(1)
+        val titleBackdrop = AtomicBoolean(false)
+        val seasonRequested = AtomicBoolean(false)
         server.dispatcher=object:okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request:okhttp3.mockwebserver.RecordedRequest):MockResponse = request.accountResponse() ?: when(request.requestUrl?.encodedPath) {
                 "/api/v1/metadata/tv/73223" -> MockResponse().setBody("""{
                     "id":73223,"name":"Тихая орбита","original_language":"ja","genres":[{"id":16}],
+                    "backdrop_path":"/api/v1/metadata/images/w1280/scene.png",
                     "seasons":[{"season_number":1,"episode_count":170,"poster_path":"/api/v1/metadata/images/w500/first.png"}]
                 }""")
-                "/api/v1/metadata/images/w500/first.png" -> {
-                    seasonPoster.countDown()
+                "/api/v1/metadata/images/original/first.png", "/api/v1/metadata/images/w500/first.png" -> {
+                    seasonRequested.set(true)
+                    MockResponse().setResponseCode(404)
+                }
+                "/api/v1/metadata/images/original/scene.png", "/api/v1/metadata/images/w1280/scene.png" -> {
+                    if (!withLogo && request.path?.contains("/original/") == true) return MockResponse().setResponseCode(404)
+                    titleBackdrop.set(true)
                     MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(backdrop))
                 }
-                "/backdrop.png" -> MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(backdrop))
                 "/logo.png" -> MockResponse().setHeader("Content-Type","image/png").setBody(okio.Buffer().write(logoBytes))
                 "$playbackPath/$fixtureHandle/stats" -> {
                     val bytes=if(keepFillingCache.get()) cachedBytes.addAndGet(100_000) else cachedBytes.get()
@@ -89,15 +95,17 @@ class PlaybackSplashArtworkUiTest {
         }
         context.startActivity(Intent(context,PlaybackActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("uri",server.streamUrl()).putExtra("title","Тихая орбита")
-            .putExtra("artBackdrop",server.url("/backdrop.png").toString()).apply {
+            .apply {
                 if (withLogo) putExtra("artLogo",server.url("/logo.png").toString())
                     .putExtra("metadataId","tmdb:tv:73223").putExtra("path","Тихая орбита - 06.mkv")
+                else putExtra("artBackdrop",server.url("/api/v1/metadata/images/w1280/scene.png").toString())
             }
             .putExtra("torrentHandle",fixtureHandle).putExtra("fileId",1))
         val logoDescription=if (withLogo) hasContentDescription("Тихая орбита") else hasText("Тихая орбита")
         awaitNode(hasTestTag("playback-splash"))
         awaitNode(logoDescription)
-        if (withLogo) check(seasonPoster.await(8, TimeUnit.SECONDS)) { "Season poster not requested" }
+        compose.waitUntil(8_000) { titleBackdrop.get() }
+        check(!seasonRequested.get()) { "Season poster requested before the title backdrop" }
         awaitNode(hasText("57 Мбит/с"))
         awaitNode(hasText("Сиды 12"))
         val cacheLabel=hasText("В кэше раздачи ",substring=true)

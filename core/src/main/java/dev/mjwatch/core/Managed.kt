@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
 import org.json.*
@@ -247,6 +248,30 @@ internal const val MANAGED_IMAGE_PREFIX = "/api/v1/metadata/images/"
 private val managedImagePath = Regex("${MANAGED_IMAGE_PREFIX}(?:w92|w154|w185|w342|w500|w780|w1280|original)/[A-Za-z0-9_-]{1,128}\\.(?:jpg|png|webp)$")
 internal fun managedArtworkPath(url:HttpUrl):String? =
     if(url.isHttps&&url.encodedQuery==null)managedImagePath.find(url.encodedPath)?.value else null
+
+fun playbackBackgrounds(backdrop: String?, seasonPoster: String?, poster: String?, width: Int, height: Int): List<String> {
+    val images = mutableListOf<String>()
+    fun addImage(source: String?, landscape: Boolean) {
+        if (source.isNullOrBlank()) return
+        val url = source.toHttpUrlOrNull()
+        if (url != null && managedArtworkPath(url) != null) {
+            val sizeIndex = url.pathSize - 2
+            val imageWidth = url.pathSegments[sizeIndex].removePrefix("w").toIntOrNull()
+            // Crop must cover both axes. Catalogue backdrops are 16:9 and posters are 2:3.
+            if (imageWidth != null) {
+                val imageHeight = if (landscape) imageWidth * 9 / 16 else imageWidth * 3 / 2
+                if (width > imageWidth || height > imageHeight) {
+                    images += url.newBuilder().setPathSegment(sizeIndex, "original").build().toString()
+                }
+            }
+        }
+        images += source
+    }
+    addImage(backdrop, landscape = true)
+    addImage(seasonPoster, landscape = false)
+    addImage(poster, landscape = false)
+    return images.distinct()
+}
 
 fun managedImageClient(config: Config, secrets: SecretStore): OkHttpClient {
     if (!config.historyEnabled) return guardedClient(Config())
