@@ -15,7 +15,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Rational
 import android.view.KeyEvent
 import android.view.SurfaceView
@@ -50,8 +49,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
-
-private const val STREAM_IDLE_TIMEOUT_MS = 90_000L
 
 private fun formatPlaybackSpeed(speed: Float): String = "${speed.toString().removeSuffix(".0")}×"
 
@@ -143,7 +140,6 @@ class PlaybackActivity : ComponentActivity() {
     private var playbackSource: DataSource.Factory? = null
     private var externalVideo: Uri? = null
     private var bufferPlan=PlaybackBuffer(4*1048576,4*1048576)
-    private var bufferTargetBytes=4*1048576
     private lateinit var player: ExoPlayer
     private lateinit var view: PlayerView
     private var subtitlePresentation: SubtitlePresentation? = null
@@ -287,7 +283,7 @@ class PlaybackActivity : ComponentActivity() {
                 }
                 runCatching { PartyState.read(org.json.JSONObject(raw)) }.getOrElse { finish(); return@launch }
             }
-            val resumeGeneration = AtomicLong()
+            val streamPause = StreamPause()
             val dataSource:DataSource.Factory
             if(offline) {
                 if(!isLocalFile(uri)) {
@@ -328,7 +324,7 @@ class PlaybackActivity : ComponentActivity() {
                         OkHttpDataSource.Factory(client).setTransferListener(streamTransferListener)
                     }
                     dataSource = DataSource.Factory {
-                        ResumeHttpDataSource(http.createDataSource(), resumeGeneration)
+                        ResumeHttpDataSource(http.createDataSource(), cacheDir, streamPause.paused, scope)
                     }
                 }
             }
@@ -340,8 +336,8 @@ class PlaybackActivity : ComponentActivity() {
             val runtime=Runtime.getRuntime()
             bufferPlan=playbackBuffer(runtime.maxMemory(),runtime.totalMemory()-runtime.freeMemory(),memory.availMem,manager.isLowRamDevice)
             val requested=getSharedPreferences("playback-preferences",MODE_PRIVATE).getInt("buffer-mib",0)
-            bufferTargetBytes=if(requested<=0)bufferPlan.recommendedBytes else (requested.toLong()*1048576).coerceIn(4L*1048576,bufferPlan.maximumBytes.toLong()).toInt()
-            val loadControl=ResumeLoadControl(bufferTargetBytes)
+            val bufferTargetBytes=if(requested<=0)bufferPlan.recommendedBytes else (requested.toLong()*1048576).coerceIn(4L*1048576,bufferPlan.maximumBytes.toLong()).toInt()
+            val loadControl=playbackLoadControl(bufferTargetBytes)
             player=ExoPlayer.Builder(this@PlaybackActivity,decoderFallback.renderers(this@PlaybackActivity)).setLoadControl(loadControl).setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(StreamLoadErrorPolicy()))
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true)
@@ -367,6 +363,7 @@ class PlaybackActivity : ComponentActivity() {
                     return handleMediaKey(event)
                 }
             }).build()
+            player.addListener(streamPause)
             player.addListener(object: Player.Listener {
                 override fun onTimelineChanged(timeline:Timeline,reason:Int) {
                     if (firstFrame || player.duration <= 0 || startupPosition < player.duration) return
@@ -380,32 +377,6 @@ class PlaybackActivity : ComponentActivity() {
                 override fun onTracksChanged(tracks:Tracks) {
                     if (!tracks.isEmpty) lastKnownTracks = tracks
                     restoreAudio(tracks)
-                }
-                private var pausedAt: Long? = null
-
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    pausedAt = if (player.playWhenReady) null else SystemClock.elapsedRealtime()
-                    loadControl.resumeLoading.set(false)
-                }
-
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                    val now = SystemClock.elapsedRealtime()
-                    if (!playWhenReady) {
-                        if (pausedAt == null) pausedAt = now
-                        loadControl.resumeLoading.set(false)
-                        return
-                    }
-                    val start = pausedAt
-                    pausedAt = null
-                    val scheme = player.currentMediaItem?.localConfiguration?.uri?.scheme
-                    if (start != null && now - start >= STREAM_IDLE_TIMEOUT_MS && firstFrame &&
-                        player.playbackState == Player.STATE_READY && !terminalError &&
-                        (scheme == "https" || scheme == "http")) {
-                        // Mark already-open responses before waking the loader. A new
-                        // request after a seek or episode change starts at this generation.
-                        resumeGeneration.incrementAndGet()
-                        loadControl.resumeLoading.set(true)
-                    }
                 }
 
                 override fun onEvents(player:Player,events:Player.Events) {
