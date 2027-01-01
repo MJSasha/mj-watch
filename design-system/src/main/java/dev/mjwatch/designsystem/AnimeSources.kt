@@ -36,6 +36,7 @@ import dev.mjwatch.core.Config
 import dev.mjwatch.core.Metadata
 import dev.mjwatch.core.appQuantityText
 import dev.mjwatch.core.appText
+import dev.mjwatch.core.canCheckAnimetka
 
 @Composable
 internal fun rememberAnimeSource(
@@ -45,7 +46,7 @@ internal fun rememberAnimeSource(
     season: Int?,
     episode: Int?,
 ): AnimeSource? {
-    if (item == null || config.demo || !item.animation || item.originalLanguage != "ja") return null
+    if (item == null || config.demo || !item.canCheckAnimetka()) return null
     val number = if (item.kind == "tv") season ?: return null else 1
     val index = if (item.kind == "tv") episode ?: return null else 1
     var source by remember(model, item.id, config, number, index) { mutableStateOf<AnimeSource?>(null) }

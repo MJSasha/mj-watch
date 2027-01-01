@@ -27,8 +27,8 @@ type animeTranslation struct {
 }
 type animeMarker struct{ Start, Stop *float64 }
 type animeVideo struct {
-	ID, File string
-	Skipdata struct{ Opening, Ending animeMarker }
+	ID, File, Title string
+	Skipdata        struct{ Opening, Ending animeMarker }
 }
 type animePlaylist struct {
 	Translations []animeTranslation
@@ -120,7 +120,9 @@ func (v animeTranslation) covers(n int) bool {
 func (p animePlaylist) options(episode, tid int) (animeOptions, bool) {
 	var o animeOptions
 	video, ok := p.episode(episode)
-	if !ok {
+	// A shared list can contain a different dub past the selected track's
+	// last episode. Confirm the fallback via its own tid before using it.
+	if !ok || strings.Contains(strings.ToLower(video.Title), "другой перевод:") {
 		return o, false
 	}
 
@@ -195,6 +197,9 @@ func (s *Server) mappedAnime(ctx context.Context, k animeKey) ([]animePart, erro
 	t, ok := s.animeTitle(ctx, k)
 	if !ok {
 		return nil, errNoAnime
+	}
+	if !t.animated() {
+		return s.doramaParts(ctx, k, t)
 	}
 	return s.animeParts(ctx, k, t)
 }

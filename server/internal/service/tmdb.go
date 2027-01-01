@@ -88,7 +88,7 @@ func (s *Server) tmdbRequest(ctx context.Context, path string, q url.Values, cre
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests {
-		s.tmdbAPIPause = tmdbRetryDeadline(resp.Header.Get("Retry-After"), time.Now())
+		s.tmdbAPIPause = retryDeadline(resp.Header.Get("Retry-After"), time.Now())
 	}
 	if resp.StatusCode != 200 {
 		return nil, "", resp.StatusCode, fmt.Errorf("tmdb_failed")
@@ -100,7 +100,7 @@ func (s *Server) tmdbRequest(ctx context.Context, path string, q url.Values, cre
 	return b, resp.Header.Get("Content-Type"), 200, e
 }
 
-func tmdbRetryDeadline(header string, now time.Time) time.Time {
+func retryDeadline(header string, now time.Time) time.Time {
 	if seconds, err := strconv.ParseInt(header, 10, 32); err == nil && seconds >= 0 {
 		return now.Add(time.Duration(max(seconds, 1)) * time.Second)
 	}
@@ -356,7 +356,7 @@ func (s *Server) metadata(w http.ResponseWriter, r *http.Request, path string, i
 		status = resp.StatusCode
 		fetchedMIME = resp.Header.Get("Content-Type")
 		if status == http.StatusTooManyRequests {
-			*pause = tmdbRetryDeadline(resp.Header.Get("Retry-After"), time.Now())
+			*pause = retryDeadline(resp.Header.Get("Retry-After"), time.Now())
 		}
 		if status == 200 && strings.HasPrefix(fetchedMIME, "image/") {
 			data, e = io.ReadAll(io.LimitReader(resp.Body, (8<<20)+1))

@@ -34,8 +34,14 @@ func (t fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			body = `{"id":209867,"name":"Провожающая в последний путь Фрирен","original_name":"葬送のフリーレン","original_language":"ja","first_air_date":"2023-09-29","genres":[{"id":16}],"external_ids":{"imdb_id":"tt22248376"},"seasons":[{"season_number":1,"episode_count":28},{"season_number":2,"episode_count":10}]}`
 		} else if r.URL.Path == "/3/tv/35935" {
 			body = `{"id":35935,"name":"Берсерк","original_name":"剣風伝奇ベルセルク","original_language":"ja","first_air_date":"1997-10-08","genres":[{"id":16}],"external_ids":{"imdb_id":"tt0318871","tvdb_id":73752},"seasons":[{"season_number":1,"episode_count":25}]}`
-		} else if r.URL.Path == "/3/tv/35935/season/1" {
-			episodes := make([]map[string]int, 25)
+		} else if r.URL.Path == "/3/tv/67842" {
+			body = `{"id":67842,"name":"Кошмарный учитель","original_name":"악몽선생","original_language":"ko","first_air_date":"2016-03-14","genres":[{"id":9648},{"id":18}],"external_ids":{"imdb_id":"tt6209442"},"seasons":[{"season_number":1,"air_date":"2016-03-14","episode_count":12}]}`
+		} else if r.URL.Path == "/3/tv/35935/season/1" || r.URL.Path == "/3/tv/67842/season/1" {
+			count := 25
+			if r.URL.Path == "/3/tv/67842/season/1" {
+				count = 12
+			}
+			episodes := make([]map[string]int, count)
 			for i := range episodes {
 				episodes[i] = map[string]int{"episode_number": i + 1}
 			}

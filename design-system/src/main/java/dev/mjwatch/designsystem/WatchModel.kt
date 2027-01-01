@@ -625,7 +625,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             if (current.busy || !current.config.historyEnabled) return
             val title = current.selectedMetadata?.takeIf { it.id == anime.metadataId }
                 ?: Metadata(anime.metadataId, library.value.firstOrNull { it.id == saved.releaseId }?.title ?: "Animetka",
-                    null, null, if (anime.movie) "movie" else "tv", animation = true, originalLanguage = "ja")
+                    null, null, if (anime.movie) "movie" else "tv", animation = anime.movie, originalLanguage = "ja".takeIf { anime.movie })
             val endOfSeason = nextEpisode && title.seasonPosters.any {
                 it.number == anime.season && it.episodeCount == saved.fileId
             } && title.seasonPosters.any { it.number == anime.season + 1 }
@@ -753,7 +753,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
 
     internal suspend fun animeSource(item: Metadata, season: Int = 1, episode: Int = 1): AnimeSource? {
         val c = state.value.config
-        if (!c.historyEnabled || !item.animation || item.originalLanguage != "ja" || season !in 1..99 ||
+        if (!c.historyEnabled || !item.canCheckAnimetka() || season !in 1..99 ||
             episode !in 1..9999 || !item.id.matches(Regex("tmdb:(tv|movie):[1-9][0-9]{0,9}"))) return null
         val title = AnimeSeason(item.id, season)
         if (title.movie && (season != 1 || episode != 1)) return null
@@ -808,7 +808,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     internal fun tvAnimeSources(request: dev.mjwatch.playback.RemoteReceiver.SourceRequest) {
         val series = AnimeSeason.parse(request.releaseId) ?: return
         val item = Metadata(series.metadataId, request.title, null, null, if (series.movie) "movie" else "tv",
-            animation = true, originalLanguage = "ja")
+            animation = series.movie, originalLanguage = "ja".takeIf { series.movie })
         metadata(item, cache = false, record = false)
         update { it.copy(releaseSeason = series.season) }
         otherAnimeSources(request.episode, request.position)
@@ -877,7 +877,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             try {
                 val (repository, gateway) = repositories(config)
                 val anime = title?.takeIf { !request.download && !config.demo &&
-                    (request.animeOnly || it.animation && it.originalLanguage == "ja") }?.let {
+                    (request.animeOnly || it.canCheckAnimetka()) }?.let {
                     async { prepareAnime(request, it) }
                 }
                 val torrents = async {

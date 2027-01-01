@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AnimeHistoryTest {
+    @Test fun selectedSeriesShareDiscoveryWhileOrdinaryMoviesStayOut() {
+        val series = Metadata("tmdb:tv:67842", "Кошмарный учитель", null, null, "tv", originalLanguage = "ko")
+        assertTrue(series.canCheckAnimetka())
+        assertTrue(series.copy(originalLanguage = "tr").canCheckAnimetka())
+        assertTrue(series.copy(originalLanguage = "ja").canCheckAnimetka())
+        assertTrue(series.copy(originalLanguage = "ja", animation = true).canCheckAnimetka())
+        assertFalse(series.copy(animation = true).canCheckAnimetka())
+        assertFalse(series.copy(id = "local:tv:67842").canCheckAnimetka())
+        val movie = series.copy(id = "tmdb:movie:372058", kind = "movie", originalLanguage = "ja")
+        assertFalse(movie.canCheckAnimetka())
+        assertTrue(movie.copy(animation = true).canCheckAnimetka())
+    }
+
     @Test fun sharedCardKeepsSeasonAndEpisodeButNotDeliveryDetails() {
         val title = "tmdb:tv:123"
         val one = AnimeSeason(title, 1)

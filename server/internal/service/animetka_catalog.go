@@ -23,6 +23,7 @@ type animeCache struct {
 	sync.Mutex
 	client  *http.Client
 	entries map[string]*animeEntry
+	retryAt time.Time
 }
 type animeEntry struct {
 	ready   chan struct{}
@@ -88,6 +89,12 @@ func (s *Server) animeJSON(ctx context.Context, target string, refresh bool, out
 		}
 		client := s.Client
 		if req.URL.Host == animeProviderHost {
+			s.anime.Lock()
+			paused := time.Now().Before(s.anime.retryAt)
+			s.anime.Unlock()
+			if paused {
+				return nil
+			}
 			client = animeHTTPClient()
 			if s.anime.client != nil {
 				client = s.anime.client
@@ -102,6 +109,15 @@ func (s *Server) animeJSON(ctx context.Context, target string, refresh bool, out
 			return nil
 		}
 		defer resp.Body.Close()
+		if req.URL.Host == animeProviderHost && resp.StatusCode == http.StatusTooManyRequests {
+			until := retryDeadline(resp.Header.Get("Retry-After"), time.Now())
+			s.anime.Lock()
+			if until.After(s.anime.retryAt) {
+				s.anime.retryAt = until
+			}
+			s.anime.Unlock()
+			return nil
+		}
 		// Cache only a definitive missing IMDb link. A timeout or upstream
 		// failure must not silently change which catalogue record is used.
 		if resp.StatusCode == http.StatusNotFound && req.URL.Host == "api.ani.zip" && req.URL.Query().Has("imdb_id") {
@@ -131,7 +147,11 @@ type animeTitle struct {
 		IMDb string `json:"imdb_id"`
 		TVDB int    `json:"tvdb_id"`
 	} `json:"external_ids"`
-	Seasons []animeSeason
+	Seasons   []animeSeason
+	LastAired *struct {
+		Season  int `json:"season_number"`
+		Episode int `json:"episode_number"`
+	} `json:"last_episode_to_air"`
 }
 
 type animeSeason struct {
@@ -170,16 +190,23 @@ func (s *Server) animeTitle(ctx context.Context, k animeKey) (animeTitle, bool) 
 		}
 		return data
 	}, &t)
-	validID := animeIMDB.MatchString(t.External.IMDb) || (k.kind == "tv" && t.External.IMDb == "" && t.External.TVDB > 0)
-	if !ok || strconv.Itoa(t.ID) != k.id || t.Language != "ja" || !validID {
+	if !ok || strconv.Itoa(t.ID) != k.id || len(t.Genres) == 0 {
 		return t, false
 	}
+	imdb := animeIMDB.MatchString(t.External.IMDb)
+	if !t.animated() {
+		return t, k.kind == "tv" && imdb
+	}
+	return t, t.Language == "ja" && (imdb || k.kind == "tv" && t.External.IMDb == "" && t.External.TVDB > 0)
+}
+
+func (t animeTitle) animated() bool {
 	for _, g := range t.Genres {
 		if g.ID == 16 {
-			return t, true
+			return true
 		}
 	}
-	return t, false
+	return false
 }
 
 var animeIMDB = regexp.MustCompile("^tt[0-9]{7,12}$")
@@ -439,7 +466,7 @@ func continuousEdition(k animeKey, mal, year int) bool {
 
 func (s *Server) animeSearch(ctx context.Context, name string) []animeMaterial {
 	var rows []animeMaterial
-	q := url.Values{"name": {name}, "limit": {"30"}, "offset": {"0"}, "attributes": strings.Fields("animetka_id title anime_title title_orig other_titles_jp anime_kind year episodes_total episodes_aired shikimori_id")}
+	q := url.Values{"name": {name}, "content_type": {"all"}, "limit": {"30"}, "offset": {"0"}, "attributes": strings.Fields("animetka_id title anime_title title_orig other_titles_jp anime_kind year episodes_total episodes_aired shikimori_id")}
 	if name == "" || !s.animeJSON(ctx, animeAPI+"search?"+q.Encode(), false, &rows) {
 		return nil
 	}

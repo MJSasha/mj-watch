@@ -2,6 +2,13 @@ package dev.mjwatch.core
 
 import org.json.JSONObject
 
+/** Only used for the selected title or episode. The server verifies the edition. */
+fun Metadata.canCheckAnimetka(): Boolean = when (kind) {
+    "tv" -> id.startsWith("tmdb:tv:") && (!animation || originalLanguage == "ja")
+    "movie" -> id.startsWith("tmdb:movie:") && animation && originalLanguage == "ja"
+    else -> false
+}
+
 data class AnimeSource(val season: Int, val episode: Int, val voices: Int, val quality: Int, val qualities: List<Int>)
 data class AnimeVoice(
     val id: Int, val name: String, val qualities: List<Int>,

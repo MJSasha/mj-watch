@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -41,6 +43,8 @@ const animeFixturePlaylist = `{
 type animeAPIData struct {
 	title, mapping, candidates string
 	imdbFailure                int
+	detail                     string
+	detailStatus               int
 }
 
 type animeAPIFixture struct {
@@ -73,10 +77,14 @@ func newAnimeAPIFixture(t *testing.T, data animeAPIData) animeAPIFixture {
 			t.Errorf("the MJ Watch token reached %s", r.URL.Host)
 		}
 	}
+	var title animeTitle
+	if err := json.Unmarshal([]byte(data.title), &title); err != nil {
+		t.Fatal(err)
+	}
 	s.Client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		f.calls[r.URL.Host]++
 		switch r.URL.Host + r.URL.Path {
-		case "api.themoviedb.org/3/tv/424242":
+		case fmt.Sprintf("api.themoviedb.org/3/tv/%d", title.ID):
 			checkUpstream(r, "Bearer "+animeFixtureTMDBSecret)
 			if r.URL.Query().Get("append_to_response") != "external_ids" {
 				t.Error("TMDB title lookup omitted external IDs")
@@ -103,10 +111,17 @@ func newAnimeAPIFixture(t *testing.T, data animeAPIData) animeAPIFixture {
 		f.calls[r.URL.Path]++
 		switch r.URL.Host + r.URL.Path {
 		case "animetka.com/api/anime/search":
-			if r.URL.Query().Get("name") != "Архив созвездий" {
-				t.Error("Animetka search did not use the TMDB title")
+			q := r.URL.Query()
+			if r.Method != "GET" || !slices.Equal(q["name"], []string{title.Name}) ||
+				!slices.Equal(q["content_type"], []string{"all"}) || q.Has("anime_kind") {
+				t.Error("expected one mixed search for the TMDB title")
 			}
 			return animeTestResponse(200, nil, data.candidates)
+		case "animetka.com/api/anime/7070":
+			if data.detailStatus != 0 {
+				return animeTestResponse(data.detailStatus, http.Header{"Retry-After": {"60"}}, "{}")
+			}
+			return animeTestResponse(200, nil, data.detail)
 		case "animetka.com/api/anime/playlist":
 			q := r.URL.Query()
 			if q.Get("material") != "7070" {
@@ -153,7 +168,8 @@ func (f animeAPIFixture) request(t *testing.T, method, path, token string, statu
 }
 
 func TestAnimetkaAPIPlaybackSelectionAndPrivacy(t *testing.T) {
-	f := newAnimeAPIFixture(t, animeAPIData{title: animeFixtureTitle, mapping: animeFixtureMap, candidates: "[" + animeFixtureMaterial + "]"})
+	f := newAnimeAPIFixture(t, animeAPIData{title: animeFixtureTitle, mapping: animeFixtureMap,
+		candidates: "[" + strings.Replace(animeFixtureMaterial, `"tv"`, `"dorama"`, 1) + "," + animeFixtureMaterial + "]"})
 	f.request(t, "GET", animeFixtureSource, "", http.StatusUnauthorized, nil)
 	if len(f.calls) != 0 {
 		t.Fatal("unauthenticated source request reached upstream")
@@ -375,4 +391,38 @@ func TestAnimeVoiceFollowsTitleAcrossDevices(t *testing.T) {
 	check(f.token, "GET", phone+"1&preferred=1", 22, 22)
 	check(tv, "PUT", reopened+"1&tid=11", 11, 11)
 	check(f.token, "GET", phone+"1&preferred=1", 11, 11)
+}
+
+func TestAnimeMovieMixedSearch(t *testing.T) {
+	// The live-action namesake is deliberately first, with the same year.
+	var calls atomic.Int32
+	s := &Server{Client: &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != "https://api.ani.zip/mappings?imdb_id=tt5311514" {
+			t.Error("unexpected mapping request")
+		}
+		return animeTestResponse(200, nil, `{"mappings":{"mal_id":32281,"themoviedb_id":"372058","imdb_id":"tt5311514","type":"movie"},"episodeCount":1}`)
+	})}}
+	s.anime.client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		q := r.URL.Query()
+		if r.URL.Path != "/api/anime/search" || q.Get("name") != "Твоё имя." || q.Get("content_type") != "all" || q.Has("anime_kind") {
+			t.Error("wrong search")
+		}
+		return animeTestResponse(200, nil, `[{"animetka_id":777,"anime_title":"Твоё имя.","anime_kind":"dorama","year":2016,"episodes_total":1},{"animetka_id":155,"anime_title":"Твоё имя","anime_kind":"movie","year":2016,"episodes_total":1,"shikimori_id":32281}]`)
+	})}
+	title := animeTitle{ID: 372058, Title: "Твоё имя.", Released: "2016-08-26"}
+	title.External.IMDb = "tt5311514"
+	var group sync.WaitGroup
+	for range 6 {
+		group.Go(func() {
+			parts, err := s.animeParts(t.Context(), animeKey{"movie", "372058", 1}, title)
+			if err != nil || !slices.Equal(parts, []animePart{{155, 1, 1, 0}}) {
+				t.Errorf("wrong movie %v %v", parts, err)
+			}
+		})
+	}
+	group.Wait()
+	if calls.Load() != 1 {
+		t.Fatalf("expected one shared search, got %d", calls.Load())
+	}
 }

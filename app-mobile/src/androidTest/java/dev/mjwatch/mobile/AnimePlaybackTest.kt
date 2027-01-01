@@ -150,35 +150,40 @@ class AnimePlaybackTest {
     }
 
     @Test fun berserk1997ManualSource() {
-        val id = "tmdb:tv:35935"
-        ui.runOnIdle {
-            model.metadata(Metadata(id, "Берсерк", null, null, "tv", animation = true, originalLanguage = "ja"))
-        }
+        manualSource(Metadata("tmdb:tv:35935", "Берсерк", null, null, "tv", animation = true, originalLanguage = "ja"), 9, "berserk")
+    }
+
+    @Test fun nightmareTeacherManualSource() {
+        manualSource(Metadata("tmdb:tv:67842", "Кошмарный учитель", null, null, "tv", originalLanguage = "ko"), 2, "dorama")
+    }
+
+    private fun manualSource(item: Metadata, episode: Int, label: String) {
+        ui.runOnIdle { model.metadata(item) }
         ui.waitUntil(15_000) { ui.onAllNodesWithTag("episode-menu-1").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithTag("detail-episode-grid").performScrollToNode(hasTestTag("episode-menu-9"))
-        ui.onNodeWithTag("episode-menu-9").performClick()
+        ui.onNodeWithTag("detail-episode-grid").performScrollToNode(hasTestTag("episode-menu-$episode"))
+        ui.onNodeWithTag("episode-menu-$episode").performClick()
         ui.waitUntil(15_000) { ui.onAllNodesWithText("Онлайн и раздачи").fetchSemanticsNodes().isNotEmpty() }
-        shot("berserk-episode-menu")
+        shot("$label-episode-menu")
         ui.onNodeWithTag("episode-sources").performClick()
         ui.waitUntil(15_000) { ui.onAllNodesWithTag("external-source-animetka").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("external-source-animetka").performClick().assertIsSelected()
         ui.onNodeWithText("Внешний источник").assertIsDisplayed()
-        shot("berserk-sources")
+        shot("$label-sources")
         ui.onNodeWithTag("source-continue").performClick()
-        val player = playing(id)
+        val player = playing(item.id)
         device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)got it|понятно"))), 2_000)?.click()
         val start = ui.runOnUiThread { player.currentPosition }
         ui.waitUntil(20_000) { ui.runOnUiThread { player.isPlaying && player.currentPosition >= start + 3_000 } }
         ui.runOnUiThread {
             player.pause()
-            Assert.assertEquals(9, activity()?.intent?.getIntExtra("fileId", 0))
+            Assert.assertEquals(episode, activity()?.intent?.getIntExtra("fileId", 0))
         }
         ui.waitForIdle()
         if (ui.onAllNodesWithTag("player-video").fetchSemanticsNodes().isEmpty()) {
             device.click(device.displayWidth / 2, device.displayHeight / 2)
         }
         ui.waitUntil(5_000) { ui.onAllNodesWithTag("player-video").fetchSemanticsNodes().isNotEmpty() }
-        shot("berserk-player")
+        shot("$label-player")
         ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
     }
 
