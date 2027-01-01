@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -277,7 +278,7 @@ func animeInteger(q url.Values, name string) int {
 	return n
 }
 
-func (s *Server) animeHandle(w http.ResponseWriter, r *http.Request, id, hash string, path []string) {
+func (s *Server) animeHandle(w http.ResponseWriter, r *http.Request, user, id, hash string, path []string) {
 	m := animeHash.FindStringSubmatch(hash)
 	if m == nil || len(path) == 3 && path[2] != "options" {
 		fail(w, 404, "not_found")
@@ -304,16 +305,46 @@ func (s *Server) animeHandle(w http.ResponseWriter, r *http.Request, id, hash st
 	}
 	q := r.URL.Query()
 	tid, n := animeInteger(q, "tid"), animeInteger(q, "file")
-	if tid < 0 || n < 1 {
+	save := r.Method == http.MethodPut
+	if tid < 0 || n < 1 || (save && tid == 0) || (q.Has("preferred") && (tid != 0 || animeInteger(q, "preferred") != 1)) {
 		fail(w, 400, "invalid_query")
 		return
 	}
+	// The same title can span multiple season handles. Never trust a client
+	// supplied key or user ID, and never persist an automatic fallback.
+	metadataID := "tmdb:" + m[1] + ":" + m[2]
+	preferred := 0
+	if !save {
+		err := s.DB.QueryRowContext(ctx, "SELECT tid FROM anime_voices WHERE user_id=? AND metadata_id=?", user, metadataID).Scan(&preferred)
+		if err != nil && err != sql.ErrNoRows {
+			fail(w, 503, "database_unavailable")
+			return
+		}
+	}
+	if q.Has("preferred") {
+		tid = preferred
+	}
 	o, err := s.animeOptions(ctx, parts, n, tid, false)
+	if err != nil && tid > 0 && q.Has("preferred") {
+		o, err = s.animeOptions(ctx, parts, n, 0, false)
+	}
 	if err != nil {
 		fail(w, 404, "source_unavailable")
 		return
 	}
-	respond(w, 200, o)
+	if save {
+		_, err := s.DB.ExecContext(ctx, `INSERT INTO anime_voices(user_id,metadata_id,tid) VALUES(?,?,?)
+			ON CONFLICT(user_id,metadata_id) DO UPDATE SET tid=excluded.tid`, user, metadataID, o.TID)
+		if err != nil {
+			fail(w, 503, "database_unavailable")
+			return
+		}
+		preferred = o.TID
+	}
+	respond(w, 200, struct {
+		animeOptions
+		PreferredTID int `json:"preferredTid"`
+	}{o, preferred})
 }
 
 func (s *Server) animeStream(w http.ResponseWriter, r *http.Request, id, hash string, index int) {

@@ -223,18 +223,19 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 			return
 		}
 	}
-	if r.Method != "GET" && r.Method != "HEAD" {
+	anime := strings.HasPrefix(hash, animePrefix)
+	saveVoice := anime && len(parts) == 3 && parts[2] == "options" && r.Method == http.MethodPut
+	if r.Method != "GET" && r.Method != "HEAD" && !saveVoice {
 		fail(w, 405, "method_not_allowed")
 		return
 	}
-	anime := strings.HasPrefix(hash, animePrefix)
 	if anime {
 		if roomAllowed != nil || !s.tmdbPublic().Enabled || r.URL.Query().Has("download") {
 			fail(w, 404, "not_found")
 			return
 		}
 		if len(parts) == 2 || parts[2] != "stream" {
-			s.animeHandle(w, r, id, hash, parts)
+			s.animeHandle(w, r, i.User, id, hash, parts)
 			return
 		}
 	}

@@ -208,6 +208,70 @@ import kotlin.math.roundToInt
         if(action!=null) TextButton(onClick=onClick) {Text(action);Icon(Icons.Outlined.ArrowForward,null,Modifier.padding(start=6.dp).size(18.dp))}
     }
 }
+private fun Key.isTvConfirm() = this == Key.DirectionCenter || this == Key.Enter || this == Key.NumPadEnter
+
+// Start on the first down, even for remotes that don't send key repeats.
+@Composable private fun tvCardPress(onClick: () -> Unit, onLongClick: () -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val longClick by rememberUpdatedState(onLongClick)
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    var held by remember { mutableStateOf<Key?>(null) }
+    var timer by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun cancel() {
+        timer?.cancel()
+        timer = null
+        held = null
+    }
+    fun open() {
+        val active = held != null && window.isWindowFocused
+        cancel()
+        if (active) longClick()
+    }
+    return Modifier.onFocusChanged { if (!it.isFocused) cancel() }.onPreviewKeyEvent { event ->
+        if (!event.key.isTvConfirm()) return@onPreviewKeyEvent false
+        when (event.type) {
+            KeyEventType.KeyDown -> {
+                if (held == null && event.nativeKeyEvent.repeatCount == 0) {
+                    held = event.key
+                    timer = scope.launch { delay(600); open() }
+                } else if (held == event.key && event.nativeKeyEvent.isLongPress) {
+                    open()
+                }
+            }
+            KeyEventType.KeyUp -> {
+                val click = held == event.key && !event.nativeKeyEvent.isCanceled
+                cancel()
+                if (click) onClick()
+            }
+        }
+        true
+    }
+}
+
+// The dialog owns a new window. Ignore repeats and the release of the key
+// that opened it, allowing the next distinct press to activate a button.
+@Composable internal fun Modifier.tvCardDialog(tv: Boolean): Modifier {
+    if (!tv) return this
+    var down by remember { mutableStateOf<Key?>(null) }
+    return onPreviewKeyEvent { event ->
+        if (!event.key.isTvConfirm()) return@onPreviewKeyEvent false
+        when (event.type) {
+            KeyEventType.KeyDown -> {
+                if (event.nativeKeyEvent.repeatCount > 0) true else {
+                    down = event.key
+                    false
+                }
+            }
+            KeyEventType.KeyUp -> {
+                val orphan = down != event.key
+                down = null
+                orphan
+            }
+            else -> false
+        }
+    }
+}
+
 @Composable internal fun NativeCard(tv:Boolean,modifier:Modifier=Modifier,selected:Boolean=false,onLongClick:(()->Unit)?=null,onClick:()->Unit,outlined:Boolean=true,quietSelection:Boolean=false,content:@Composable ()->Unit) {
     val shape=RoundedCornerShape(16.dp);val colors=MaterialTheme.colorScheme
     val selectedSurface = if (quietSelection) colors.surfaceContainerHigh else colors.primaryContainer
@@ -216,23 +280,8 @@ import kotlin.math.roundToInt
     val shelfTarget=remember {FocusRequester()}
     if(tv&&shelfFocus!=null) DisposableEffect(shelfTarget,shelfFocus) {onDispose {shelfFocus(shelfTarget,false)}}
     val shelfModifier=if(tv&&shelfFocus!=null) Modifier.focusRequester(shelfTarget).onFocusChanged {if(it.isFocused)shelfFocus(shelfTarget,true)} else Modifier
-    val scope=rememberCoroutineScope()
-    var remoteHeld by remember {mutableStateOf(false)}
-    var pendingLongClick by remember {mutableStateOf(false)}
-    val remoteModifier=if(tv&&onLongClick!=null) Modifier.onPreviewKeyEvent {event->
-        if(event.key !in listOf(Key.DirectionCenter,Key.Enter,Key.NumPadEnter)) false
-        else if(event.type==KeyEventType.KeyDown) {remoteHeld=true;false}
-        else if(event.type==KeyEventType.KeyUp) {
-            remoteHeld=false
-            if(pendingLongClick) {
-                pendingLongClick=false
-                // Let the card consume its release before a dialog takes focus.
-                scope.launch {withFrameNanos {};onLongClick()}
-            }
-            false
-        } else false
-    } else Modifier
-    if(tv) androidx.tv.material3.Card(onClick={if(!pendingLongClick)onClick()},onLongClick=onLongClick?.let {action->{if(remoteHeld)pendingLongClick=true else action()}},modifier=modifier.then(shelfModifier).then(remoteModifier),scale=androidx.tv.material3.CardDefaults.scale(focusedScale=1f,pressedScale=1f),shape=androidx.tv.material3.CardDefaults.shape(shape=shape),colors=androidx.tv.material3.CardDefaults.colors(containerColor=if(outlined) surface else Color.Transparent,focusedContainerColor=when { !outlined -> Color.Transparent; quietSelection -> surface; else -> colors.primaryContainer }),border=androidx.tv.material3.CardDefaults.border(focusedBorder=if(outlined) tvFocusBorder(16.dp) else androidx.tv.material3.Border.None)) {content()}
+    val remoteModifier = if (tv && onLongClick != null) tvCardPress(onClick, onLongClick) else Modifier
+    if(tv) androidx.tv.material3.Card(onClick=onClick,onLongClick=onLongClick,modifier=modifier.then(shelfModifier).then(remoteModifier),scale=androidx.tv.material3.CardDefaults.scale(focusedScale=1f,pressedScale=1f),shape=androidx.tv.material3.CardDefaults.shape(shape=shape),colors=androidx.tv.material3.CardDefaults.colors(containerColor=if(outlined) surface else Color.Transparent,focusedContainerColor=when { !outlined -> Color.Transparent; quietSelection -> surface; else -> colors.primaryContainer }),border=androidx.tv.material3.CardDefaults.border(focusedBorder=if(outlined) tvFocusBorder(16.dp) else androidx.tv.material3.Border.None)) {content()}
     else Card(modifier=modifier.combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,colors=CardDefaults.cardColors(containerColor=surface),border=if(selected&&!quietSelection) BorderStroke(1.dp,colors.primary) else null) {content()}
 }
 @Composable internal fun Artwork(metadata:Metadata?,config:Config,modifier:Modifier=Modifier,backdrop:Boolean=false,demo:Boolean=false,alignment:Alignment?=null,posterFirst:Boolean=false) {

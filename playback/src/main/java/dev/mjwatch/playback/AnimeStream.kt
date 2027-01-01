@@ -1,6 +1,7 @@
 package dev.mjwatch.playback
 
 import dev.mjwatch.core.AnimeOptions
+import dev.mjwatch.core.AnimeSeason
 import dev.mjwatch.core.AnimeVoice
 import dev.mjwatch.core.SegmentKind
 import dev.mjwatch.core.SkipSegment
@@ -53,7 +54,20 @@ internal data class AnimeSelection(val tid: Int, val quality: Int) {
         ?.firstOrNull { it.id == tid && quality in it.qualities }?.let { this }
 }
 
-internal fun AnimeOptions.selection() = AnimeSelection(tid, quality)
+internal fun animeVoiceKey(profile: String, release: String): String? =
+    AnimeSeason.parse(release)?.let { "anime-voice:$profile:${it.metadataId}" }
+
+internal fun AnimeOptions.selection(previousQuality: Int? = null): AnimeSelection {
+    val available = voices.firstOrNull { it.id == tid }?.qualities.orEmpty()
+    return AnimeSelection(tid, previousQuality?.takeIf { it in available } ?: quality)
+}
+
+// A server preference wins even when unavailable on this episode. Only
+// consult a device preference on old servers or before the first sync.
+internal suspend fun AnimeOptions.withLocalVoice(localTid: Int, load: suspend (Int) -> AnimeOptions?): AnimeOptions {
+    if ((preferredTid ?: 0) > 0 || localTid <= 0 || localTid == tid || voices.none { it.id == localTid }) return this
+    return load(localTid)?.takeIf { it.tid == localTid } ?: this
+}
 
 internal fun AnimeVoice.segments(): List<SkipSegment> = buildList {
     val openingStart = openingStartMs

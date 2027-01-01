@@ -522,10 +522,12 @@ class PlaybackActivity : ComponentActivity() {
             val resumeAt = roomAtStart?.preparationPosition() ?: savedInstanceState?.getLong("position")
                 ?: if (intent.hasExtra("remotePosition")) intent.getLongExtra("remotePosition", 0)
                 else progress?.takeUnless { it.completed }?.positionMs ?: 0
+            if (anime) restoreAnimeVoice(config, animeSelection)
+            if (released) return@launch
             setMedia(uri, checkedResumePosition(uri, resumeAt))
             startedAt=System.currentTimeMillis(); player.prepare()
             player.playWhenReady = roomAtStart?.playing ?: savedInstanceState?.getBoolean("playing",true) ?: true
-            if (anime) refreshAnimeOptions()
+            if (anime && animeOptions == null) refreshAnimeOptions()
             if (roomAtStart != null) {
                 player.setPlaybackSpeed(roomAtStart.speed)
                 val api = partyApi
@@ -784,11 +786,8 @@ class PlaybackActivity : ComponentActivity() {
             previousWrite?.join()
             val progress=if(config.historyEnabled)withContext(Dispatchers.IO) {db.syncDao().resumeProgress(config.scope,releaseId,contentIdentity.ifBlank {"$releaseId|$path"})} else null
             val resumeAt = progress?.takeUnless { it.completed }?.positionMs ?: 0
-            if (anime && previousAnimeSelection != null) {
-                val options = readAnimeOptions(episode.fileId, previousAnimeSelection.tid)
-                animeSelection = previousAnimeSelection.forEpisode(options)
-                if (animeSelection != null) animeOptions = options
-            }
+            if (anime) restoreAnimeVoice(config, previousAnimeSelection)
+            if (released) return@launch
             setMedia(episode.uri, checkedResumePosition(episode.uri, resumeAt))
             startedAt=System.currentTimeMillis();player.prepare();player.play()
             if (anime && animeOptions == null) refreshAnimeOptions()
@@ -1216,11 +1215,26 @@ class PlaybackActivity : ComponentActivity() {
         displayPlaybackPanel(dialog, null, tvShadeColor = 0x61090910)
     }
 
-    private suspend fun readAnimeOptions(episode: Int, tid: Int = 0): AnimeOptions? {
+    private suspend fun restoreAnimeVoice(config: Config, previous: AnimeSelection?) {
+        val key = animeVoiceKey(config.profileKey, releaseId) ?: return
+        val preferences = getSharedPreferences("playback-preferences", MODE_PRIVATE)
+        val local = preferences.getInt(key, 0)
+        val options = readAnimeOptions(fileId, preferred = true)?.withLocalVoice(local) { tid ->
+            readAnimeOptions(fileId, tid)
+        } ?: return
+        animeOptions = options
+        animeSelection = options.selection(previous?.quality)
+        val saved = options.preferredTid ?: 0
+        if (saved > 0 && saved != local) preferences.edit().putInt(key, saved).apply()
+    }
+
+    private suspend fun readAnimeOptions(
+        episode: Int, tid: Int = 0, preferred: Boolean = false, remember: Boolean = false,
+    ): AnimeOptions? {
         val stream = animeStream ?: return null
         return withTimeoutOrNull(3_000) {
             try {
-                withContext(Dispatchers.IO) { playbackApi.animeOptions(stream.handle, episode, tid) }
+                withContext(Dispatchers.IO) { playbackApi.animeOptions(stream.handle, episode, tid, preferred, remember) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -1295,19 +1309,25 @@ class PlaybackActivity : ComponentActivity() {
     private fun selectAnimeVoice(tid: Int) {
         val active = animeSelection ?: animeOptions?.selection() ?: return
         animeVoiceJob?.cancel()
-        if (tid == active.tid) return
+        val config = playbackConfig ?: return
+        val key = animeVoiceKey(config.profileKey, releaseId) ?: return
+        val supportsPreference = animeOptions?.preferredTid != null
         val session = playbackSession
         val episode = fileId
         animeVoiceJob = scope.launch {
-            val options = readAnimeOptions(episode, tid)
+            val options = readAnimeOptions(episode, tid, remember = supportsPreference)
             if (released || session != playbackSession) return@launch
             val voice = options?.voices?.firstOrNull { it.id == tid }
             if (options == null || options.tid != tid || voice == null || options.quality !in voice.qualities) {
                 Toast.makeText(this@PlaybackActivity, appText(R.string.player_source_options_unavailable), Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val quality = active.quality.takeIf { it in voice.qualities } ?: options.quality
-            changeAnimeSelection(AnimeSelection(tid, quality), options)
+            getSharedPreferences("playback-preferences", MODE_PRIVATE).edit().putInt(key, tid).apply()
+            if (tid == active.tid) {
+                animeOptions = options
+                return@launch
+            }
+            changeAnimeSelection(options.selection(active.quality), options)
         }
     }
 

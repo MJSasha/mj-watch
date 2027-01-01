@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class AnimeStreamTest {
     private val handle = "a".repeat(43)
@@ -70,5 +71,31 @@ class AnimeStreamTest {
             openingEndMs = 90_000, endingStartMs = 1_300_000, endingEndMs = 1_299_000)
         assertEquals(listOf(SkipSegment(SegmentKind.INTRO, 10_000, 90_000)), voice.segments())
         assertTrue(voice.copy(openingStartMs = -1).segments().isEmpty())
+    }
+
+    @Test fun preferenceIsScopedToProfileAndTitleAcrossSeasons() {
+        val first = animeVoiceKey("viewer", "animetka:tmdb:tv:42:1")
+        assertEquals(first, animeVoiceKey("viewer", "animetka:tmdb:tv:42:3"))
+        assertFalse(first == animeVoiceKey("viewer", "animetka:tmdb:tv:43:1"))
+        assertFalse(first == animeVoiceKey("viewer", "animetka:tmdb:movie:42:1"))
+        assertFalse(first == animeVoiceKey("other", "animetka:tmdb:tv:42:1"))
+        assertNull(animeVoiceKey("viewer", "torrent"))
+    }
+
+    @Test fun missingResolutionDoesNotChangeTheVoice() {
+        val chosen = AnimeOptions(listOf(AnimeVoice(22, "Studio", listOf(480,360))), 22, 480)
+        assertEquals(AnimeSelection(22,480),chosen.selection(720))
+        assertEquals(AnimeSelection(22,360),chosen.selection(360))
+    }
+
+    @Test fun legacyServerRestoresOnlyAnAvailableLocalPreference() = runBlocking {
+        val voices = listOf(AnimeVoice(11,"Default",listOf(720)), AnimeVoice(22,"Chosen",listOf(480)))
+        val current = AnimeOptions(voices,11,720)
+        val chosen = AnimeOptions(voices,22,480)
+        assertEquals(chosen, current.withLocalVoice(22) { chosen })
+        assertEquals(current, current.withLocalVoice(22) { null })
+        assertEquals(current, current.withLocalVoice(99) { error("not in this episode") })
+        val remote = current.copy(preferredTid = 55)
+        assertEquals(remote, remote.withLocalVoice(22) { error("cannot replace a remote choice") })
     }
 }

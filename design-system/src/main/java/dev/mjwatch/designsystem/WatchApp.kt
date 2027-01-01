@@ -2044,6 +2044,7 @@ private const val AnimeSourceKey = "external-source-animetka"
     if (confirmationOnly) return
     detailsPath?.let { path ->
         AlertDialog(
+            modifier = Modifier.tvCardDialog(tv),
             onDismissRequest = { detailsPath = null },
             title = { Text(appText(R.string.watch_episode_file)) },
             text = { Text(path, Modifier.verticalScroll(rememberScrollState())) },
@@ -2214,7 +2215,7 @@ private fun DownloadConfirmation(
     val e=item.entry
     var menu by remember {mutableStateOf(false)}
     if(menu) {
-        AlertDialog(onDismissRequest={menu=false},title={Text(e.title)},text={Text(if(bookmarkOnly) appText(R.string.watch_remove_from_the_list) else appText(R.string.watch_your_viewing_progress_will_be_removed_the))},confirmButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),onClick={model.remove(item.records,bookmarkOnly);menu=false}) {Icon(Icons.Outlined.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text(appText(R.string.watch_delete))}},dismissButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvDialogStartFocus(tv).tvFocusRing(tv),onClick={menu=false}) {Text(appText(R.string.watch_cancel_2))}})
+        AlertDialog(modifier=Modifier.tvCardDialog(tv),onDismissRequest={menu=false},title={Text(e.title)},text={Text(if(bookmarkOnly) appText(R.string.watch_remove_from_the_list) else appText(R.string.watch_your_viewing_progress_will_be_removed_the))},confirmButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvFocusRing(tv),colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),onClick={model.remove(item.records,bookmarkOnly);menu=false}) {Icon(Icons.Outlined.DeleteOutline,null);Spacer(Modifier.width(8.dp));Text(appText(R.string.watch_delete))}},dismissButton={TextButton(modifier=Modifier.heightIn(min=48.dp).tvDialogStartFocus(tv).tvFocusRing(tv),onClick={menu=false}) {Text(appText(R.string.watch_cancel_2))}})
     }
     val p=remember(item,progress) {item.progress(progress)}
     val config=state.config

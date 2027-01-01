@@ -8,7 +8,11 @@ data class AnimeVoice(
     val openingStartMs: Long? = null, val openingEndMs: Long? = null,
     val endingStartMs: Long? = null, val endingEndMs: Long? = null,
 )
-data class AnimeOptions(val voices: List<AnimeVoice>, val tid: Int, val quality: Int)
+data class AnimeOptions(
+    val voices: List<AnimeVoice>, val tid: Int, val quality: Int,
+    // Absent on older servers. Zero means no voice has been selected yet.
+    val preferredTid: Int? = null,
+)
 
 private val animeId = Regex("animetka:(tmdb:(tv|movie):[1-9][0-9]{0,9}):([1-9][0-9]{0,2})")
 private val handleId = Regex("[A-Za-z0-9_-]{43}")
@@ -65,9 +69,17 @@ suspend fun ManagedApi.animeSource(season: AnimeSeason, episode: Int): AnimeSour
         .also { require(it.voices > 0 && it.quality in qualities) }
 }
 
-suspend fun ManagedApi.animeOptions(handle: String, fileId: Int, tid: Int = 0): AnimeOptions {
+suspend fun ManagedApi.animeOptions(
+    handle: String, fileId: Int, tid: Int = 0, preferred: Boolean = false, remember: Boolean = false,
+): AnimeOptions {
     require(handleId.matches(handle) && fileId in 1..9999 && tid >= 0)
-    val result = authorized("playback/$handle/options?file=$fileId" + if (tid > 0) "&tid=$tid" else "")
+    require((!preferred || tid == 0) && (!remember || tid > 0))
+    val selector = when {
+        tid > 0 -> "&tid=$tid"
+        preferred -> "&preferred=1"
+        else -> ""
+    }
+    val result = authorized("playback/$handle/options?file=$fileId$selector", if (remember) "PUT" else "GET")
     val voices = result.getJSONArray("voices")
     fun JSONObject.marker(key: String) = optLong(key, -1).takeIf { it >= 0 }
     val tracks = List(voices.length()) { i ->
@@ -77,8 +89,10 @@ suspend fun ManagedApi.animeOptions(handle: String, fileId: Int, tid: Int = 0): 
                 marker("endingStartMs") ?: 0L.takeIf { has("endingEndMs") }, marker("endingEndMs"))
         }
     }
-    return AnimeOptions(tracks, result.getInt("tid"), result.getInt("quality")).also { selected ->
-        require(tid == 0 || tid == selected.tid)
+    val saved = result.optInt("preferredTid", -1).takeIf { it >= 0 }
+    return AnimeOptions(tracks, result.getInt("tid"), result.getInt("quality"), saved).also { selected ->
+        require(selected.tid > 0 && (tid == 0 || tid == selected.tid))
+        require(!remember || selected.preferredTid == tid)
         require(selected.quality in tracks.single { it.id == selected.tid }.qualities)
     }
 }

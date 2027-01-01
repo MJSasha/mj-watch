@@ -330,3 +330,49 @@ func TestAnimeTVDBFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestAnimeVoiceFollowsTitleAcrossDevices(t *testing.T) {
+	f := newAnimeAPIFixture(t, animeAPIData{title: animeFixtureTitle, mapping: animeFixtureMap, candidates: "[" + animeFixtureMaterial + "]"})
+	tv, _ := sameUserDevice(t, f.server, f.token, "TV")
+	_, invite := call(t, f.server, f.token, "POST", "admin/users", map[string]string{"name": "Other"})
+	_, login := call(t, f.server, "", "POST", "auth/accept-invite", map[string]string{
+		"invite": invite["invite"].(string), "password": "correct-horse-battery", "device": "phone",
+	})
+	other := login["accessToken"].(string)
+	open := func(token, route string) string {
+		var h struct{ ID string }
+		f.request(t, "POST", route, token, 200, &h)
+		return "playback/" + h.ID + "/options?file="
+	}
+	phone := open(f.token, animeFixtureSource)
+	check := func(token, method, path string, tid, saved int) {
+		t.Helper()
+		var o struct {
+			TID       int
+			Preferred *int `json:"preferredTid"`
+		}
+		f.request(t, method, path, token, 200, &o)
+		if o.TID != tid || o.Preferred == nil || *o.Preferred != saved {
+			t.Fatalf("%s %s: active=%d, preferred=%v, want %d/%d", method, path, o.TID, o.Preferred, tid, saved)
+		}
+	}
+	check(f.token, "GET", phone+"1&preferred=1", 11, 0)
+	check(f.token, "GET", phone+"1&tid=22", 22, 0)
+	check(f.token, "PUT", phone+"1&tid=22", 22, 22)
+	reopened := open(tv, animeFixtureSource)
+	check(tv, "GET", reopened+"1&preferred=1", 22, 22)
+	// A legacy client still expects the default stream and default options.
+	check(tv, "GET", reopened+"1", 11, 22)
+	// Voice 22 lacks the following episode. Preserve the choice while using
+	// the default for that episode and for a different season of the title.
+	check(tv, "GET", reopened+"2&preferred=1", 11, 22)
+	check(tv, "GET", open(tv, "anime/tv/424242/1/1")+"1&preferred=1", 11, 22)
+	f.request(t, "PUT", phone+"2&tid=22", f.token, 404, nil)
+	f.request(t, "PUT", phone+"1", f.token, 400, nil)
+	f.request(t, "PUT", phone+"1&tid=11&preferred=1", f.token, 400, nil)
+	f.request(t, "PUT", phone+"1&tid=11", other, 404, nil)
+	check(other, "GET", open(other, animeFixtureSource)+"1&preferred=1", 11, 0)
+	check(f.token, "GET", phone+"1&preferred=1", 22, 22)
+	check(tv, "PUT", reopened+"1&tid=11", 11, 11)
+	check(f.token, "GET", phone+"1&preferred=1", 11, 11)
+}

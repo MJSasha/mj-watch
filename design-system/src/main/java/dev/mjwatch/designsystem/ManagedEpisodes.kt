@@ -313,6 +313,7 @@ private fun episodeStill(path: String, config: Config): String? =
     if (tv) menu?.let { episode ->
         val position = positions[EpisodeNumber(season, episode.number)]
         AlertDialog(
+            modifier = Modifier.tvCardDialog(tv),
             onDismissRequest = { menu = null },
             title = { Text(episode.name) },
             text = {

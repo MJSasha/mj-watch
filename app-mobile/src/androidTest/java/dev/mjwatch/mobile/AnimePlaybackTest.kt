@@ -100,6 +100,7 @@ class AnimePlaybackTest {
         assertPaused()
         device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)got it|понятно"))), 2_000)?.click()
         shot("paused-${id.substringAfterLast(':')}")
+        var selectedTid: String? = null
         if (id == "tmdb:tv:209867") {
             fun click(tag: String) {
                 ui.waitUntil(8_000) { ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
@@ -122,6 +123,8 @@ class AnimePlaybackTest {
             next.click()
             ui.waitUntil(25_000) { ui.runOnUiThread { player.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("tid") != old } }
             assertPaused()
+            selectedTid = ui.runOnUiThread { player.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("tid") }
+            Assert.assertNotNull(selectedTid)
             shot("switched")
         }
         ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
@@ -131,6 +134,7 @@ class AnimePlaybackTest {
         ui.onNodeWithTag("detail-resume").performClick()
         val resumed = playing(id)
         Assert.assertTrue(ui.runOnUiThread { resumed.currentPosition >= 50_000 })
+        Assert.assertEquals(selectedTid, ui.runOnUiThread { resumed.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("tid") })
         ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
         ui.waitUntil(10_000) { model.state.value.page == "detail" }
         control("anime/missing?enabled=1")
@@ -176,6 +180,45 @@ class AnimePlaybackTest {
         ui.waitUntil(5_000) { ui.onAllNodesWithTag("player-video").fetchSemanticsNodes().isNotEmpty() }
         shot("berserk-player")
         ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+    }
+
+    @Test fun remembersBerserkVoiceAcrossTitles() {
+        val berserk = "tmdb:tv:35935"
+        val other = "tmdb:tv:95479"
+        fun tid(player: Player) = ui.runOnUiThread {
+            player.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("tid")
+        }
+        fun close() {
+            ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+            ui.waitUntil(10_000) { model.state.value.page == "detail" && ui.runOnUiThread { activity() == null } }
+        }
+        launch(berserk, "Берсерк")
+        val player = playing(berserk)
+        val target = if (tid(player) == "933") "757" else "933"
+        val voice = if (target == "933") "Amber" else "MC Entertainment"
+        ui.runOnUiThread { player.pause() }
+        device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)got it|понятно"))), 2_000)?.click()
+        if (ui.onAllNodesWithTag("player-audio").fetchSemanticsNodes().isEmpty()) {
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+        }
+        ui.waitUntil(8_000) { ui.onAllNodesWithTag("player-audio").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("player-audio").performClick()
+        checkNotNull(device.wait(Until.findObject(By.text(voice)), 10_000)).click()
+        ui.waitUntil(25_000) { tid(player) == target && ui.runOnUiThread { player.playbackState == Player.STATE_READY } }
+        close()
+        launch(other, "Магическая битва")
+        Assert.assertNotEquals(target, tid(playing(other)))
+        close()
+        launch(berserk, "Берсерк")
+        val reopened = playing(berserk)
+        Assert.assertEquals(target, tid(reopened))
+        ui.runOnUiThread { reopened.pause() }
+        ui.waitUntil(8_000) { ui.onAllNodesWithTag("player-audio").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("player-audio").performClick()
+        checkNotNull(device.wait(Until.findObject(By.text(voice)), 10_000))
+        shot("berserk-voice-restored")
+        device.pressBack()
+        close()
     }
 
     @Test fun actualTvLoadsAndAdvances() {

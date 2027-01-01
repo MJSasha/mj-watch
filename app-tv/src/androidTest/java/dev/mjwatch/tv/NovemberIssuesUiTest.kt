@@ -74,6 +74,34 @@ class NovemberIssuesUiTest {
         val dir=File(i.targetContext.getExternalFilesDir(null),"november-issues").apply {mkdirs()}
         Assert.assertTrue(UiDevice.getInstance(i).takeScreenshot(File(dir,"$name.png")))
     }
+    @Test fun holdingOkOpensMenuBeforeReleaseAndDoesNotConfirm() {
+        val m = model()
+        val card = compose.onNodeWithText("Тест истории")
+        card.performSemanticsAction(SemanticsActions.RequestFocus)
+        card.assertIsFocused()
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val down = android.os.SystemClock.uptimeMillis()
+        fun send(action: Int, repeat: Int = 0) {
+            val event = android.view.KeyEvent(down, android.os.SystemClock.uptimeMillis(), action,
+                android.view.KeyEvent.KEYCODE_DPAD_CENTER, repeat, 0, -1, 0, 0, android.view.InputDevice.SOURCE_DPAD)
+            Assert.assertTrue(automation.injectInputEvent(event, true))
+        }
+        send(android.view.KeyEvent.ACTION_DOWN)
+        try {
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Удалить").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5000) { runCatching { compose.onNodeWithText("Отмена").assertIsFocused() }.isSuccess }
+            capture("history-held")
+            send(android.view.KeyEvent.ACTION_DOWN, 1)
+        } finally {
+            send(android.view.KeyEvent.ACTION_UP)
+        }
+        compose.onNodeWithText("Отмена").assertIsFocused()
+        Assert.assertEquals("history", m.state.value.page)
+        Assert.assertEquals(1, m.scopedLibrary.value.entries.size)
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressDPadCenter()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Отмена").fetchSemanticsNodes().isEmpty() }
+        card.assertIsDisplayed()
+    }
     @Test fun episodeAndHistoryDeletion() {
         val m=model()
         compose.onNodeWithContentDescription("Сезон 2 · Серия 3",substring=true).assertIsDisplayed()
