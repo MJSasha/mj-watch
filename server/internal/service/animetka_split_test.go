@@ -214,6 +214,15 @@ func TestAnimeSplitMashleBoundaries(t *testing.T) {
 			e.Absolute = 15
 			f.second.Episodes["1"] = e
 		}},
+		{name: "verified continuation without movie or IMDb ID", count: 24, aired: 24, end: 24, change: func(f *mashleFixture) {
+			f.second.Mappings.TMDB, f.second.Mappings.IMDb = "", ""
+		}},
+		{name: "missing IDs and absent absolute index", count: 24, aired: 24, end: 12, change: func(f *mashleFixture) {
+			f.second.Mappings.TMDB, f.second.Mappings.IMDb = "", ""
+			e := f.second.Episodes["4"]
+			e.Absolute = 0
+			f.second.Episodes["4"] = e
+		}},
 		{name: "same name wrong IMDb", count: 25, aired: 24, end: 12, change: func(f *mashleFixture) { f.second.Mappings.IMDb = "tt21209805" }},
 		{name: "same name wrong TVDB", count: 25, aired: 24, end: 12, change: func(f *mashleFixture) { f.second.Mappings.TVDB = 42 }},
 		{name: "same name wrong TMDB", count: 25, aired: 24, end: 12, change: func(f *mashleFixture) { f.second.Mappings.TMDB = "204833" }},

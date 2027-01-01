@@ -13,9 +13,9 @@ import (
 // Reduced captures with synthetic media paths. Both seasons start at s1.
 // The default playlist of 104179 is season two even when season one is requested.
 const (
-	goblinTMDB   = `{"id":67915,"name":"Гоблин","original_language":"ko","genres":[{"id":18}],"first_air_date":"2016-12-02","external_ids":{"imdb_id":"tt5994364"},"seasons":[{"season_number":0,"episode_count":3},{"season_number":1,"episode_count":16,"air_date":"2016-12-02"}],"last_episode_to_air":{"season_number":1,"episode_number":16}}`
-	goblinHit    = `{"animetka_id":104848,"title":"Демон","anime_kind":"dorama","year":2016,"episodes_total":16,"episodes_aired":16}`
-	goblinDetail = `{"id":104848,"content_type":"dorama","title":"Демон","anime_kind":"dorama","year":2016,"episodes_total":16,"episodes_aired":16,"aired_at":null,"Animes":[
+	goblinTMDB   = `{"id":67915,"name":"Гоблин","original_language":"ko","origin_country":["KR"],"original_name":"쓸쓸하고 찬란하神-도깨비","alternative_titles":{"results":[{"iso_3166_1":"US","title":"Goblin"},{"iso_3166_1":"KR","title":"Sseulsseulhago Chalranhashin-Dokkaebi"},{"iso_3166_1":"KR","title":"Dokkaebi"}]},"genres":[{"id":18}],"first_air_date":"2016-12-02","external_ids":{"imdb_id":"tt5994364"},"seasons":[{"season_number":0,"episode_count":3},{"season_number":1,"episode_count":16,"air_date":"2016-12-02"}],"last_episode_to_air":{"season_number":1,"episode_number":16}}`
+	goblinHit    = `{"animetka_id":104848,"title":"Демон","title_orig":"Dokkaebi","anime_kind":"dorama","year":2016,"episodes_total":16,"episodes_aired":16}`
+	goblinDetail = `{"id":104848,"content_type":"dorama","title":"Демон","title_orig":"Dokkaebi","anime_kind":"dorama","year":2016,"episodes_total":16,"episodes_aired":16,"aired_at":null,"Animes":[
 		{"type":"foreign-serial","material":104848,"imdb_id":"tt5994364","kodik_id":"serial-51972","translation":704,"episodes_total":16,"episodes_aired":16},
 		{"type":"foreign-serial","material":104848,"imdb_id":"tt5994364","kodik_id":"serial-13426","translation":639,"episodes_total":16,"episodes_aired":18}]}`
 	alchemyTMDB   = `{"id":135157,"name":"Алхимия душ","original_language":"ko","genres":[{"id":18}],"first_air_date":"2022-06-18","external_ids":{"imdb_id":"tt20859920"},"seasons":[{"season_number":0,"episode_count":2},{"season_number":1,"episode_count":20,"air_date":"2022-06-18"},{"season_number":2,"episode_count":10,"air_date":"2022-12-10"}],"last_episode_to_air":{"season_number":2,"episode_number":10}}`
@@ -47,12 +47,23 @@ func dramaList(sid string, tid, count int) string {
 
 func dramaFixture(t *testing.T, title, query, material, hit, detail string, lists map[string]string) animeAPIFixture {
 	t.Helper()
+	var series animeTitle
+	if err := json.Unmarshal([]byte(title), &series); err != nil {
+		t.Fatal(err)
+	}
 	f := newAnimeAPIFixture(t, animeAPIData{title: title})
 	f.server.anime.client = animeTestClient(func(r *http.Request) (*http.Response, error) {
 		q := r.URL.Query()
 		switch r.URL.Path {
 		case "/api/anime/search":
-			if q.Get("name") != query || q.Get("content_type") != "all" {
+			if q.Get("content_type") != "all" {
+				t.Fatal("wrong catalogue", q)
+			}
+			if q.Get("name") == series.Name && query != series.Name {
+				f.calls["localized"]++
+				return animeTestResponse(200, nil, "[]")
+			}
+			if q.Get("name") != query {
 				t.Fatal("wrong search", q)
 			}
 			f.calls["search"]++
@@ -75,7 +86,7 @@ func dramaFixture(t *testing.T, title, query, material, hit, detail string, list
 }
 
 func TestDoramaGoblinAliasAndSpecials(t *testing.T) {
-	f := dramaFixture(t, goblinTMDB, "Демон", "104848", goblinHit, goblinDetail, map[string]string{"": dramaList("serial-51972", 704, 16)})
+	f := dramaFixture(t, goblinTMDB, "Dokkaebi", "104848", goblinHit, goblinDetail, map[string]string{"": dramaList("serial-51972", 704, 16)})
 	const path = "anime/tv/67915/1/"
 	var queue struct {
 		ID       string
@@ -92,7 +103,7 @@ func TestDoramaGoblinAliasAndSpecials(t *testing.T) {
 		t.Fatal(options)
 	}
 	f.request(t, "GET", "playback/"+queue.ID+"/options?file=1&tid=639", f.token, 404, nil)
-	if f.calls["search"] != 1 || f.calls["detail"] != 1 || f.calls["tid="] != 1 {
+	if f.calls["localized"] != 1 || f.calls["search"] != 1 || f.calls["detail"] != 1 || f.calls["tid="] != 1 {
 		t.Fatal(f.calls)
 	}
 	for _, bad := range []string{
@@ -100,7 +111,7 @@ func TestDoramaGoblinAliasAndSpecials(t *testing.T) {
 		strings.Replace(goblinDetail, "18}", "21}", 1),
 		strings.Replace(goblinDetail, "51972", "13426", 1),
 	} {
-		g := dramaFixture(t, goblinTMDB, "Демон", "104848", goblinHit, bad, nil)
+		g := dramaFixture(t, goblinTMDB, "Dokkaebi", "104848", goblinHit, bad, nil)
 		g.request(t, "GET", path+"1", g.token, 404, nil)
 	}
 }
@@ -177,5 +188,32 @@ func TestDoramaRejectsUnprovenSeasons(t *testing.T) {
 			f := dramaFixture(t, tc.tmdb, "Алхимия душ", "104179", alchemyHit, tc.detail, map[string]string{"2166": tc.list})
 			f.request(t, "GET", "anime/tv/135157/1/"+tc.episode, f.token, 404, nil)
 		})
+	}
+}
+
+func TestDoramaAlternateTitlesAreDataDriven(t *testing.T) {
+	rename := strings.NewReplacer("Гоблин", "Тихая бухта", "Dokkaebi", "Haebyeon", "Демон", "Побережье", "tt5994364", "tt6123456", "104848", "300077", "67915", "91234")
+	title, hit, detail := rename.Replace(goblinTMDB), rename.Replace(goblinHit), rename.Replace(goblinDetail)
+	for _, query := range []string{"Тихая бухта", "Haebyeon"} {
+		f := dramaFixture(t, title, query, "300077", hit, detail, map[string]string{"": dramaList("serial-51972", 704, 16)})
+		f.request(t, "GET", "anime/tv/91234/1/1", f.token, 200, nil)
+		if f.calls["search"] != 1 || f.calls["localized"] > 1 {
+			t.Fatal(f.calls)
+		}
+	}
+	for _, status := range []int{429, 503} {
+		f := newAnimeAPIFixture(t, animeAPIData{title: title})
+		calls := 0
+		f.server.anime.client = animeTestClient(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if r.URL.Query().Get("name") != "Тихая бухта" {
+				t.Fatal("retried a failed search by alias")
+			}
+			return animeTestResponse(status, nil, "{}")
+		})
+		f.request(t, "GET", "anime/tv/91234/1/1", f.token, 404, nil)
+		if calls != 1 {
+			t.Fatal(calls)
+		}
 	}
 }

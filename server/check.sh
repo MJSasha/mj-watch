@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+python3 ../scripts/check_catalogue_rules.py
 go test -race ./...
 go vet ./...
 python3 packaging/test_install_status.py

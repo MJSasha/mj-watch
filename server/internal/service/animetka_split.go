@@ -39,8 +39,7 @@ func (s *Server) extendAnimeParts(ctx context.Context, k animeKey, t animeTitle,
 	for _, row := range rows {
 		if row.Kind == "tv" && row.ID > 0 && row.ID != prefix.material && row.Shiki > 0 && row.Shiki != ids.MAL &&
 			row.Count > 0 && row.Count <= count-prefix.last && row.Aired > 0 && row.Aired <= row.Count &&
-			row.Year >= base.Year && name != "" &&
-			(strings.HasPrefix(animeName(row.Local), name) || strings.HasPrefix(animeName(row.Title), name)) {
+			row.Year >= base.Year && name != "" && t.seriesCandidate(row) {
 			candidates = append(candidates, row)
 		}
 	}
@@ -106,7 +105,8 @@ func confirmsAnimeContinuation(previous, next *animeMap, row animeMaterial, date
 		return false
 	}
 	ids, candidate := previous.Mappings, next.Mappings
-	if candidate.MAL != row.Shiki || candidate.TMDB != ids.TMDB || candidate.TVDB != ids.TVDB || candidate.IMDb != ids.IMDb || !strings.EqualFold(candidate.Kind, "tv") {
+	if candidate.MAL != row.Shiki || candidate.TVDB != ids.TVDB || !strings.EqualFold(candidate.Kind, "tv") ||
+		candidate.TMDB != "" && candidate.TMDB != ids.TMDB || candidate.IMDb != "" && candidate.IMDb != ids.IMDb {
 		return false
 	}
 	end, start := previous.Episodes[strconv.Itoa(previous.Count)], next.Episodes["1"]
@@ -115,7 +115,8 @@ func confirmsAnimeContinuation(previous, next *animeMap, row animeMaterial, date
 	}
 	for n := 1; n <= next.Count; n++ {
 		e := next.Episodes[strconv.Itoa(n)]
-		if e.Season != start.Season || e.Number != start.Number+n-1 ||
+		if (candidate.TMDB == "" || candidate.IMDb == "") && (end.Absolute == 0 || e.Absolute == 0) ||
+			e.Season != start.Season || e.Number != start.Number+n-1 ||
 			end.Absolute > 0 && e.Absolute > 0 && e.Absolute != end.Absolute+n {
 			return false
 		}

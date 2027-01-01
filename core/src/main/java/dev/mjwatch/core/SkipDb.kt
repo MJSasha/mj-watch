@@ -93,10 +93,8 @@ private suspend fun loadAnimeSkipSegments(
 internal fun animeSkipId(catalogue: JSONObject, tmdb: String, imdb: String, season: Int, episode: Int): Int? {
     val mappings = catalogue.optJSONObject("mappings") ?: return null
     if (mappings.optString("themoviedb_id") != tmdb || mappings.optString("imdb_id") != imdb) return null
-    // ani.zip gives the Black Clover Jump Festa OVA the TV show's IMDb and TMDB IDs.
-    // Correct only this collision, within the verified episode range of the TV entry.
-    if (tmdb == "73223" && imdb == "tt7441658" && mappings.optInt("mal_id") == 33950 &&
-        mappings.optString("type") == "OVA" && season == 1 && episode in 1..170) return 34572
+    // A special can share the series IDs. Require the actual TV mapping.
+    if (!mappings.optString("type", "TV").equals("TV", ignoreCase = true)) return null
     val marker = catalogue.optJSONObject("episodes")?.optJSONObject(episode.toString()) ?: return null
     if (marker.optInt("seasonNumber") != season || marker.optInt("episodeNumber") != episode) return null
     return mappings.optInt("mal_id").takeIf { it > 0 }

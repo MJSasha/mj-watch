@@ -179,8 +179,8 @@ class ManagedProviderTest {
                 "outro":{"start_ms":1298900,"end_ms":1388800,"match":"exact","confidence":1}
             }}"""))
             server.enqueue(MockResponse().setBody("""{"mappings":{
-                "mal_id":33950,"type":"OVA","imdb_id":"tt7441658","themoviedb_id":"73223"
-            }}"""))
+                "mal_id":34572,"type":"TV","imdb_id":"tt7441658","themoviedb_id":"73223"
+            },"episodes":{"6":{"seasonNumber":1,"episodeNumber":6}}}"""))
             server.enqueue(MockResponse().setBody("""{"found":true,"results":[
                 {"skipType":"recap","episodeLength":1433.766,"interval":{"startTime":5.097,"endTime":123}},
                 {"skipType":"op","episodeLength":1435,"interval":{"startTime":124,"endTime":214}}

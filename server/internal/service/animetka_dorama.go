@@ -3,14 +3,9 @@ package service
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 )
-
-// Search once, even when the two catalogues use different Russian names.
-// A search hint never replaces the live identity and season checks below.
-var doramaSearchNames = map[string]string{
-	"tt5994364": "Демон", // Гоблин (Dokkaebi)
-}
 
 type doramaDetail struct {
 	animeMaterial
@@ -93,11 +88,7 @@ func (s *Server) doramaParts(ctx context.Context, k animeKey, t animeTitle) ([]a
 			last = min(last, aired.Episode)
 		}
 	}
-	query := doramaSearchNames[t.External.IMDb]
-	if query == "" {
-		query = t.Name
-	}
-	name := animeName(query)
+	names := t.catalogueNames()
 	first, total := t.doramaPair()
 	matches := func(m animeMaterial) bool {
 		combined := total > 0 && m.Count == total && m.Year == animeYear(t.Date) && m.Aired == total
@@ -106,14 +97,19 @@ func (s *Server) doramaParts(ctx context.Context, k animeKey, t animeTitle) ([]a
 		}
 		for _, title := range []string{m.Title, m.Local} {
 			key := animeName(title)
-			if key == name || !combined && k.season > 1 && key == name+strconv.Itoa(k.season)+"сезон" {
+			if names.aliases[key] {
 				return true
 			}
+			if !combined && k.season > 1 {
+				if base, ok := strings.CutSuffix(key, strconv.Itoa(k.season)+"сезон"); ok && names.aliases[base] {
+					return true
+				}
+			}
 		}
-		return animeName(m.Original) != "" && animeName(m.Original) == animeName(t.OriginalName)
+		return names.aliases[animeName(m.Original)]
 	}
 	var hit animeMaterial
-	for _, row := range s.animeSearch(ctx, query) {
+	for _, row := range s.catalogueSearch(ctx, names, matches) {
 		if row.ID <= 0 || !matches(row) {
 			continue
 		}

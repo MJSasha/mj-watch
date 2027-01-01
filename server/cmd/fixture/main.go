@@ -31,7 +31,7 @@ func (t fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if os.Getenv("MJWATCH_FIXTURE_ANIME") == "1" && r.URL.Host == "api.themoviedb.org" {
 		body := `{}`
 		if r.URL.Path == "/3/tv/209867" {
-			body = `{"id":209867,"name":"Провожающая в последний путь Фрирен","original_name":"葬送のフリーレン","original_language":"ja","first_air_date":"2023-09-29","genres":[{"id":16}],"external_ids":{"imdb_id":"tt22248376"},"seasons":[{"season_number":1,"episode_count":28},{"season_number":2,"episode_count":10}]}`
+			body = `{"id":209867,"name":"Провожающая в последний путь Фрирен","original_name":"葬送のフリーレン","original_language":"ja","first_air_date":"2023-09-29","genres":[{"id":16}],"external_ids":{"imdb_id":"tt22248376","tvdb_id":424536},"seasons":[{"season_number":1,"episode_count":28},{"season_number":2,"episode_count":10,"air_date":"2026-01-16"}]}`
 		} else if r.URL.Path == "/3/tv/204832" {
 			body = `{"id":204832,"name":"Магия и мускулы","original_name":"マッシュル-MASHLE-","original_language":"ja","first_air_date":"2023-04-08","genres":[{"id":16}],"external_ids":{"imdb_id":"tt21209804","tvdb_id":421737},"seasons":[{"season_number":1,"episode_count":25,"air_date":"2023-04-08"}],"last_episode_to_air":{"season_number":1,"episode_number":24}}`
 		} else if r.URL.Path == "/3/tv/204832/season/1" {

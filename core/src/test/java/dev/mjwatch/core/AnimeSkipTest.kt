@@ -23,13 +23,13 @@ class AnimeSkipTest {
             trimOverlappingSegments(listOf(intro, recap)))
     }
 
-    @Test fun blackCloverOvaCollisionIsLimitedToTheOriginalTvRun() {
+    @Test fun rejectsOvaEvenWhenSeriesIdsMatch() {
         val ova = JSONObject("""{
             "mappings":{"mal_id":33950,"type":"OVA","imdb_id":"tt7441658","themoviedb_id":"73223"},
-            "episodes":{"1":{"seasonNumber":0,"episodeNumber":1}}
+            "episodes":{"1":{"seasonNumber":1,"episodeNumber":1}}
         }""")
         for (episode in listOf(1, 6, 170)) {
-            assertEquals(34572, animeSkipId(ova, "73223", "tt7441658", 1, episode))
+            assertNull(animeSkipId(ova, "73223", "tt7441658", 1, episode))
         }
         assertNull(animeSkipId(ova, "73223", "tt7441658", 1, 171))
         assertNull(animeSkipId(ova, "73223", "tt7441658", 2, 6))

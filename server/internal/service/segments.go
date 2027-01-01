@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -66,6 +67,24 @@ func (s *Server) segments(w http.ResponseWriter, r *http.Request, path string, i
 	if resp.StatusCode != http.StatusOK || err != nil || int64(len(body)) > limit || json.Unmarshal(body, &result) != nil || result == nil {
 		fail(w, 502, "segments_unavailable")
 		return
+	}
+	if match := animeMappings.FindStringSubmatch(path); match != nil {
+		var mapping animeMap
+		if json.Unmarshal(body, &mapping) == nil && strings.EqualFold(mapping.Mappings.Kind, "OVA") {
+			ids := mapping.Mappings
+			id, err := strconv.Atoi(ids.TMDB)
+			if err == nil && id > 0 && strconv.Itoa(id) == ids.TMDB && ids.IMDb == match[1] {
+				t, ok := s.animeTitle(ctx, animeKey{"tv", ids.TMDB, 1})
+				if ok && t.animated() {
+					if tv, err := s.tvInsteadOfSpecial(ctx, t, &mapping); err == nil {
+						respond(w, 200, tv)
+						return
+					}
+				}
+			}
+			respond(w, 200, map[string]any{})
+			return
+		}
 	}
 	respond(w, 200, result)
 }

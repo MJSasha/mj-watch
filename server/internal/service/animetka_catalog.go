@@ -148,13 +148,20 @@ func (s *Server) animeJSON(ctx context.Context, target string, refresh bool, out
 type animeTitle struct {
 	ID            int
 	Title, Name   string
-	OriginalTitle string `json:"original_title"`
-	OriginalName  string `json:"original_name"`
-	Language      string `json:"original_language"`
-	Date          string `json:"first_air_date"`
-	Released      string `json:"release_date"`
-	Genres        []struct{ ID int }
-	External      struct {
+	OriginalTitle string   `json:"original_title"`
+	OriginalName  string   `json:"original_name"`
+	Language      string   `json:"original_language"`
+	Origin        []string `json:"origin_country"`
+	Alternatives  struct {
+		Results []struct {
+			Country string `json:"iso_3166_1"`
+			Title   string
+		}
+	} `json:"alternative_titles"`
+	Date     string `json:"first_air_date"`
+	Released string `json:"release_date"`
+	Genres   []struct{ ID int }
+	External struct {
 		IMDb string `json:"imdb_id"`
 		TVDB int    `json:"tvdb_id"`
 	} `json:"external_ids"`
@@ -195,7 +202,11 @@ func (s *Server) animeTitle(ctx context.Context, k animeKey) (animeTitle, bool) 
 		}
 		s.tmdbMu.Lock()
 		defer s.tmdbMu.Unlock()
-		data, _, _, err := s.tmdbRequest(ctx, path, url.Values{"language": {"ru-RU"}, "append_to_response": {"external_ids"}}, credential)
+		include := "external_ids"
+		if k.kind == "tv" {
+			include += ",alternative_titles"
+		}
+		data, _, _, err := s.tmdbRequest(ctx, path, url.Values{"language": {"ru-RU"}, "append_to_response": {include}}, credential)
 		if err != nil {
 			return nil
 		}
@@ -262,14 +273,18 @@ type animeMap struct {
 		TMDB string `json:"themoviedb_id"`
 		IMDb string `json:"imdb_id"`
 		Kind string `json:"type"`
-	}
+	} `json:"mappings"`
+	Specials int `json:"specialCount"`
 	Count    int `json:"episodeCount"`
 	Episodes map[string]struct {
-		Absolute int    `json:"absoluteEpisodeNumber"`
-		Season   int    `json:"seasonNumber"`
-		Number   int    `json:"episodeNumber"`
-		Date     string `json:"airDate"`
-	}
+		Absolute int `json:"absoluteEpisodeNumber"`
+		Season   int `json:"seasonNumber"`
+		Number   int `json:"episodeNumber"`
+		// ani.zip can send both dates. Bind both spellings explicitly so
+		// Go's case-insensitive decoder cannot overwrite the TVDB date.
+		Date      string `json:"airDate"`
+		AniDBDate string `json:"airdate,omitempty"`
+	} `json:"episodes"`
 }
 
 type animePart struct {
@@ -279,36 +294,13 @@ type animePart struct {
 
 func (p animePart) local(episode int) int { return episode - p.first + 1 + p.offset }
 
-// Split broadcasts, sequels without per-season IMDb links, and the TV/OVA
-// collision have independently verified bindings. Recheck live material facts
-// before use. Never infer a sequel from a suffix or the previous season.
-type animeBinding struct {
-	imdb                                              string
-	debut, season, first, last, material, shiki, year int
-	kind, original                                    string
-}
-
-var animeBindings = map[string][]animeBinding{
-	"209867": {{"tt22248376", 2023, 2, 1, 10, 23775, 59978, 2026, "tv", "Sousou no Frieren (2026)"}},
-	"95479":  {{"tt12343534", 2020, 2, 1, 23, 2989, 51009, 2023, "tv", "Jujutsu Kaisen (2023)"}, {"tt12343534", 2020, 3, 1, 12, 21415, 57658, 2026, "tv", "Jujutsu Kaisen: Shimetsu Kaiyuu - Zenpen"}},
-	"1429": {
-		{"tt2560140", 2013, 3, 1, 12, 5142, 35760, 2018, "tv", "Shingeki no Kyojin Season 3"},
-		{"tt2560140", 2013, 3, 13, 22, 5141, 38524, 2019, "tv", "Shingeki no Kyojin Season 3 (2019)"},
-		{"tt2560140", 2013, 4, 1, 16, 4342, 40028, 2020, "tv", "Shingeki no Kyojin: The Final Season"},
-		{"tt2560140", 2013, 4, 17, 28, 4341, 48583, 2022, "tv", "Shingeki no Kyojin: The Final Season (2022)"},
-		{"tt2560140", 2013, 4, 29, 30, 3129, 51535, 2023, "tv_special", "Shingeki no Kyojin: The Final Season (2023)"},
-	},
-	"85937": {{"tt9335498", 2019, 2, 1, 7, 4264, 49926, 2021, "tv", "Kimetsu no Yaiba: Mugen Ressha Hen"}, {"tt9335498", 2019, 3, 1, 11, 4220, 47778, 2021, "tv", "Kimetsu no Yaiba: Yuukaku Hen"}},
-	"73223": {{"tt7441658", 2017, 1, 1, 170, 4941, 34572, 2017, "tv", "Black Clover"}},
-}
-
 const animeAPI = "https://animetka.com/api/anime/"
 
 func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]animePart, error) {
 	var seasonDate string
-	count, year, name, original := 1, animeYear(t.Released), t.Title, t.OriginalTitle
+	count, year := 1, animeYear(t.Released)
 	if k.kind == "tv" {
-		count, year, name, original = 0, animeYear(t.Date), t.Name, t.OriginalName
+		count, year = 0, animeYear(t.Date)
 		for _, season := range t.Seasons {
 			if season.Number == k.season {
 				count = season.Count
@@ -317,30 +309,11 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 		}
 	} else if k.season != 1 {
 		return nil, errNoAnime
+	} else {
+		t.Name, t.OriginalName = t.Title, t.OriginalTitle
 	}
 	if year < 1900 || count <= 0 || count > 9999 {
 		return nil, errNoAnime
-	}
-	if k.kind == "tv" {
-		var parts []animePart
-		for _, b := range animeBindings[k.id] {
-			// The final TV specials are only equivalent to two full-length
-			// episodes, not a re-cut with a different number of chapters.
-			if b.season != k.season || b.first > count || (b.kind == "tv_special" && b.last != count) {
-				continue
-			}
-			if b.imdb != t.External.IMDb || b.debut != year || (b.first == 1 && seasonDate != "" && animeYear(seasonDate) != b.year) {
-				return nil, errNoAnime
-			}
-			var d animeMaterial
-			if !s.animeJSON(ctx, animeAPI+strconv.Itoa(b.material), false, &d) || d.DetailID != b.material || d.Shiki != b.shiki || d.Year != b.year || d.Kind != b.kind || d.Original != b.original || d.Count != b.last-b.first+1 {
-				return nil, errNoAnime
-			}
-			parts = append(parts, animePart{material: b.material, first: b.first, last: min(count, b.last)})
-		}
-		if len(parts) > 0 {
-			return parts, nil
-		}
 	}
 	// The ani.zip MAL value is a candidate, not a Shikimori identifier.
 	// Independently check names, origin, year, type, count and episode coordinates.
@@ -351,7 +324,7 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 	m := mapping.Mappings
 	offset := 0
 	mappedCount := count
-	continuous := continuousEdition(k, m.MAL, year)
+	continuous := false
 	if k.kind == "tv" {
 		previous := make(map[int]bool)
 		for _, season := range t.Seasons {
@@ -367,39 +340,40 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 			return nil, errNoAnime
 		}
 		mappedCount = min(count, mapping.Count-offset)
+		// Different season boundaries are safe only when the entire requested
+		// range has a confirmed absolute order and the series IDs agree.
+		continuous = mappedCount == count && m.TVDB > 0 && mapping.covers(k.season, count, offset, true, false)
 		if mappedCount < count {
 			if k.season > 1 && seasonDate != "" && m.TVDB > 0 {
-				if parts, err := s.separateAnimeSeason(ctx, k, t, seasonDate, count, m.TVDB); err == nil {
+				if parts, err := s.separateAnimeSeason(ctx, k, t, seasonDate, count, offset, m.TVDB); err == nil {
 					return parts, nil
 				}
 			}
-			if continuous || mappedCount < 1 || !mapping.covers(k.season, mappedCount, offset, false, false) {
+			if mappedCount < 1 || !mapping.covers(k.season, mappedCount, offset, false, false) {
 				return nil, errNoAnime
 			}
 		}
-		if mappedCount == count && !mapping.covers(k.season, count, offset, continuous, m.IMDb != "" && t.External.IMDb != "") {
+		if mappedCount == count && !continuous && !mapping.covers(k.season, count, offset, false, m.IMDb != "" && t.External.IMDb != "") {
 			return nil, errNoAnime
 		}
 	} else if mapping.Count != 1 {
 		return nil, errNoAnime
 	}
-	rows := s.animeSearch(ctx, name)
+	names := t.catalogueNames()
+	rows := s.catalogueSearch(ctx, names, func(r animeMaterial) bool {
+		return r.Kind == k.kind && r.Shiki == m.MAL
+	})
 	var found animeMaterial
 	for _, r := range rows {
 		if r.ID <= 0 || r.Year != year || r.Kind != k.kind || r.Shiki != m.MAL || r.Count < offset+1 || r.Count > mapping.Count+1 {
 			continue
 		}
-		// Steins;Gate includes an extra OVA after the 24 TV episodes.
-		extraOVA := k.id == "42509" && m.MAL == 9253 && r.Count == 25 && mapping.Count == 24
-		if r.Count != mapping.Count && !extraOVA && !continuous {
+		// A trailing special must not enlarge the regular episode range.
+		extra := k.kind == "tv" && mapping.Specials > 0 && r.Count == mapping.Count+1 && offset+count == mapping.Count
+		if r.Count != mapping.Count && !extra && !(continuous && r.Count >= offset+count && r.Count < mapping.Count) {
 			continue
 		}
-		matches := animeName(r.Local) == animeName(name) || animeName(r.Title) == animeName(name)
-		for _, jp := range r.Japanese {
-			if original != "" && animeName(jp) == animeName(original) {
-				matches = true
-			}
-		}
+		matches := names.matches(r)
 		if !matches || found.ID != 0 {
 			return nil, errNoAnime
 		}
@@ -425,8 +399,14 @@ func (m animeMap) covers(season, count, offset int, continuous, allowMissingCoor
 			return false
 		}
 		if continuous {
-			if e.Absolute != offset+n {
+			if e.Absolute != offset+n || e.Number < 1 || e.Season < 1 {
 				return false
+			}
+			if n > 1 {
+				prev := m.Episodes[strconv.Itoa(offset+n-1)]
+				if !(e.Season == prev.Season && e.Number == prev.Number+1 || e.Season == prev.Season+1 && e.Number == 1) {
+					return false
+				}
 			}
 		} else {
 			if allowMissingCoordinates && e.Season == 0 && e.Number == 0 {
@@ -447,16 +427,6 @@ const animeMappingURL = "https://api.ani.zip/mappings?"
 // TVDB in that case, and never fall back after an explicit ID conflict.
 func (s *Server) animeMapping(ctx context.Context, k animeKey, t animeTitle) (*animeMap, error) {
 	imdb, tvdb := t.External.IMDb, t.External.TVDB
-	// Older TMDB snapshots can lack tvdb_id. Only use verified pairs of
-	// TMDB and IMDb IDs for these two shows, never override a supplied ID.
-	if k.kind == "tv" && tvdb == 0 {
-		switch {
-		case k.id == "35935" && imdb == "tt0318871":
-			tvdb = 73752
-		case k.id == "46260" && imdb == "tt0409591":
-			tvdb = 78857
-		}
-	}
 	var mapping *animeMap
 	if imdb != "" && !s.animeJSON(ctx, animeMappingURL+"imdb_id="+imdb, false, &mapping) {
 		return nil, errNoAnime
@@ -471,7 +441,7 @@ func (s *Server) animeMapping(ctx context.Context, k animeKey, t animeTitle) (*a
 		}
 	}
 	m := mapping.Mappings
-	if m.TMDB != k.id || m.MAL < 1 || strings.ToLower(m.Kind) != k.kind || mapping.Count < 1 {
+	if m.TMDB != k.id || m.MAL < 1 || mapping.Count < 1 {
 		return nil, errNoAnime
 	}
 	if imdb != "" && m.IMDb != "" && imdb != m.IMDb {
@@ -483,11 +453,13 @@ func (s *Server) animeMapping(ctx context.Context, k animeKey, t animeTitle) (*a
 	if (fallback || imdb == "" || m.IMDb == "") && (k.kind != "tv" || tvdb <= 0 || m.TVDB != tvdb) {
 		return nil, errNoAnime
 	}
+	if k.kind == "tv" && strings.EqualFold(m.Kind, "OVA") {
+		return s.tvInsteadOfSpecial(ctx, t, mapping)
+	}
+	if !strings.EqualFold(m.Kind, k.kind) {
+		return nil, errNoAnime
+	}
 	return mapping, nil
-}
-
-func continuousEdition(k animeKey, mal, year int) bool {
-	return (k.id == "46260" && mal == 20 && year == 2002) || (k.id == "37854" && mal == 21 && year == 1999) || (k.id == "31910" && mal == 1735 && year == 2007)
 }
 
 func (s *Server) animeSearch(ctx context.Context, name string) []animeMaterial {
@@ -498,47 +470,4 @@ func (s *Server) animeSearch(ctx context.Context, name string) []animeMaterial {
 	}
 
 	return rows
-}
-
-// A second catalogue entry may be a sequel, a remake or a recap. Require
-// independent series IDs, season premiere date, title and a complete coordinate
-// map. A second matching material makes the entire binding ambiguous.
-func (s *Server) separateAnimeSeason(ctx context.Context, k animeKey, t animeTitle, date string, count, tvdb int) ([]animePart, error) {
-	var parts []animePart
-	checked := 0
-	for _, candidate := range s.animeSearch(ctx, t.Name) {
-		if candidate.Kind != "tv" || candidate.Year != animeYear(date) || candidate.Count != count || candidate.ID < 1 || candidate.Shiki < 1 {
-			continue
-		}
-		if !strings.HasPrefix(animeName(candidate.Local), animeName(t.Name)) && !strings.HasPrefix(animeName(candidate.Title), animeName(t.Name)) {
-			continue
-		}
-		checked++
-		if checked > 4 {
-			return nil, errNoAnime
-		}
-		var m animeMap
-		if !s.animeJSON(ctx, animeMappingURL+"mal_id="+strconv.Itoa(candidate.Shiki), false, &m) {
-			return nil, errNoAnime
-		}
-		ids := m.Mappings
-		if ids.MAL != candidate.Shiki || ids.TMDB != k.id || ids.IMDb != t.External.IMDb || ids.TVDB != tvdb || ids.Kind != "TV" || m.Count != count || m.Episodes["1"].Date != date {
-			continue
-		}
-		complete := true
-		for n := 1; n <= count; n++ {
-			e := m.Episodes[strconv.Itoa(n)]
-			if e.Season != k.season || e.Number != n {
-				complete = false
-				break
-			}
-		}
-		if complete {
-			parts = append(parts, animePart{material: candidate.ID, first: 1, last: count})
-		}
-	}
-	if len(parts) != 1 {
-		return nil, errNoAnime
-	}
-	return parts, nil
 }

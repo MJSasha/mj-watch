@@ -86,8 +86,8 @@ func newAnimeAPIFixture(t *testing.T, data animeAPIData) animeAPIFixture {
 		switch r.URL.Host + r.URL.Path {
 		case fmt.Sprintf("api.themoviedb.org/3/tv/%d", title.ID):
 			checkUpstream(r, "Bearer "+animeFixtureTMDBSecret)
-			if r.URL.Query().Get("append_to_response") != "external_ids" {
-				t.Error("TMDB title lookup omitted external IDs")
+			if r.URL.Query().Get("append_to_response") != "external_ids,alternative_titles" {
+				t.Error("TMDB title lookup omitted external IDs or alternative titles")
 			}
 			return animeTestResponse(200, nil, data.title)
 		case "api.ani.zip/mappings":

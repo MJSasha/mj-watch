@@ -69,18 +69,8 @@ func TestAnimeLiveMatrix(t *testing.T) {
 			k := animeKey{kind, strconv.Itoa(c.id), max(1, c.season)}
 			item := animeTitle{ID: c.id, Name: c.title, Title: c.title, Date: strconv.Itoa(c.year), Released: strconv.Itoa(c.year)}
 			item.External.IMDb = c.imdb
-			if c.id == 46260 {
-				item.External.TVDB = 78857
-			}
 			item.OriginalTitle = map[int]string{810693: "劇場版 呪術廻戦 0", 635302: "劇場版 鬼滅の刃 無限列車編"}[c.id]
-			item.Seasons = append(item.Seasons, animeSeason{Number: k.season, Count: c.count})
-			if c.id == 37854 && c.season == 2 {
-				item.Seasons = append(item.Seasons, animeSeason{Number: 1, Count: 61})
-			}
-			if c.id == 67075 {
-				item.Seasons[0].Date = "2019-01-07"
-				item.Seasons = append(item.Seasons, animeSeason{Number: 1, Count: 12})
-			}
+			editionSeasonFacts(&item, k.season, c.count)
 			parts, err := s.animeParts(ctx, k, item)
 			t.Logf("expected %v got %v", c.expected, parts)
 			if c.expected == nil {
