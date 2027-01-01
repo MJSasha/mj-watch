@@ -4,6 +4,7 @@ android {
  compileSdk = 36
  sourceSets.getByName("androidTest") {
   java.srcDir(rootProject.file("testing/managed/java"))
+  java.srcDir(rootProject.file("testing/managed/ui"))
   assets.srcDir(rootProject.file("testing/managed/assets"))
  }
  defaultConfig { minSdk = 26; applicationId = "dev.mjwatch.tv"; targetSdk = 36; versionCode = providers.gradleProperty("mjwatchVersionCode").get().toInt(); versionName = providers.gradleProperty("mjwatchVersionName").get(); testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; }
