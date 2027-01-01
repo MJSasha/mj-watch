@@ -9,6 +9,7 @@ import dev.mjwatch.core.*
 import dev.mjwatch.playback.PlaybackActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -511,6 +512,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     fun metadata(item:Metadata,focusKey:String=item.id,cache:Boolean=true,record:Boolean=true) {
         rememberTvSearch(focusKey)
+        sourcePosition=null
         detailOrigin=null
         cancel();update {it.copy(selectedMetadata=item,selected=null,episodeTargetId=null,episodeDownload=false,remotePlayback=false,downloadSelection=false,resumePath=null,releaseSeason=null,releaseEpisode=null,page="detail",originPage=if(it.page in setOf("home","search","library","history")||LibrarySection.fromRoute(it.page)!=null) it.page else it.originPage,focusKey=focusKey,handle=null)}
         val c=state.value.config
@@ -617,6 +619,20 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     }
     fun resume(saved:Progress,onTv:Boolean=false,nextEpisode:Boolean=false) {
         detailOrigin=null
+        val anime = saved.animeSeason()
+        if (anime != null) {
+            val current = state.value
+            if (current.busy || !current.config.historyEnabled) return
+            val title = current.selectedMetadata?.takeIf { it.id == anime.metadataId }
+                ?: Metadata(anime.metadataId, library.value.firstOrNull { it.id == saved.releaseId }?.title ?: "Animetka",
+                    null, null, if (anime.movie) "movie" else "tv", animation = true, originalLanguage = "ja")
+            val endOfSeason = nextEpisode && title.seasonPosters.any {
+                it.number == anime.season && it.episodeCount == saved.fileId
+            } && title.seasonPosters.any { it.number == anime.season + 1 }
+            startAnime(title, if (endOfSeason) anime.season + 1 else anime.season,
+                if (endOfSeason) 1 else saved.fileId + if (nextEpisode) 1 else 0, onTv, true)
+            return
+        }
         if(onTv&&(!remote.value.canLaunch||remote.value.profileKey!=state.value.config.profileKey))return
         android.util.Log.d("MJWatch","Resume requested")
         if(state.value.busy) return
@@ -723,10 +739,103 @@ class WatchModel(app:Application): AndroidViewModel(app) {
 
     private data class AutomaticPlayback(
         val config: Config, val title: Metadata?, val release: Release?, val season: Int?, val episode: Int?,
-        val tv: Pair<String, String>?, val download: Boolean = false,
+        val tv: Pair<String, String>?, val download: Boolean = false, val animeOnly: Boolean = false,
     )
     private var automaticPlayback: AutomaticPlayback? = null
     internal val isAutomaticPreparation get() = automaticPlayback != null
+
+    private data class AnimeLookup(val config: Config, val route: String)
+    private val animeCache = object : LinkedHashMap<AnimeLookup, Pair<Long, AnimeSource?>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AnimeLookup, Pair<Long, AnimeSource?>>?) = size > 24
+    }
+
+    private val animeLookups = mutableMapOf<AnimeLookup, Deferred<AnimeSource?>>()
+
+    internal suspend fun animeSource(item: Metadata, season: Int = 1, episode: Int = 1): AnimeSource? {
+        val c = state.value.config
+        if (!c.historyEnabled || !item.animation || item.originalLanguage != "ja" || season !in 1..99 ||
+            episode !in 1..9999 || !item.id.matches(Regex("tmdb:(tv|movie):[1-9][0-9]{0,9}"))) return null
+        val title = AnimeSeason(item.id, season)
+        if (title.movie && (season != 1 || episode != 1)) return null
+        val key = AnimeLookup(c, title.route(episode))
+        // A tap removes the details composable. Keep its in-flight lookup alive
+        // for quick play, coalescing the menu, tab and hero requests.
+        val lookup = synchronized(animeCache) {
+            animeCache[key]?.let { (expires, source) -> if (expires > android.os.SystemClock.elapsedRealtime()) return source }
+            animeLookups.getOrPut(key) {
+                viewModelScope.async(Dispatchers.IO) {
+                    val result = try {
+                        ManagedApi(c, secrets).animeSource(title, episode)
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    synchronized(animeCache) {
+                        animeLookups.remove(key)
+                        val ttl = if (result == null) 5_000L else 120_000L
+                        animeCache[key] = (android.os.SystemClock.elapsedRealtime() + ttl) to result
+                    }
+                    result
+                }
+            }
+        }
+        return lookup.await()
+    }
+
+    internal fun playAnime(item: Metadata, source: AnimeSource, onTv: Boolean = false, fromDetailTab: Boolean = false) =
+        startAnime(item, source.season, source.episode, onTv, fromDetailTab)
+
+    private fun startAnime(item: Metadata, season: Int, episode: Int, onTv: Boolean, fromDetailTab: Boolean) {
+        val current = state.value
+        if (!current.config.historyEnabled) return
+        val target = if (onTv) remote.value.takeIf { it.canLaunch && it.profileKey == current.config.profileKey }
+            ?.target?.let { it.id to it.instance } ?: return else null
+        detailOrigin = DetailOrigin(current.selected.takeIf { fromDetailTab }, current.focusKey)
+        startAutomaticPlayback(AutomaticPlayback(current.config, item, null, season, episode, target, animeOnly = true))
+    }
+
+    internal val animePreparation get() = automaticPlayback?.animeOnly == true
+
+    private data class SourcePosition(val profile: String, val season: AnimeSeason, val episode: Int, val position: Long)
+    private var sourcePosition: SourcePosition? = null
+
+    internal fun alternatePosition(file: TorrentFile, season: Int?): Long? {
+        val saved = sourcePosition ?: return null
+        val s = state.value
+        val number = episodeNumber(file.path)
+        if (s.config.profileKey != saved.profile || s.selectedMetadata?.id != saved.season.metadataId) return null
+        if (!saved.season.movie && (number.episode != saved.episode || (number.season ?: season) != saved.season.season)) return null
+        return saved.position.takeIf { it > 0 }
+    }
+
+    internal fun tvAnimeSources(request: dev.mjwatch.playback.RemoteReceiver.SourceRequest) {
+        val series = AnimeSeason.parse(request.releaseId) ?: return
+        val item = Metadata(series.metadataId, request.title, null, null, if (series.movie) "movie" else "tv",
+            animation = true, originalLanguage = "ja")
+        metadata(item, cache = false, record = false)
+        update { it.copy(releaseSeason = series.season) }
+        otherAnimeSources(request.episode, request.position)
+    }
+
+    internal fun otherAnimeSources(fileId: Int = 0, position: Long = 0) {
+        val current = state.value
+        val title = current.selectedMetadata ?: return
+        val season = current.releaseSeason ?: 1
+        val episode = fileId.takeIf { it > 0 } ?: current.releaseEpisode ?: 1
+        playerClosed()
+        sourcePosition = SourcePosition(current.config.profileKey, AnimeSeason(title.id, season), episode, position)
+        if (title.kind == "tv") findSeriesReleases(title, season, episode) else findReleases()
+    }
+
+    private suspend fun prepareAnime(request: AutomaticPlayback, item: Metadata): TorrentHandle? {
+        if (request.tv != null && remote.value.target?.video?.supportsAnime != true) return null
+        val season = AnimeSeason(item.id, request.season ?: 1)
+        val episode = request.episode ?: 1
+        if (!request.animeOnly && animeSource(item, season.season, episode) == null) return null
+        return try {
+            withContext(Dispatchers.IO) {
+                ManagedApi(request.config, secrets).authorized(season.route(episode), "POST")
+                    .animeHandle(season.releaseId).also { handle -> require(handle.files.any { it.serverFileId == episode }) }
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    }
 
     internal fun watchAutomatically(
         title: Metadata?, release: Release? = null, season: Int? = null, episode: Int? = null, onTv: Boolean = false,
@@ -758,7 +867,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         val config = request.config
         val target = request.tv
         val title = request.title
-        val search = title != null && !config.demo
+        val search = title != null && !config.demo && !request.animeOnly
         update { it.copy(page = "preparing", busy = true, message = "", handle = null, automaticFileId = null,
             selectedMetadata = title, releaseSeason = request.season, releaseEpisode = request.episode,
             resumePath = null, resumeNext = false, remotePlayback = target != null, downloadSelection = request.download,
@@ -767,18 +876,51 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         work = viewModelScope.launch {
             try {
                 val (repository, gateway) = repositories(config)
-                val result = if (search && title != null) withTimeout(90_000) {
-                    withContext(Dispatchers.IO) {
-                        val fetch = releasePage(repository)
-                        val mode = if (config.releaseSearchMode == ReleaseSearchMode.Strict) ReleaseSearchMode.Strict
-                            else ReleaseSearchMode.Balanced
-                        var pages = TitleReleaseSearch.start(title, mode, includeBroadMovieSearch = true, fetch = fetch)
-                        while (pages.result.more) pages = pages.loadMore(fetch, continueAfterFailure = true)
-                        pages.result
+                val anime = title?.takeIf { !request.download && !config.demo &&
+                    (request.animeOnly || it.animation && it.originalLanguage == "ja") }?.let {
+                    async { prepareAnime(request, it) }
+                }
+                val torrents = async {
+                    if (search) withTimeout(90_000) {
+                        withContext(Dispatchers.IO) {
+                            val fetch = releasePage(repository)
+                            val mode = if (config.releaseSearchMode == ReleaseSearchMode.Strict) ReleaseSearchMode.Strict
+                                else ReleaseSearchMode.Balanced
+                            var pages = TitleReleaseSearch.start(title, mode, includeBroadMovieSearch = true, fetch = fetch)
+                            while (pages.result.more) pages = pages.loadMore(fetch, continueAfterFailure = true)
+                            pages.result
+                        }
+                    } else SearchResult(listOfNotNull(request.release ?: if (config.demo) {
+                        DemoReleases.items.getOrNull(if (title?.kind == "tv") 1 else 0)
+                    } else null))
+                }
+                // Optional discovery never holds up an already playable torrent.
+                val matched = when {
+                    anime == null -> null
+                    request.animeOnly -> anime.await()
+                    else -> select {
+                        anime.onAwait { it }
+                        torrents.onAwait { if (it.releases.isEmpty()) anime.await() else null }
                     }
-                } else SearchResult(listOfNotNull(request.release ?: if (config.demo) {
-                    DemoReleases.items.getOrNull(if (title?.kind == "tv") 1 else 0)
-                } else null))
+                }
+                if (matched != null && title != null) {
+                    torrents.cancel()
+                    if (generation != token || state.value.config != config) return@launch
+                    check(target == null || remote.value.target?.let { it.id to it.instance } == target && canStartPlayback) {
+                        appText(R.string.watch_the_target_changed_start_playback_on_the)
+                    }
+                    val release = Release(requireNotNull(matched.contentHash), title.title, "Animetka")
+                    recordOpening(config, release, title)
+                    update { it.copy(page = "files", busy = false, selected = release, handle = matched,
+                        preparation = PlaybackPreparation.Connecting, automaticFileId = request.episode ?: 1) }
+                    return@launch
+                }
+                anime?.cancel()
+                if (request.animeOnly) {
+                    if (generation == token) update { it.copy(busy = false, message = appText(R.string.watch_anime_unavailable)) }
+                    return@launch
+                }
+                val result = torrents.await()
                 update { it.copy(preparation = PlaybackPreparation.Choosing) }
                 val matcher = title?.takeIf { search && it.kind == "movie" }?.let {
                     MovieReleaseMatcher(it, config.releaseSearchMode == ReleaseSearchMode.Strict)
@@ -900,6 +1042,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }
     }
     fun playerClosed() {
+        sourcePosition = null
         automaticPlayback = null
         val origin=detailOrigin
         detailOrigin=null

@@ -28,12 +28,14 @@ internal fun streamWasStopped(error:Throwable?):Boolean =
         )
     }
 
-internal class StreamLoadErrorPolicy:DefaultLoadErrorHandlingPolicy(3) {
+internal class StreamLoadErrorPolicy(private val anime: Boolean = false):DefaultLoadErrorHandlingPolicy(3) {
     // Media3 can retry an interrupted byte range while playing samples already in its buffer.
-    override fun getRetryDelayMsFor(info:LoadErrorHandlingPolicy.LoadErrorInfo):Long =
-        if ((info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode == 403 ||
+    override fun getRetryDelayMsFor(info:LoadErrorHandlingPolicy.LoadErrorInfo):Long {
+        val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        return if (code == 403 || anime && code == 404 ||
             streamLimitScope(info.exception) != null || streamWasStopped(info.exception)) C.TIME_UNSET
         else super.getRetryDelayMsFor(info)
+    }
 }
 
 internal fun streamLimitStatus(scope:String)=PlaybackStatus(

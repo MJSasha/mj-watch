@@ -56,6 +56,8 @@ private fun formatPlaybackSpeed(speed: Float): String = "${speed.toString().remo
 class PlaybackActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_OFFLINE="offlinePlayback"
+        const val EXTRA_ANIME_HANDLE = "animeHandle"
+        const val EXTRA_OTHER_SOURCES = "otherSources"
         const val EXTRA_SEGMENT_QUEUE_SEASON = "segmentQueueSeason"
         const val EXTRA_FILE_BYTES = "playbackFileBytes"
         const val EXTRA_RUNTIME_MS = "playbackRuntimeMs"
@@ -94,7 +96,7 @@ class PlaybackActivity : ComponentActivity() {
             val p=a.player;val audio=a.getSystemService(android.media.AudioManager::class.java)
             val canSwitch = a.episodeIndex in a.episodes.indices && a.episodeLoad?.isActive != true
             val episode = a.currentEpisodeIdentity()
-            RemoteVideo(a.playbackSession,a.remoteContentId,a.intent.getStringExtra("title").orEmpty(),when {a.terminalError||p.playerError!=null->"error";p.playbackState==Player.STATE_ENDED->"ended";!a.firstFrame||p.playbackState==Player.STATE_BUFFERING->"loading";p.isPlaying->"playing";else->"paused"},p.currentPosition.coerceAtLeast(0),p.duration.coerceAtLeast(0),p.isCurrentMediaItemSeekable,audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),if(audio.isVolumeFixed)0 else audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),a.releaseId,a.intent.getStringExtra("metadataId").orEmpty(),
+            RemoteVideo(a.playbackSession,a.remoteContentId,a.intent.getStringExtra("title").orEmpty(),when {a.terminalError||p.playerError!=null->"error";p.playbackState==Player.STATE_ENDED->"ended";!a.firstFrame||p.playbackState==Player.STATE_BUFFERING->"loading";p.isPlaying->"playing";else->"paused"},a.playbackPosition(),p.duration.coerceAtLeast(0),p.isCurrentMediaItemSeekable,audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),if(audio.isVolumeFixed)0 else audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),a.releaseId,a.intent.getStringExtra("metadataId").orEmpty(),
                 previousEpisode=canSwitch && a.episodeIndex>0,
                 nextEpisode=canSwitch && a.episodeIndex<a.episodes.lastIndex,
                 season=episode?.season, episode=episode?.episode
@@ -126,6 +128,13 @@ class PlaybackActivity : ComponentActivity() {
     private var episodeLoad:Job?=null
     private var segmentLookup:Job?=null
     private var skipSegments by androidx.compose.runtime.mutableStateOf(emptyList<SkipSegment>())
+    private val anime get() = !offline && releaseId.startsWith("animetka:")
+    private var animeStream: AnimeStream? = null
+    private var animeOptionsJob: Job? = null
+    private var animeVoiceJob: Job? = null
+    private var animeOptions by androidx.compose.runtime.mutableStateOf<AnimeOptions?>(null)
+    private var animeSelection by androidx.compose.runtime.mutableStateOf<AnimeSelection?>(null)
+    private var animePendingPosition: Long? = null
     private var inPip by androidx.compose.runtime.mutableStateOf(false)
     private var mediaInteraction by androidx.compose.runtime.mutableIntStateOf(0)
     private var panelOpen by androidx.compose.runtime.mutableStateOf(false)
@@ -232,7 +241,7 @@ class PlaybackActivity : ComponentActivity() {
         root.addView(view,FrameLayout.LayoutParams(-1,-1))
         view.useController=false
         overlay=androidx.compose.ui.platform.ComposeView(this).apply {setContent {
-            PlayerControls(tvState=tvPlayback,player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks(C.TRACK_TYPE_TEXT)},onAudio={tracks(C.TRACK_TYPE_AUDIO)},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip,skipSegments=if(partyState==null)skipSegments else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
+            PlayerControls(tvState=tvPlayback,player={if(::player.isInitialized&&!released) player else null},title=intent.getStringExtra("title") ?: path,visible=controlsVisible,mobile=intent.getBooleanExtra("mobile",true),status=status,onRetry={retryPlayback()},keepVisible=(getSystemService(ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager).isTouchExplorationEnabled,onVisibility={controlsVisible=it},onBack={exitPlayback()},onTracks={tracks(C.TRACK_TYPE_TEXT)},onAudio={if (anime) showAnimeVoices() else tracks(C.TRACK_TYPE_AUDIO)},onPip={enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16,9)).build())},episodeCount=if(partyState==null)episodes.size else 0,episodeIndex=if(partyState==null)episodeIndex else -1,episodeLabel=currentEpisodeLabel(),onEpisodes={showEpisodes()},onEpisode={switchEpisode(it)},advanceAfterCredits=::advanceAfterCredits,episodes=if(partyState==null)episodes else emptyList(),partyLabel=partyLabel(),externalPanel=panelOpen||inPip,skipSegments=if(partyState==null)currentSkipSegments() else emptyList(),onTvBackHandler={tvBackHandler=it},onVideo={videoSettings()},mediaInteraction=mediaInteraction,beforeFirstFrame=!firstFrameSeen,artwork=artwork,metrics=if(anime || intent.getStringExtra("torrentHandle")==null) null else PlaybackLoadingMetrics(
                 torrentStats,streamBytesPerSecond,intent.getIntExtra("trackerSeeders",-1).takeIf {it>=0},streamBytesReceived),progress=startupProgress)
         }}
         root.addView(overlay,FrameLayout.LayoutParams(-1,-1))
@@ -276,7 +285,15 @@ class PlaybackActivity : ComponentActivity() {
             episodeIndex=episodes.indexOfFirst {it.path==path&&it.fileId==fileId}
             val config=Settings(applicationContext).config.first();playbackConfig=config
             val uri=intent.getStringExtra("uri") ?: return@launch finish()
-            val joinedRoom = intent.getStringExtra(PARTY_EXTRA)?.let { raw ->
+            if (anime && config.historyEnabled) {
+                animeStream = runCatching {
+                    intent.getStringExtra(EXTRA_ANIME_HANDLE)?.let { AnimeStream(endpoint(config.managedUrl), it) }
+                }.getOrNull()
+                animeSelection = savedInstanceState?.let {
+                    AnimeSelection(it.getInt("anime-tid"), it.getInt("anime-quality"))
+                }?.takeIf { it.tid > 0 && it.quality > 0 }
+            }
+            val joinedRoom = intent.getStringExtra(PARTY_EXTRA)?.takeUnless { anime }?.let { raw ->
                 if (intent.getStringExtra(PARTY_PROFILE) != config.profileKey || !config.historyEnabled) {
                     status = PlaybackStatus(appText(R.string.player_connection_changed))
                     return@launch
@@ -294,7 +311,9 @@ class PlaybackActivity : ComponentActivity() {
                 dataSource=DataSource.Factory {FileDataSource()}
             } else {
                 if(!validStreamUri(uri,config)) {
-                    status=PlaybackStatus(appText(R.string.player_connection_changed),appText(R.string.player_select_release_again));return@launch
+                    status=if (anime) animeFailure(retry = false) else
+                        PlaybackStatus(appText(R.string.player_connection_changed),appText(R.string.player_select_release_again))
+                    return@launch
                 }
                 if (uri.startsWith("asset:")) {
                     // Demo video is bundled, but its subtitle tracks can be local files.
@@ -304,7 +323,7 @@ class PlaybackActivity : ComponentActivity() {
                     val managedApi = try {
                         withContext(Dispatchers.IO) {
                             val api = playbackApi
-                            api to (joinedRoom != null || api.authorized("me").optBoolean("watchParty"))
+                            api to (!anime && (joinedRoom != null || api.authorized("me").optBoolean("watchParty")))
                         }.let { (api, supportsParty) ->
                             if (supportsParty) partyApi = api
                             api
@@ -312,7 +331,8 @@ class PlaybackActivity : ComponentActivity() {
                     } catch(e:CancellationException) {throw e}
                     catch(e:Exception) {
                         diagnostics.failure(Diagnostics.Event.PLAYBACK_PREPARATION,e)
-                        status=PlaybackStatus(appText(R.string.player_session_unavailable),appText(R.string.player_check_account_connection))
+                        status=if (anime) animeFailure(retry = false) else
+                            PlaybackStatus(appText(R.string.player_session_unavailable),appText(R.string.player_check_account_connection))
                         return@launch
                     }
                     launch(Dispatchers.IO) {
@@ -320,10 +340,18 @@ class PlaybackActivity : ComponentActivity() {
                     }
                     val http = withContext(Dispatchers.IO) {
                         val client = managedApi.playbackClient().newBuilder()
-                            .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).build()
-                        OkHttpDataSource.Factory(client).setTransferListener(streamTransferListener)
+                            .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        animeStream?.let { stream ->
+                            client.cache(null).followRedirects(false).followSslRedirects(false)
+                            client.interceptors().add(0, okhttp3.Interceptor { chain ->
+                                val request = chain.request()
+                                if (!stream.allows(request.url)) throw IOException("Invalid HLS playback address")
+                                chain.proceed(request)
+                            })
+                        }
+                        OkHttpDataSource.Factory(client.build()).setTransferListener(streamTransferListener)
                     }
-                    dataSource = DataSource.Factory {
+                    dataSource = if (anime) http else DataSource.Factory {
                         ResumeHttpDataSource(http.createDataSource(), cacheDir, streamPause.paused, scope)
                     }
                 }
@@ -338,17 +366,17 @@ class PlaybackActivity : ComponentActivity() {
             val requested=getSharedPreferences("playback-preferences",MODE_PRIVATE).getInt("buffer-mib",0)
             val bufferTargetBytes=if(requested<=0)bufferPlan.recommendedBytes else (requested.toLong()*1048576).coerceIn(4L*1048576,bufferPlan.maximumBytes.toLong()).toInt()
             val loadControl=playbackLoadControl(bufferTargetBytes)
-            player=ExoPlayer.Builder(this@PlaybackActivity,decoderFallback.renderers(this@PlaybackActivity)).setLoadControl(loadControl).setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(StreamLoadErrorPolicy()))
+            player=ExoPlayer.Builder(this@PlaybackActivity,decoderFallback.renderers(this@PlaybackActivity)).setLoadControl(loadControl).setMediaSourceFactory(DefaultMediaSourceFactory(dataSource).setLoadErrorHandlingPolicy(StreamLoadErrorPolicy(anime)))
                 .setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build()
             player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true)
             player.setHandleAudioBecomingNoisy(true)
             val preferences=getSharedPreferences("playback-preferences",MODE_PRIVATE)
             rememberedAudio=audioPreferenceKey(config)?.let {RememberedAudio.decode(preferences.getString(it,null))}
             player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
-                .setPreferredAudioLanguage(rememberedAudio?.language ?: preferences.getString("audio-language",null))
+                .setPreferredAudioLanguage(if (anime) null else rememberedAudio?.language ?: preferences.getString("audio-language",null))
                 .setPreferredTextLanguage(preferences.getString("subtitle-language",null))
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,preferences.getBoolean("subtitles-off",false)).build()
-            player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setMaxVideoSize(Int.MAX_VALUE,preferences.getInt("max-video-height",Int.MAX_VALUE)).build()
+            if (!anime) player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setMaxVideoSize(Int.MAX_VALUE,preferences.getInt("max-video-height",Int.MAX_VALUE)).build()
             player.setPlaybackSpeed(savedInstanceState?.getFloat("speed",preferences.getFloat("speed",1f)) ?: preferences.getFloat("speed",1f))
             view.resizeMode=savedInstanceState?.getInt("resize-mode") ?: preferences.getInt("resize-mode",androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT)
             view.player=player
@@ -376,13 +404,14 @@ class PlaybackActivity : ComponentActivity() {
 
                 override fun onTracksChanged(tracks:Tracks) {
                     if (!tracks.isEmpty) lastKnownTracks = tracks
-                    restoreAudio(tracks)
+                    if (!anime) restoreAudio(tracks)
                 }
 
                 override fun onEvents(player:Player,events:Player.Events) {
                     view.keepScreenOn=player.isPlaying||(player.playWhenReady&&player.playbackState==Player.STATE_BUFFERING)
                 }
                 override fun onRenderedFirstFrame() {
+                    animePendingPosition = null
                     decoderRecoveryPending?.let { recovery ->
                         diagnostics.record(Diagnostics.Event.DECODER_RECOVERED) {"recovery=$recovery"}
                         decoderRecoveryPending = null
@@ -434,6 +463,7 @@ class PlaybackActivity : ComponentActivity() {
                 override fun onPlayerError(error: PlaybackException) {
                     if (firstFrame) frozenFrame.hold(waitForFirstFrame = true)
                     save()
+                    if (anime) animePendingPosition = playbackPosition()
                     val streamStopped = !offline && (streamLimitScope(error)!=null || streamWasStopped(error))
                     val recovered = !streamStopped && !released && decoderFallback.recover(this@PlaybackActivity,player,error)
                     val previousRecovery = decoderRecoveryPending
@@ -457,8 +487,12 @@ class PlaybackActivity : ComponentActivity() {
                         status=PlaybackStatus(appText(R.string.player_decoder_recovery),appText(R.string.player_try_compatible_decoder),loading=true,compact=firstFrame)
                         return
                     }
-                    val http=generateSequence<Throwable>(error) {it.cause}.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-                    if(!offline&&recoverablePlaybackError(error.errorCode,http,config.historyEnabled)&&retries<3) recoverPlayback(automatic=true)
+                    val response = generateSequence<Throwable>(error) { it.cause }
+                        .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+                    val http = response?.responseCode
+                    val missingAnimePlaylist = anime && http == 404 &&
+                        response?.dataSpec?.uri?.getQueryParameter("part") == null
+                    if(!offline&&!missingAnimePlaylist&&recoverablePlaybackError(error.errorCode,http,config.historyEnabled)&&retries<3) recoverPlayback(automatic=true)
                     else showPlaybackFailure(error)
                 }
             })
@@ -491,6 +525,7 @@ class PlaybackActivity : ComponentActivity() {
             setMedia(uri, checkedResumePosition(uri, resumeAt))
             startedAt=System.currentTimeMillis(); player.prepare()
             player.playWhenReady = roomAtStart?.playing ?: savedInstanceState?.getBoolean("playing",true) ?: true
+            if (anime) refreshAnimeOptions()
             if (roomAtStart != null) {
                 player.setPlaybackSpeed(roomAtStart.speed)
                 val api = partyApi
@@ -520,14 +555,20 @@ class PlaybackActivity : ComponentActivity() {
                             "ms=$elapsed offline=$offline first_frame=$firstFrame recovery=$decoderRecoveryPending"
                         }
                         decoderRecoveryPending=null
-                        terminalError=true;recoveryJob?.cancel();if(firstFrame)frozenFrame.hold(waitForFirstFrame=true);player.stop();status=if(offline) localFailureStatus(retry=true) else PlaybackStatus(appText(R.string.player_video_load_failed),appText(R.string.player_retry_or_use_different_release),retry=true)
+                        if (anime) animePendingPosition = playbackPosition()
+                        terminalError=true;recoveryJob?.cancel();if(firstFrame)frozenFrame.hold(waitForFirstFrame=true);player.stop();status=when {
+                            anime -> animeFailure()
+                            offline -> localFailureStatus(retry=true)
+                            else -> PlaybackStatus(appText(R.string.player_video_load_failed),appText(R.string.player_retry_or_use_different_release),retry=true)
+                        }
                     }
                     else if(!offline&&elapsed>=30_000) status=bufferingStatus(firstFrame,elapsed)
                 }
             }
         }
     }
-    private fun validStreamUri(uri: String, config: Config): Boolean {
+    private fun validStreamUri(uri: String, config: Config, episode: Int = fileId): Boolean {
+        if (anime) return animeStream?.allowsRoot(uri, episode) == true
         if (uri.startsWith("asset:///")) return true
         if (!config.historyEnabled) return false
         return runCatching {
@@ -542,12 +583,16 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun mediaItem(uri:String)=MediaItem.Builder().setUri(
-        if(!offline&&playbackConfig?.historyEnabled==true&&!uri.startsWith("asset:"))
+        if (anime) checkNotNull(animeStream).bind(fileId, streamView, animeSelection).toString()
+        else if(!offline&&playbackConfig?.historyEnabled==true&&!uri.startsWith("asset:"))
             uri.toHttpUrl().newBuilder().setQueryParameter("view",streamView)
                 .setQueryParameter("title",intent.getStringExtra("title")?.take(160)).build().toString()
         else uri
     )
-        .apply {if(path.substringAfterLast('.').equals("mkv",ignoreCase=true))setMimeType(MimeTypes.VIDEO_MATROSKA)}.setMediaId(contentIdentity.ifBlank {"$releaseId|$path"})
+        .apply {
+            if (anime) setMimeType(MimeTypes.APPLICATION_M3U8)
+            else if(path.substringAfterLast('.').equals("mkv",ignoreCase=true))setMimeType(MimeTypes.VIDEO_MATROSKA)
+        }.setMediaId(contentIdentity.ifBlank {"$releaseId|$path"})
         .setMediaMetadata(MediaMetadata.Builder().setTitle(intent.getStringExtra("title") ?: path).setSubtitle(path.substringAfterLast('/')).build()).build()
     /** ExoPlayer owns one stream at a time. The session also exposes the activity's episode queue. */
     private inner class TvSessionPlayer(player:Player):ForwardingSimpleBasePlayer(player) {
@@ -599,7 +644,7 @@ class PlaybackActivity : ComponentActivity() {
                 }
             }
         }
-        if (intent.getStringExtra("torrentHandle").isNullOrBlank()) return
+        if (anime || intent.getStringExtra("torrentHandle").isNullOrBlank()) return
         scope.launch {
             snapshotFlow { status?.loading == true }.collectLatest { loading ->
                 if (!loading) return@collectLatest
@@ -699,12 +744,18 @@ class PlaybackActivity : ComponentActivity() {
         val episode=episodes.getOrNull(index) ?: return false
         val config=playbackConfig ?: return false
         if(partyState!=null||creatingParty?.isActive==true||!::player.isInitialized||released||index==episodeIndex||episodeLoad?.isActive==true)return false
-        if(!offline&&!validStreamUri(episode.uri,config))return false
+        if(!offline&&!validStreamUri(episode.uri,config,episode.fileId))return false
         panel?.dismiss()
         save(completed)
         val previousWrite=lastProgressWrite
         episodeLoad?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();handler.removeCallbacksAndMessages(null)
         segmentLookup?.cancel();skipSegments=emptyList()
+        val previousAnimeSelection = animeSelection
+        animeOptionsJob?.cancel()
+        animeVoiceJob?.cancel()
+        animeOptions = null
+        animeSelection = null
+        animePendingPosition = null
         firstFrame=false;firstFrameSeen=false;startupRestarted=false;episodeCompleted=false;terminalError=false;retries=0
         decoderRecoveryPending=null
         resetLoadingProgress()
@@ -733,8 +784,14 @@ class PlaybackActivity : ComponentActivity() {
             previousWrite?.join()
             val progress=if(config.historyEnabled)withContext(Dispatchers.IO) {db.syncDao().resumeProgress(config.scope,releaseId,contentIdentity.ifBlank {"$releaseId|$path"})} else null
             val resumeAt = progress?.takeUnless { it.completed }?.positionMs ?: 0
+            if (anime && previousAnimeSelection != null) {
+                val options = readAnimeOptions(episode.fileId, previousAnimeSelection.tid)
+                animeSelection = previousAnimeSelection.forEpisode(options)
+                if (animeSelection != null) animeOptions = options
+            }
             setMedia(episode.uri, checkedResumePosition(episode.uri, resumeAt))
             startedAt=System.currentTimeMillis();player.prepare();player.play()
+            if (anime && animeOptions == null) refreshAnimeOptions()
             fetchSkipSegments(config)
         }
         return true
@@ -811,8 +868,15 @@ class PlaybackActivity : ComponentActivity() {
 
     private fun setMedia(uri:String,position:Long) {
         startupPosition=position.coerceAtLeast(0)
+        if (anime) {
+            if (firstFrame) frozenFrame.hold(waitForFirstFrame = true)
+            firstFrame = false
+            animePendingPosition = startupPosition
+        }
         player.setMediaItem(mediaItem(uri),startupPosition)
     }
+
+    private fun playbackPosition(): Long = animePendingPosition ?: player.currentPosition.coerceAtLeast(0)
 
     private fun restartStartup() {
         startupRestarted=true
@@ -822,6 +886,7 @@ class PlaybackActivity : ComponentActivity() {
         // an initializing decoder waiting for the old stream to finish draining.
         if (player.isCurrentMediaItemSeekable && player.playbackState != Player.STATE_IDLE) {
             startupPosition = 0L
+            if (anime) animePendingPosition = 0L
             player.seekTo(0L)
         } else {
             setMedia(intent.getStringExtra("uri")!!, 0L)
@@ -839,11 +904,12 @@ class PlaybackActivity : ComponentActivity() {
             recoverPlayback(automatic=true, restartFromBeginning=true)
         } else {
             terminalError=true
-            status=if(offline) localFailureStatus() else PlaybackStatus(
-                appText(R.string.player_video_start_failed),
-                appText(R.string.player_ended_before_first_frame),
-                retry=true,
-            )
+            status=when {
+                anime -> animeFailure()
+                offline -> localFailureStatus()
+                else -> PlaybackStatus(appText(R.string.player_video_start_failed),
+                    appText(R.string.player_ended_before_first_frame), retry=true)
+            }
         }
     }
 
@@ -871,9 +937,14 @@ class PlaybackActivity : ComponentActivity() {
         }
         if(streamWasStopped(error)) {
             status=PlaybackStatus(appText(R.string.player_playback_stopped),appText(R.string.player_playback_stopped_by_owner),retry=true)
+                .withAnimeSourceAction()
             return
         }
-        (limitScope ?: streamLimitScope(error))?.let {status=streamLimitStatus(it);return}
+        (limitScope ?: streamLimitScope(error))?.let {status=streamLimitStatus(it).withAnimeSourceAction();return}
+        if (anime) {
+            status=animeFailure()
+            return
+        }
         val format=(error as? ExoPlaybackException)?.rendererFormat
         val details=format?.let {f->listOfNotNull(f.codecs,if(f.width>0&&f.height>0) "${f.width}×${f.height}" else null,if(f.channelCount>0) appText(R.string.player_channel_count, f.channelCount) else null,error?.failedMediaCodec()?.name?.let {appText(R.string.player_decoder_name, it)}).joinToString(" · ")}.orEmpty()
         val failure = playbackFailureStatus(error?.errorCode,format?.sampleMimeType,details,offline)
@@ -883,6 +954,27 @@ class PlaybackActivity : ComponentActivity() {
             message = appText(R.string.player_external_video_guidance),
             openExternalVideo = external,
         )
+    }
+
+    private fun animeFailure(retry: Boolean = true): PlaybackStatus {
+        val position = if (::player.isInitialized) playbackPosition() else intent.getLongExtra("remotePosition", 0)
+        val message = if (position > 0) appText(R.string.player_source_position, playerTime(position))
+            else appText(R.string.player_retry_or_use_different_source)
+        return PlaybackStatus(appText(R.string.player_source_unavailable), message, retry = retry,
+            openOtherSources = ::exitToOtherSources, sourceEpisode = currentEpisodeLabel())
+    }
+
+    private fun PlaybackStatus.withAnimeSourceAction(): PlaybackStatus =
+        if (anime) copy(openOtherSources = ::exitToOtherSources) else this
+
+    private fun exitToOtherSources() {
+        val position = if (::player.isInitialized) playbackPosition() else intent.getLongExtra("remotePosition", 0)
+        if (intent.hasExtra("remoteSession")) {
+            RemoteReceiver.chooseSource(RemoteReceiver.SourceRequest(releaseId, intent.getStringExtra("title").orEmpty(), fileId, position))
+        }
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_OTHER_SOURCES, true)
+            .putExtra("fileId", fileId).putExtra("position", position))
+        exitPlayback()
     }
 
     private fun externalVideoAction(): (() -> Unit)? {
@@ -934,8 +1026,9 @@ class PlaybackActivity : ComponentActivity() {
         if(!automatic) {
             retries=0
             streamView=java.util.UUID.randomUUID().toString()
+            if (anime) refreshAnimeOptions()
         }
-        val position=if(restartFromBeginning) 0L else player.currentPosition.coerceAtLeast(0)
+        val position=if(restartFromBeginning) 0L else playbackPosition()
         terminalError=false;startedAt=System.currentTimeMillis()
         resetLoadingProgress()
         recoveryJob=scope.launch {
@@ -951,8 +1044,8 @@ class PlaybackActivity : ComponentActivity() {
                     val source=withContext(Dispatchers.IO) {
                         val secrets = playbackApi.secrets
                         if(Settings(applicationContext).config.first().profileKey!=config.profileKey)error(appText(R.string.player_connection_changed))
-                        val managedApi = playbackApi.also {it.authorized("me")}
-                        if(raw==null)null else {
+                        val managedApi = playbackApi.also {if (!anime) it.authorized("me")}
+                        if(anime || raw==null)null else {
                             val json=org.json.JSONObject(raw)
                             val hash=json.getString("hash")
                             val release=Release(json.getString("id"),json.getString("title"),json.getString("source"),hash=hash,
@@ -1018,7 +1111,7 @@ class PlaybackActivity : ComponentActivity() {
         val config=playbackConfig ?: return
         if(!::player.isInitialized || released || !firstFrame || !config.historyEnabled) return
         val duration=player.duration.takeIf { it>0 }
-        val position=player.currentPosition.coerceAtLeast(0)
+        val position=playbackPosition()
         episodeCompleted=episodeCompleted || ended || duration?.let { position>=it*0.95 }==true
         val progress=Progress(contentIdentity.ifBlank {"$releaseId|$path"},releaseId,fileId,path,position,duration,System.currentTimeMillis(),episodeCompleted)
         val opening=LibraryEntry(releaseId,intent.getStringExtra("title").orEmpty().ifBlank {path},"MJWatch",
@@ -1121,6 +1214,126 @@ class PlaybackActivity : ComponentActivity() {
             seasons.keys.indexOf(activeSeason).coerceAtLeast(0), ::handlePanelBack,
             choose = { switchEpisode(it) }, imageLoader = artwork?.loader)
         displayPlaybackPanel(dialog, null, tvShadeColor = 0x61090910)
+    }
+
+    private suspend fun readAnimeOptions(episode: Int, tid: Int = 0): AnimeOptions? {
+        val stream = animeStream ?: return null
+        return withTimeoutOrNull(3_000) {
+            try {
+                withContext(Dispatchers.IO) { playbackApi.animeOptions(stream.handle, episode, tid) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun refreshAnimeOptions(): Job {
+        animeOptionsJob?.cancel()
+        val episode = fileId
+        val session = playbackSession
+        val tid = animeSelection?.tid ?: 0
+        return scope.launch {
+            val options = readAnimeOptions(episode, tid)
+            if (!released && session == playbackSession && options != null && (tid == 0 || tid == options.tid)) animeOptions = options
+        }.also { animeOptionsJob = it }
+    }
+
+    private fun redrawAnimeMenuAfterOptions(redraw: () -> Unit) {
+        val menu = panel ?: return
+        val load = animeOptionsJob?.takeIf { it.isActive } ?: refreshAnimeOptions()
+        scope.launch {
+            load.join()
+            if (!released && panel === menu) redraw()
+        }
+    }
+
+    private fun currentSkipSegments(): List<SkipSegment> {
+        val options = animeOptions ?: return skipSegments
+        val tid = animeSelection?.tid ?: options.tid
+        val source = options.voices.firstOrNull { it.id == tid }?.segments().orEmpty()
+        return source + skipSegments.filter { segment -> source.none { it.kind == segment.kind } }
+    }
+
+    private fun showAnimeVoices(refresh: Boolean = true) {
+        if (!::player.isInitialized || released) return
+        val options = animeOptions
+        val voices = options?.voices.orEmpty()
+        val selected = animeSelection ?: options?.selection()
+        val loading = refresh && options == null
+        showPlaybackMenu(appText(R.string.player_audio_short), voices.map {
+            PlaybackMenuRow(it.name, selected = it.id == selected?.tid)
+        }, subtitle = animeOptionsMessage(voices.isEmpty(), loading),
+            selection = voices.indexOfFirst { it.id == selected?.tid }.coerceAtLeast(0)) { index, _ ->
+            selectAnimeVoice(voices[index].id)
+        }
+        if (loading) redrawAnimeMenuAfterOptions { showAnimeVoices(refresh = false) }
+    }
+
+    private fun showAnimeQuality(parent: () -> Unit, refresh: Boolean = true) {
+        val options = animeOptions
+        val selected = animeSelection ?: options?.selection()
+        val qualities = options?.voices?.firstOrNull { it.id == selected?.tid }?.qualities.orEmpty().sortedDescending()
+        val loading = refresh && options == null
+        showPlaybackMenu(appText(R.string.player_quality), qualities.map {
+            PlaybackMenuRow("${it}p", selected = it == selected?.quality)
+        }, subtitle = animeOptionsMessage(qualities.isEmpty(), loading),
+            selection = qualities.indexOfFirst { it == selected?.quality }.coerceAtLeast(0), parent = parent) { index, _ ->
+            animeVoiceJob?.cancel()
+            if (options != null && selected != null) changeAnimeSelection(selected.copy(quality = qualities[index]), options)
+        }
+        if (loading) redrawAnimeMenuAfterOptions { showAnimeQuality(parent, refresh = false) }
+    }
+
+    private fun animeOptionsMessage(empty: Boolean, loading: Boolean): String? = when {
+        loading -> appText(R.string.player_loading_source_options)
+        empty -> appText(R.string.player_source_options_unavailable)
+        else -> null
+    }
+
+    private fun selectAnimeVoice(tid: Int) {
+        val active = animeSelection ?: animeOptions?.selection() ?: return
+        animeVoiceJob?.cancel()
+        if (tid == active.tid) return
+        val session = playbackSession
+        val episode = fileId
+        animeVoiceJob = scope.launch {
+            val options = readAnimeOptions(episode, tid)
+            if (released || session != playbackSession) return@launch
+            val voice = options?.voices?.firstOrNull { it.id == tid }
+            if (options == null || options.tid != tid || voice == null || options.quality !in voice.qualities) {
+                Toast.makeText(this@PlaybackActivity, appText(R.string.player_source_options_unavailable), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val quality = active.quality.takeIf { it in voice.qualities } ?: options.quality
+            changeAnimeSelection(AnimeSelection(tid, quality), options)
+        }
+    }
+
+    private fun changeAnimeSelection(selection: AnimeSelection, options: AnimeOptions) {
+        val uri = intent.getStringExtra("uri") ?: return
+        if (selection.forEpisode(options) == null || selection == (animeSelection ?: animeOptions?.selection()) ||
+            released || episodeLoad?.isActive == true || recoveryJob?.isActive == true) return
+        val position = playbackPosition()
+        val playing = player.playWhenReady
+        save()
+        segmentLookup?.cancel()
+        skipSegments = emptyList()
+        animeOptionsJob?.cancel()
+        animeOptions = options
+        animeSelection = selection
+        decoderFallback.reset()
+        decoderRecoveryPending = null
+        retries = 0
+        terminalError = false
+        startupRestarted = false
+        resetLoadingProgress()
+        startedAt = System.currentTimeMillis()
+        setMedia(uri, position)
+        player.prepare()
+        player.playWhenReady = playing
+        playbackConfig?.let(::fetchSkipSegments)
     }
 
     private fun tracks(type: Int, focusAppearance: Boolean = false) {
@@ -1307,7 +1520,7 @@ class PlaybackActivity : ComponentActivity() {
     private fun partyMenuAvailable() = partyApi != null &&
         (partyState != null || intent.getStringExtra("torrentHandle") != null)
 
-    private fun videoSettings(selection: Int = 0) {
+    private fun videoSettings(selection: Int = 0, refreshAnime: Boolean = true) {
         if(!::player.isInitialized||released)return
         val preferences=getSharedPreferences("playback-preferences",MODE_PRIVATE)
         val heights=player.currentTracks.groups.filter {it.type==C.TRACK_TYPE_VIDEO}.flatMap {group->
@@ -1320,22 +1533,28 @@ class PlaybackActivity : ComponentActivity() {
         val heightLimit=preferences.getInt("max-video-height",Int.MAX_VALUE)
         val hasParty = partyMenuAvailable()
         val rows=buildList {
+            if (anime) add(PlaybackMenuRow(appText(R.string.player_quality), Icons.Outlined.HighQuality,
+                (animeSelection ?: animeOptions?.selection())?.let { "${it.quality}p" }, opensMenu = true))
             if (hasParty) add(PlaybackMenuRow(appText(R.string.player_watch_party), Icons.Outlined.Group, opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_speed),Icons.Outlined.Speed,formatPlaybackSpeed(partyState?.speed ?: player.playbackParameters.speed),opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_scaling),Icons.Outlined.AspectRatio,fitLabels.getOrNull(fitModes.indexOf(view.resizeMode)),opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_autoplay_next_episode),Icons.Outlined.SkipNext,selected=autoNext,toggle=true))
             add(PlaybackMenuRow(appText(R.string.player_skip_segments),Icons.Outlined.FastForward,opensMenu=true))
             add(PlaybackMenuRow(appText(R.string.player_buffer),Icons.Outlined.Storage,preferences.getInt("buffer-mib", 0).let { if (it == 0) appText(R.string.player_auto) else appText(R.string.player_buffer_mib, it) },opensMenu=true))
-            if(heights.size>1)add(PlaybackMenuRow(appText(R.string.player_quality),Icons.Outlined.HighQuality,
+            if(!anime&&heights.size>1)add(PlaybackMenuRow(appText(R.string.player_quality),Icons.Outlined.HighQuality,
                 if(heightLimit==Int.MAX_VALUE)appText(R.string.player_auto) else appText(R.string.player_maximum_resolution, heightLimit),opensMenu=true))
         }
         showPlaybackMenu(appText(R.string.player_video_short),rows,selection=selection) {which,checked ->
             val returnToVideo = { videoSettings(which) }
+            if (anime && which == 0) {
+                showAnimeQuality(returnToVideo)
+                return@showPlaybackMenu
+            }
             if (hasParty && which == 0) {
                 showPartyMenu()
                 return@showPlaybackMenu
             }
-            when(which - if (hasParty) 1 else 0) {
+            when(which - if (hasParty || anime) 1 else 0) {
             0 -> {
                 val speeds=listOf(.5f,.75f,1f,1.25f,1.5f,2f)
                 showPlaybackMenu(appText(R.string.player_speed),speeds.map {
@@ -1380,6 +1599,8 @@ class PlaybackActivity : ComponentActivity() {
                 }
             }
         }}
+        if (anime && refreshAnime && animeOptions == null)
+            redrawAnimeMenuAfterOptions { videoSettings(selection, refreshAnime = false) }
     }
 
     private fun partyLabel(): String? = partyState?.let {
@@ -1528,7 +1749,7 @@ class PlaybackActivity : ComponentActivity() {
             PlaybackMenuRow(durationTitle,Icons.Outlined.Timer,value=autoSkipDurationLabel(timing.seconds),opensMenu=true),
         )+
             kinds.mapIndexed {index,kind->PlaybackMenuRow(kind.label,icons[index],selected=preferences.segmentEnabled(kind))}
-        showPlaybackMenu(appText(R.string.player_skip_segments),options,toggleRows=true,selection=selection,parent={videoSettings(if (partyMenuAvailable()) 4 else 3)},onCredits={
+        showPlaybackMenu(appText(R.string.player_skip_segments),options,toggleRows=true,selection=selection,parent={videoSettings(if (partyMenuAvailable() || anime) 4 else 3)},onCredits={
             runCatching {startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://skipdb.tv/license")))}
         }) {index,checked->
             when(index) {
@@ -1624,12 +1845,16 @@ class PlaybackActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         if (::player.isInitialized && !released) {
-            outState.putLong("position", player.currentPosition)
+            outState.putLong("position", playbackPosition())
             outState.putBoolean("playing", player.playWhenReady)
             outState.putFloat("speed", player.playbackParameters.speed)
             outState.putInt("resize-mode", view.resizeMode)
         }
         partyState?.let { outState.putString("party-code", it.code) }
+        animeSelection?.let {
+            outState.putInt("anime-tid", it.tid)
+            outState.putInt("anime-quality", it.quality)
+        }
         super.onSaveInstanceState(outState)
     }
     override fun onStart() {
@@ -1644,7 +1869,7 @@ class PlaybackActivity : ComponentActivity() {
         super.onStop()
     }
     override fun onPictureInPictureModeChanged(inPictureInPictureMode:Boolean,newConfig:Configuration) { super.onPictureInPictureModeChanged(inPictureInPictureMode,newConfig); inPip=inPictureInPictureMode; if(inPictureInPictureMode){panel?.dismiss()}; overlay.visibility=if(inPictureInPictureMode) android.view.View.GONE else android.view.View.VISIBLE }
-    private fun releasePlayer(leaveRoom:Boolean=true) {if(!released) {released=true;leaveParty(leaveRoom);creatingParty?.cancel();startupJob?.cancel();episodeLoad?.cancel();segmentLookup?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();session?.release();subtitlePresentation?.close();if(::player.isInitialized) player.release()}}
+    private fun releasePlayer(leaveRoom:Boolean=true) {if(!released) {released=true;leaveParty(leaveRoom);creatingParty?.cancel();startupJob?.cancel();episodeLoad?.cancel();animeOptionsJob?.cancel();animeVoiceJob?.cancel();segmentLookup?.cancel();recoveryJob?.cancel();stablePlayback?.cancel();session?.release();subtitlePresentation?.close();if(::player.isInitialized) player.release()}}
     override fun onDestroy() {
         revokeExternalVideo()
         panel?.dismiss()

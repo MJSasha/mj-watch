@@ -96,6 +96,9 @@ private fun episodeStill(path: String, config: Config): String? =
     var retry by remember { mutableIntStateOf(0) }
     var menu by remember(item.id, season) { mutableStateOf<Episode?>(null) }
     var connectFor by remember(item.id, season) { mutableStateOf<Episode?>(null) }
+    val anime = rememberAnimeSource(model, item.takeIf { menu != null }, config, season, menu?.number)
+    val sourceLabel = appText(if (anime == null) R.string.watch_releases else R.string.watch_sources)
+    val sourceHint = appText(if (anime == null) R.string.watch_choose_release else R.string.watch_online_and_releases)
     val positions = remember(progress) { progress.sortedBy { it.updatedAt }.associateBy { episodeNumber(it.path) } }
 
     LaunchedEffect(item.id, config, season, retry) {
@@ -275,7 +278,7 @@ private fun episodeStill(path: String, config: Config): String? =
                                         }
                                         HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                                     }
-                                    TitleMenuAction(appText(R.string.watch_releases), appText(R.string.watch_choose_release),
+                                    TitleMenuAction(sourceLabel, sourceHint,
                                         Icons.Outlined.Tune, Modifier.testTag("episode-sources")) { releases(episode) }
                                     HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                                     TitleMenuAction(appText(R.string.watch_download), appText(R.string.watch_title_download_hint),
@@ -321,8 +324,9 @@ private fun episodeStill(path: String, config: Config): String? =
                             model.resume(position)
                         }
                     }
-                    Action(appText(R.string.watch_releases), true, Modifier.fillMaxWidth().testTag("episode-sources"),
+                    Action(sourceLabel, true, Modifier.fillMaxWidth().testTag("episode-sources"),
                         secondary = true, icon = Icons.Outlined.Tune) { releases(episode) }
+                    if (anime != null) Text(sourceHint, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = { TextButton(onClick = { menu = null }) { Text(appText(R.string.watch_close)) } },

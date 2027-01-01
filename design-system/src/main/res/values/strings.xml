@@ -24,4 +24,11 @@
     <string name="watch_auto_try_again">Не удалось начать просмотр</string>
     <string name="watch_auto_no_video">Подходящее видео не найдено. Можно выбрать раздачу вручную.</string>
     <string name="watch_auto_search_unavailable">Источники временно недоступны. Попробуйте ещё раз.</string>
+    <string name="watch_sources">Источники</string>
+    <string name="watch_choose_source">Выберите источник</string>
+    <string name="watch_online_and_releases">Онлайн и раздачи</string>
+    <string name="watch_external_source">Внешний источник</string>
+    <string name="watch_animetka" translatable="false">Animetka</string>
+    <string name="watch_anime_unavailable">Источник недоступен</string>
+    <string name="watch_alternate_sources">Другие источники</string>
 </resources>

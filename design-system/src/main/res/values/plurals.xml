@@ -24,4 +24,16 @@
         <item quantity="many">%d часов</item>
         <item quantity="other">%d часов</item>
     </plurals>
+    <plurals name="source_count">
+        <item quantity="one">%d источник</item>
+        <item quantity="few">%d источника</item>
+        <item quantity="many">%d источников</item>
+        <item quantity="other">%d источников</item>
+    </plurals>
+    <plurals name="anime_voice_count">
+        <item quantity="one">%d озвучка</item>
+        <item quantity="few">%d озвучки</item>
+        <item quantity="many">%d озвучек</item>
+        <item quantity="other">%d озвучек</item>
+    </plurals>
 </resources>

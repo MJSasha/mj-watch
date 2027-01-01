@@ -47,9 +47,11 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.43"
+var Version = "0.1.44"
 
 type Server struct {
+	animeHLS           animeHLSCache
+	anime              animeCache
 	maxStreams         int
 	maxStreamsPerUser  int
 	recommendedStreams int
@@ -305,6 +307,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.pull(w, r, i, path == "snapshot")
 	case path == "history" && r.Method == "DELETE":
 		s.clearHistory(w, r, i)
+	case strings.HasPrefix(path, "anime/"):
+		s.animeSource(w, r, path, i)
 	case strings.HasPrefix(path, "playback"):
 		s.playback(w, r, path, i, token)
 	case strings.HasPrefix(path, "metadata/segments/") && r.Method == "GET":

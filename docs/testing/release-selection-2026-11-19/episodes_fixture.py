@@ -24,6 +24,15 @@ with tempfile.TemporaryDirectory(prefix="mjwatch-episodes-") as directory:
                 body = {"seasons": [{"season_number": 1, "name": "Сезон 1", "episode_count": 10}, {"season_number": 2, "name": "Сезон 2", "episode_count": 8}]}
             elif path == "/api/v1/metadata/tv/8844/seasons/2":
                 body = {"episodes": [{"episode_number": 1, "name": "Новая орбита"}, {"episode_number": 2, "name": "Сигнал издалека"}, {"episode_number": 3, "name": "Возвращение домой"}]}
+            elif path == "/api/v1/search/releases":
+                body = {"provider": "prowlarr", "Results": [
+                    {"title": f"Тихая орбита S02 {quality}p WEB-DL", "tracker": "Fixture",
+                     "seeds": seeds, "size": size, "hash": digit * 40,
+                     "magnet": "magnet:?xt=urn:btih:" + digit * 40}
+                    for quality, seeds, size, digit in [(1080, 126, 20000000000, "1"), (720, 54, 11000000000, "2")]
+                ]}
+            elif path == "/api/v1/anime/tv/8844/2/3":
+                body = {"season": 2, "episode": 3, "voices": 4, "quality": 720, "qualities": [720, 480, 360]}
             else:
                 self.send_response(404); self.end_headers(); return
             data = json.dumps(body, ensure_ascii=False).encode()

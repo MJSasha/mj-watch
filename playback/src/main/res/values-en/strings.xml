@@ -85,6 +85,11 @@
     <string name="player_reconnection_attempt">Attempt %1$d of 3</string>
     <string name="player_release_changed">The release changed. Select it again.</string>
     <string name="player_retry">Retry</string>
+    <string name="player_other_sources">Other sources</string>
+    <string name="player_source_unavailable">Source unavailable</string>
+    <string name="player_retry_or_use_different_source">Try again or choose another source.</string>
+    <string name="player_loading_source_options">Loading source options</string>
+    <string name="player_source_options_unavailable">Source options unavailable</string>
     <string name="player_retry_or_use_different_release">Try again or choose a different release.</string>
     <string name="player_save">Save</string>
     <string name="player_scaling">Scaling</string>
@@ -197,4 +202,5 @@
     <string name="player_track_number">Track %1$d</string>
     <string name="player_subtitle_preview">Subtitle preview</string>
     <string name="player_subtitle_preview_line">We’ll see the coast at dawn.</string>
+    <string name="player_source_position">Could not open the video on Animetka. Your position at %1$s is saved.</string>
 </resources>

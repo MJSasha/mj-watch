@@ -58,6 +58,10 @@ fun Progress.episodeLabel():String? {
     return number.episode?.let {episode->number.season?.let {appTextOr(R.string.core_season_episode, "Сезон $it · Серия $episode", it, episode)} ?: appTextOr(R.string.core_episode, "Серия $episode", episode)}
 }
 
+fun Progress.animeSeason(): AnimeSeason? = AnimeSeason.parse(releaseId)?.takeIf {
+    fileId in 1..9999 && (!it.movie || fileId == 1) && key == it.key(fileId) && path == it.path(fileId)
+}
+
 /** Synced progress keeps the torrent identity even when a device has no private release URL. */
 fun Progress.resumeRelease(title:String,source:String):Release? {
     val hash=key.substringBefore('|')

@@ -1,6 +1,10 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.43**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**. See `supply.lock.json` for artifacts and hashes.
+Go + embedded SQLite WAL. Server version **0.1.44**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**. See `supply.lock.json` for artifacts and hashes.
+
+## Optional anime streams
+
+With TMDB enabled, compatible clients can request an Animetka match for a specific episode. The server uses public catalogue and playlist requests and proxies HLS over the existing authenticated playback endpoint. No provider credentials or new configuration are required. See the [API contract](../docs/contracts/README.md) and [verification matrix](../docs/testing/animetka.md).
 
 ## Build and trust
 
@@ -9,7 +13,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.43
+export MJWATCH_SERVER_VERSION=0.1.44
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug

@@ -22,4 +22,10 @@
     <string name="watch_auto_try_again">Could not start playback</string>
     <string name="watch_auto_no_video">No suitable video found. You can choose a release manually.</string>
     <string name="watch_auto_search_unavailable">Sources are temporarily unavailable. Try again.</string>
+    <string name="watch_sources">Sources</string>
+    <string name="watch_choose_source">Choose a source</string>
+    <string name="watch_online_and_releases">Online and torrent releases</string>
+    <string name="watch_external_source">External source</string>
+    <string name="watch_anime_unavailable">Source unavailable</string>
+    <string name="watch_alternate_sources">Other sources</string>
 </resources>

@@ -16,4 +16,12 @@
         <item quantity="one">%d hour</item>
         <item quantity="other">%d hours</item>
     </plurals>
+    <plurals name="source_count">
+        <item quantity="one">%d source</item>
+        <item quantity="other">%d sources</item>
+    </plurals>
+    <plurals name="anime_voice_count">
+        <item quantity="one">%d voice track</item>
+        <item quantity="other">%d voice tracks</item>
+    </plurals>
 </resources>

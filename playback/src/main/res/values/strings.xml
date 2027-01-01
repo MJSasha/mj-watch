@@ -85,6 +85,11 @@
     <string name="player_reconnection_attempt">Попытка %1$d из 3</string>
     <string name="player_release_changed">Раздача изменилась. Выберите её заново.</string>
     <string name="player_retry">Повторить</string>
+    <string name="player_other_sources">Другие источники</string>
+    <string name="player_source_unavailable">Источник недоступен</string>
+    <string name="player_retry_or_use_different_source">Повторите попытку или выберите другой источник.</string>
+    <string name="player_loading_source_options">Загружаем параметры источника</string>
+    <string name="player_source_options_unavailable">Параметры источника недоступны</string>
     <string name="player_retry_or_use_different_release">Повторите попытку или выберите другую раздачу.</string>
     <string name="player_save">Сохранить</string>
     <string name="player_scaling">Масштаб</string>
@@ -197,4 +202,5 @@
     <string name="player_track_number">Дорожка %1$d</string>
     <string name="player_subtitle_preview">Пример субтитров</string>
     <string name="player_subtitle_preview_line">На рассвете мы увидим берег.</string>
+    <string name="player_source_position">Не удалось открыть видео на Animetka. Позиция %1$s сохранена.</string>
 </resources>

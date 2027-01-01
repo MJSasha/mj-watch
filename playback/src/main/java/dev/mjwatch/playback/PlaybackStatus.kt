@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +51,8 @@ internal data class PlaybackStatus(
     val audioRecovery:Boolean=false,
     val diagnostic:String="",
     val openExternalVideo: (() -> Unit)? = null,
+    val openOtherSources: (() -> Unit)? = null,
+    val sourceEpisode: String? = null,
 )
 
 internal fun bufferingStatus(firstFrame: Boolean, elapsedMs: Long = 0): PlaybackStatus = PlaybackStatus(
@@ -134,6 +138,32 @@ internal fun PlaybackStatusOverlay(
 
     val foreground = Color(0xFFF4F4F3)
     val muted = Color(0xFFC3C3C5)
+    if (status.sourceEpisode != null && status.openOtherSources != null && !focusAction) {
+        Column(
+            modifier.widthIn(max = 440.dp).fillMaxWidth().padding(horizontal = 16.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp)
+                .testTag("playback-status").semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            if (status.sourceEpisode.isNotBlank()) Text(status.sourceEpisode, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(status.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(status.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(12.dp))
+            if (active) {
+                if (status.retry) Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                    Text(appText(R.string.player_retry))
+                }
+                TextButton(onClick = status.openOtherSources, modifier = Modifier.fillMaxWidth()) {
+                    Text(appText(R.string.player_other_sources))
+                }
+                TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                    Text(appText(R.string.player_close))
+                }
+            }
+        }
+        return
+    }
     val tag = if (status.compact) "playback-buffering" else "playback-status"
     BoxWithConstraints(modifier.padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
         val available = maxWidth / LocalDensity.current.fontScale
@@ -233,9 +263,12 @@ internal fun PlaybackStatusOverlay(
                     TextButton(onClick = open, colors = actionColors,
                         modifier = Modifier.focusRequester(focus).playerFocus()) { Text(appText(R.string.player_open_external_video)) }
                 }
-                TextButton(onClick = onBack, colors = actionColors,
+                val otherSources = status.openOtherSources
+                TextButton(onClick = otherSources ?: onBack, colors = actionColors,
                     modifier = (if (status.retry || status.audioRecovery || status.openExternalVideo != null) Modifier
-                        else Modifier.focusRequester(focus)).playerFocus()) { Text(appText(R.string.player_exit)) }
+                        else Modifier.focusRequester(focus)).playerFocus()) {
+                    Text(appText(if (otherSources == null) R.string.player_exit else R.string.player_other_sources))
+                }
                 if (status.diagnostic.isNotBlank()) {
                     TextButton(onClick = {
                         restoreDetailsFocus = focusAction

@@ -35,7 +35,10 @@ class ManagedEpisodesUiTest {
         lateinit var model:WatchModel
         ui.runOnIdle{model=ViewModelProvider(ui.activity)[WatchModel::class.java]}
         ui.waitUntil(10000){model.state.value.config.serverId=="episodes-ui"}
-        ui.runOnIdle{model.metadata(Metadata("tmdb:tv:8844","Тихая орбита",null,"История экипажа исследовательской станции.",kind="tv"),cache=false)}
+        ui.runOnIdle {
+            model.metadata(Metadata("tmdb:tv:8844", "Тихая орбита", null, "История экипажа исследовательской станции.",
+                kind = "tv", animation = true, originalLanguage = "ja"), cache = false)
+        }
         val grid=ui.onNodeWithTag("detail-episode-grid")
         grid.performScrollToNode(hasText("Сезон 1"))
         ui.waitUntil(10000){ui.onAllNodesWithTag("operation-message").fetchSemanticsNodes().isNotEmpty()}
@@ -49,8 +52,12 @@ class ManagedEpisodesUiTest {
         val second=ui.onNodeWithTag("episode-2").fetchSemanticsNode().boundsInRoot
         Assert.assertEquals("The first two episodes share a row",first.top,second.top,2f)
         Assert.assertTrue("The two cards have an actual gutter",first.right<second.left)
+        ui.onNodeWithTag("episode-menu-2").performClick()
+        ui.onNodeWithText("Выбрать раздачу").assertIsDisplayed()
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         grid.performScrollToNode(hasTestTag("episode-menu-3"))
         ui.onNodeWithTag("episode-menu-3").performClick()
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Онлайн и раздачи").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithTag("episode-actions").assertIsDisplayed();shot("episode-menu")
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         ui.onNodeWithTag("episode-3").assertIsDisplayed();shot("episodes")
@@ -60,6 +67,22 @@ class ManagedEpisodesUiTest {
         Assert.assertEquals(2,model.state.value.releaseSeason)
         Assert.assertEquals(3,model.state.value.releaseEpisode)
         Assert.assertEquals("tmdb:tv:8844",model.state.value.selectedMetadata?.id)
+        ui.waitUntil(10000) { ui.onAllNodesWithTag("external-source-animetka").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("external-source-animetka").performClick().assertIsSelected()
+        ui.onNodeWithText("Внешний источник").assertIsDisplayed()
+        ui.onNodeWithText("4 озвучки").assertIsDisplayed()
+        ui.onNodeWithTag("source-continue").assertIsEnabled()
+        ui.onNodeWithTag("source-download").assertDoesNotExist()
+        ui.waitUntil(10000) { !model.state.value.busy }
+        ui.onNodeWithTag("external-source-animetka").assertIsDisplayed()
+        ui.onNodeWithTag("source-continue").assertIsEnabled()
+        shot("episode-sources")
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        grid.performScrollToNode(hasTestTag("episode-menu-3"))
+        ui.onNodeWithTag("episode-menu-3").performClick()
+        ui.onNodeWithTag("episode-download").performClick()
+        ui.waitUntil(10000) { model.state.value.page == "releases" && model.state.value.episodeDownload }
+        ui.onNodeWithTag("external-source-animetka").assertDoesNotExist()
         // The same episode number occurs in two seasons of one release. The file picker
         // must preselect only S02E03, including when preparing a download.
         val pack = Release("fixture:two-seasons","Тихая орбита S01-S02","Fixture")
@@ -80,7 +103,7 @@ class ManagedEpisodesUiTest {
         ui.waitUntil(10000){model.state.value.page=="files"}
         ui.waitUntil(5000){ui.onAllNodesWithText("Серии").fetchSemanticsNodes().isNotEmpty()}
         ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-23"))
-        ui.onNodeWithTag("file-23").assertIsSelected()
+        ui.onNodeWithTag("file-23").assertIsOn()
         ui.onNodeWithTag("file-13").assertDoesNotExist()
 
     }

@@ -101,7 +101,8 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
             Crossfade(s.preparation to s.busy, animationSpec = tween(240), label = "Playback message") { (phase, running) ->
                 Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val headline = if (!running) R.string.watch_auto_try_again else when (phase) {
+                    val headline = if (!running && model.animePreparation) R.string.watch_anime_unavailable
+                    else if (!running) R.string.watch_auto_try_again else when (phase) {
                         PlaybackPreparation.Finding -> R.string.watch_auto_finding
                         PlaybackPreparation.Choosing -> R.string.watch_auto_choosing
                         PlaybackPreparation.Connecting -> if (s.downloadSelection) R.string.watch_preparing_file_list else R.string.watch_auto_connecting
@@ -128,6 +129,9 @@ internal fun PreparingScreen(s: WatchState, model: WatchModel, tv: Boolean) {
                 }
             }
             if (canRetry) Action(appText(R.string.watch_retry), tv, Modifier.focusRequester(primaryFocus)) { model.retryPreparation() }
+            if (canRetry && model.animePreparation) {
+                Action(appText(R.string.watch_alternate_sources), tv, secondary = true) { model.otherAnimeSources() }
+            }
             if (canRetry && s.downloadSelection && s.releaseSeason == null && s.selectedMetadata != null) {
                 Action(appText(R.string.watch_choose_release), false, secondary = true) { model.findMovieDownloadReleases() }
             }

@@ -227,6 +227,17 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 		fail(w, 405, "method_not_allowed")
 		return
 	}
+	anime := strings.HasPrefix(hash, animePrefix)
+	if anime {
+		if roomAllowed != nil || !s.tmdbPublic().Enabled || r.URL.Query().Has("download") {
+			fail(w, 404, "not_found")
+			return
+		}
+		if len(parts) == 2 || parts[2] != "stream" {
+			s.animeHandle(w, r, id, hash, parts)
+			return
+		}
+	}
 	index := 0
 	stats := len(parts) == 3 && parts[2] == "stats"
 	if len(parts) == 3 {
@@ -289,6 +300,16 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 		}
 	}
 
+	if anime {
+		if view != nil {
+			s.mu.Lock()
+			view.Title = streamTitle(r.URL.Query().Get("title"))
+			view.File = "Animetka · " + strconv.Itoa(index)
+			s.mu.Unlock()
+		}
+		s.animeStream(w, r, i.Session+":"+id, hash, index)
+		return
+	}
 	b, _ := json.Marshal(map[string]string{"action": "get", "hash": hash})
 	var torrent map[string]any
 	if e := readTorr(s, r.Context(), "/torrents", bytes.NewReader(b), "application/json", &torrent); e != nil {

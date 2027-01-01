@@ -146,7 +146,7 @@ func (s *Server) watchParty(w http.ResponseWriter, r *http.Request, path string,
 			fail(w, 400, "invalid_party_media")
 			return
 		}
-		if s.DB.QueryRowContext(r.Context(), "SELECT hash FROM playback WHERE id=? AND user_id=?", v.Handle, i.User).Scan(&hash) != nil {
+		if s.DB.QueryRowContext(r.Context(), "SELECT hash FROM playback WHERE id=? AND user_id=?", v.Handle, i.User).Scan(&hash) != nil || strings.HasPrefix(hash, animePrefix) {
 			fail(w, 404, "party_media_unavailable")
 			return
 		}

@@ -10,6 +10,7 @@ import (
 
 // Receiver observations, not accepted commands, determine playback state.
 type RemoteState struct {
+	SupportsAnime   bool   `json:"supportsAnime,omitempty"`
 	Session         string `json:"session"`
 	ReleaseID       string `json:"releaseId"`
 	MetadataID      string `json:"metadataId"`
@@ -91,6 +92,8 @@ func (s *Server) remote(w http.ResponseWriter, r *http.Request, path string, i i
 		if command.ID == v.Ack || command.Created < time.Now().Unix()-8 || allowed == 0 {
 			raw = "{}"
 		}
+		// A query flag is ignored by pre-0.1.44 servers with strict JSON decoding.
+		v.State.SupportsAnime = r.URL.Query().Get("anime") == "1"
 		data, _ := json.Marshal(v.State)
 		heartbeat := int64(0)
 		if v.Ready {
@@ -175,6 +178,17 @@ func (s *Server) remote(w http.ResponseWriter, r *http.Request, path string, i i
 		if s.DB.QueryRow("SELECT hash FROM playback WHERE id=? AND user_id=?", c.Handle, i.User).Scan(&hash) != nil || c.FileID < 0 || c.Position < 0 || len(c.Title) > 1024 || len(c.ReleaseID) > 2048 || len(c.MetadataID) > 128 {
 			fail(w, 400, "invalid_media")
 			return
+		}
+		if strings.HasPrefix(hash, animePrefix) {
+			if !state.SupportsAnime {
+				fail(w, 409, "receiver_update_required")
+				return
+			}
+			m := animeHash.FindStringSubmatch(hash)
+			if m == nil || c.ReleaseID != hash || c.MetadataID != "tmdb:"+m[1]+":"+m[2] || c.FileID < 1 || c.FileID > 9999 {
+				fail(w, 400, "invalid_media")
+				return
+			}
 		}
 		c.ContentID = hash + ":" + strconv.Itoa(c.FileID)
 		if state.ContentID == c.ContentID && state.Session != "" && state.Status != "ended" && state.Status != "error" {

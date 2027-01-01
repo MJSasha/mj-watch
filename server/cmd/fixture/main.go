@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -27,6 +28,19 @@ import (
 type fixtureTransport struct{ host string }
 
 func (t fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if os.Getenv("MJWATCH_FIXTURE_ANIME") == "1" && r.URL.Host == "api.themoviedb.org" {
+		body := `{}`
+		if r.URL.Path == "/3/tv/209867" {
+			body = `{"id":209867,"name":"Провожающая в последний путь Фрирен","original_name":"葬送のフリーレン","original_language":"ja","first_air_date":"2023-09-29","genres":[{"id":16}],"external_ids":{"imdb_id":"tt22248376"},"seasons":[{"season_number":1,"episode_count":28},{"season_number":2,"episode_count":10}]}`
+		} else if r.URL.Path == "/3/tv/95479" {
+			body = `{"id":95479,"name":"Магическая битва","original_name":"呪術廻戦","original_language":"ja","first_air_date":"2020-10-03","genres":[{"id":16}],"external_ids":{"imdb_id":"tt12343534"},"seasons":[{"season_number":1,"episode_count":24}]}`
+		} else if r.URL.Path == "/3/movie/372058" {
+			body = `{"id":372058,"title":"Твоё имя.","original_title":"君の名は。","original_language":"ja","release_date":"2016-08-26","genres":[{"id":16}],"external_ids":{"imdb_id":"tt5311514"}}`
+		} else if r.URL.Path == "/3/tv/209867/season/1" {
+			body = `{"episodes":[{"episode_number":1},{"episode_number":2}]}`
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
 	if r.URL.Host == "127.0.0.1:19696" {
 		r = r.Clone(r.Context())
 		r.URL.Host, r.Host = t.host, t.host
@@ -70,6 +84,7 @@ func main() {
 		log.Fatal(err)
 	}
 	var stallStream atomic.Int32
+	var missingStream atomic.Bool
 	torr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/echo":
@@ -125,6 +140,12 @@ func main() {
 	server.Client.Transport = fixtureTransport{host: upstream.Host}
 	go func() {
 		control := http.NewServeMux()
+		if os.Getenv("MJWATCH_FIXTURE_ANIME") == "1" {
+			control.HandleFunc("/anime/missing", func(w http.ResponseWriter, r *http.Request) {
+				missingStream.Store(r.URL.Query().Get("enabled") == "1")
+				w.WriteHeader(200)
+			})
+		}
 		control.HandleFunc("/stream-stall", func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == "POST" {
 				stallStream.Store(1)
@@ -149,6 +170,7 @@ func main() {
 				http.Error(w, "fixture_failed", 500)
 				return
 			}
+			out["animeFixture"] = os.Getenv("MJWATCH_FIXTURE_ANIME") == "1"
 			out["ca"] = string(ca)
 			out["url"] = "https://" + listen
 			w.Header().Set("Content-Type", "application/json")
@@ -159,5 +181,17 @@ func main() {
 		}
 	}()
 	fmt.Printf("Isolated fixture listening on %s (TLS) and %s (test bootstrap)\n", listen, controlListen)
-	log.Fatal(http.ListenAndServeTLS(listen, config.Certificate, config.PrivateKey, server))
+	var handler http.Handler = server
+	if os.Getenv("MJWATCH_FIXTURE_ANIME") == "1" {
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/stream") {
+				if missingStream.Load() {
+					http.NotFound(w, r)
+					return
+				}
+			}
+			server.ServeHTTP(w, r)
+		})
+	}
+	log.Fatal(http.ListenAndServeTLS(listen, config.Certificate, config.PrivateKey, handler))
 }

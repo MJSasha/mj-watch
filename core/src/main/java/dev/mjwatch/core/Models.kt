@@ -7,8 +7,8 @@ data class Release(val id: String, val title: String, val source: String, val ha
 }
 private val videoExtensions=setOf("mp4", "mkv", "avi", "webm", "mov", "m4v", "ts")
 private val samplePattern=Regex("(?i)(^|[/_. -])sample([/_. -]|$)")
-data class TorrentFile(val serverFileId: Int, val path: String, val size: Long) {
-    val video get() = path.substringAfterLast('.').lowercase() in videoExtensions
+data class TorrentFile(val serverFileId: Int, val path: String, val size: Long, val external: Boolean = false) {
+    val video get() = external || path.substringAfterLast('.').lowercase() in videoExtensions
     val sample get() = samplePattern.containsMatchIn(path)
 }
 sealed interface TorrentInput {

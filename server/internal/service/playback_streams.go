@@ -49,7 +49,11 @@ func (s *Server) acquireStream(i identity, key streamKey, probe bool) (*activeSt
 	}
 	if view := s.streams[key]; view != nil {
 		// A seek can briefly overlap two Range requests on the same view.
-		if view.Requests >= 2 {
+		limit := 2
+		if strings.HasPrefix(key.hash, animePrefix) {
+			limit = 6
+		} // HLS playlists and segments overlap.
+		if view.Requests >= limit {
 			return nil, "overlap"
 		}
 		view.Requests++

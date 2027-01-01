@@ -13,6 +13,11 @@ import java.lang.ref.WeakReference
 
 /** Managed receiver uses its own credentials; controllers send IDs, never stream secrets or URLs. */
 object RemoteReceiver {
+    data class SourceRequest(val releaseId: String, val title: String, val episode: Int, val position: Long)
+    private val sourceRequests = kotlinx.coroutines.flow.MutableSharedFlow<SourceRequest>(extraBufferCapacity = 1)
+    val otherSources: kotlinx.coroutines.flow.SharedFlow<SourceRequest> = sourceRequests
+    internal fun chooseSource(request: SourceRequest) { sourceRequests.tryEmit(request) }
+
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var job:Job?=null
     private var connection:Pair<String,String>?=null
@@ -71,7 +76,7 @@ object RemoteReceiver {
                         }
                     }
                     val observed = video ?: failure ?: RemoteVideo()
-                    val result=withContext(Dispatchers.IO){api.authorized("remote/receiver","POST",JSONObject().put("instance",instance).put("ack",ack).put("ready",ready).put("state",observed.json()))}
+                    val result=withContext(Dispatchers.IO){api.authorized("remote/receiver?anime=1","POST",JSONObject().put("instance",instance).put("ack",ack).put("ready",ready).put("state",observed.json()))}
                     val expiresAt=requestedAt+result.optLong("commandTtlMs").coerceIn(0,8000)
                     val command=result.optJSONObject("command")
                     val id = command?.optString("id").orEmpty()
@@ -87,7 +92,8 @@ object RemoteReceiver {
                                 try {
                                     val handle=command.getString("handle")
                                     val playback = withContext(Dispatchers.IO) {
-                                        remotePlaybackIntent(app, api.base, api.authorized("playback/$handle"), command)
+                                        val file = if (AnimeSeason.parse(command.optString("releaseId")) != null) "?file=${command.getInt("fileId")}" else ""
+                                        remotePlaybackIntent(app, api.base, api.authorized("playback/$handle$file"), command)
                                             .also {pendingPlayback=it}
                                     }
                                     val contentId = playback.getStringExtra("remoteContentId")
@@ -139,10 +145,16 @@ object RemoteReceiver {
 internal fun remotePlaybackIntent(context: Context, base: HttpUrl, response: JSONObject, command: JSONObject): Intent {
     val handle = command.getString("handle")
     val hash = response.getString("hash")
-    val rows = response.getJSONObject("torrent").getJSONArray("file_stats")
-    val files = (0 until rows.length()).map { index ->
-        val file = rows.getJSONObject(index)
-        TorrentFile(file.getInt("id"), file.getString("path"), file.optLong("length"))
+    val anime = AnimeSeason.parse(hash)
+    val files = if (anime != null) {
+        require(command.getString("metadataId") == anime.metadataId && command.getString("releaseId") == hash)
+        response.animeHandle(hash).also { require(it.hash == handle) }.files
+    } else {
+        val rows = response.getJSONObject("torrent").getJSONArray("file_stats")
+        (0 until rows.length()).map { index ->
+            val file = rows.getJSONObject(index)
+            TorrentFile(file.getInt("id"), file.getString("path"), file.optLong("length"))
+        }
     }
     val selected = files.single { it.serverFileId == command.getInt("fileId") }
     require(selected.video)
@@ -150,7 +162,7 @@ internal fun remotePlaybackIntent(context: Context, base: HttpUrl, response: JSO
     val endpoint = base.newBuilder().addPathSegments("api/v1/playback").addPathSegment(handle).addPathSegment("stream").build()
     fun episode(file: TorrentFile) = PlaybackEpisode(
         endpoint.newBuilder().addQueryParameter("file", file.serverFileId.toString()).build().toString(),
-        file.path, file.serverFileId, contentKey(hash, file.path, file.size)
+        file.path, file.serverFileId, anime?.key(file.serverFileId) ?: contentKey(hash, file.path, file.size)
     )
     val current = episode(selected)
     val queue = if (!selected.sample && episodeNumber(selected.path).episode != null) {
@@ -161,7 +173,7 @@ internal fun remotePlaybackIntent(context: Context, base: HttpUrl, response: JSO
     } else emptyList()
 
     return Intent(context, PlaybackActivity::class.java)
-        .putExtra("torrentHandle", handle)
+        .putExtra(if (anime == null) "torrentHandle" else "animeHandle", handle)
         .putExtra(PlaybackActivity.EXTRA_FILE_BYTES, selected.size)
         .putExtra("remoteSession", command.getString("id"))
         .putExtra("remotePosition", command.optLong("position"))

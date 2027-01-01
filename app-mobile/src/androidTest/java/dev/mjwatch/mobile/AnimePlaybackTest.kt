@@ -1,0 +1,166 @@
+package dev.mjwatch.mobile
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.Player
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import dev.mjwatch.core.*
+import dev.mjwatch.designsystem.WatchModel
+import dev.mjwatch.playback.*
+import java.io.File
+import java.net.URL
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import org.junit.*
+
+/** Opt in only on a disposable AVD paired with cmd/fixture in anime mode.
+ * TMDB and accounts are isolated. Playlists, streams and decoding are real. */
+class AnimePlaybackTest {
+    private val instrument get() = InstrumentationRegistry.getInstrumentation()
+    private val context get() = instrument.targetContext
+    private val device get() = UiDevice.getInstance(instrument)
+    private lateinit var api: ManagedApi
+    private lateinit var model: WatchModel
+    private fun control(path: String) = URL("http://127.0.0.1:18444/$path").readText()
+
+    @get:Rule(order = 0) val seed = object : org.junit.rules.ExternalResource() {
+        override fun before() = runBlocking<Unit> {
+            Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("animeLive") == "true")
+            val b = JSONObject(control("bootstrap"))
+            check(b.getBoolean("animeFixture"))
+            val c = Config(managedUrl = b.getString("url"), serverId = b.getString("serverId"), userId = b.getString("userId"), theme = "dark")
+            val secrets = SecretStore(context)
+            secrets.put("ca:${endpoint(c.managedUrl).origin()}", b.getString("ca"))
+            api = ManagedApi(c, secrets)
+            api.saveTokens(b)
+            Settings(context).save(c)
+            Settings(context).handleLegacyHistory()
+            Settings(context).destination("home")
+            context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
+            control("anime/missing?enabled=0")
+        }
+    }
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+
+    @Before fun ready() {
+        ui.runOnIdle { model = ViewModelProvider(ui.activity)[WatchModel::class.java] }
+        ui.waitUntil(25_000) { !model.state.value.initializing && model.managed.state.value.syncedAt > 0 }
+    }
+
+    private fun shot(name: String) {
+        Thread.sleep(350)
+        val dir = File(context.getExternalFilesDir(null), "anime-review").apply { mkdirs() }
+        check(device.takeScreenshot(File(dir, "$name.png")))
+    }
+
+    private fun launch(id: String, title: String, remote: Boolean = false) {
+        val item = Metadata(id, title, null, null, id.split(':')[1], animation = true, originalLanguage = "ja")
+        ui.runOnIdle { model.metadata(item) }
+        val watch = if (remote) hasTestTag("watch-on-tv") else hasTestTag("detail-watch") or hasTestTag("detail-resume")
+        ui.waitUntil(15_000) { ui.onAllNodes(watch).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(watch).performClick()
+    }
+
+    private fun activity() = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+        .filterIsInstance<PlaybackActivity>().firstOrNull()
+
+    private fun playing(id: String): Player {
+        var video: Player? = null
+        ui.waitUntil(55_000) {
+            ui.runOnUiThread {
+                val current = activity() ?: return@runOnUiThread false
+                check(current.intent.getStringExtra("releaseId") == "animetka:$id:1")
+                video = PlaybackActivity::class.java.getDeclaredField("player").apply { isAccessible = true }.get(current) as? Player
+                current.firstFrameSeen && video?.playbackState == Player.STATE_READY
+            }
+        }
+        return checkNotNull(video)
+    }
+
+    @Test fun realStreamsAndSwitches() {
+        val id = InstrumentationRegistry.getArguments().getString("animeId") ?: "tmdb:tv:209867"
+        val title = when (id) {
+            "tmdb:tv:95479" -> "Магическая битва"
+            "tmdb:movie:372058" -> "Твоё имя."
+            else -> "Провожающая в последний путь Фрирен"
+        }
+        launch(id, title)
+        val player = playing(id)
+        ui.runOnUiThread { player.pause(); player.seekTo(55_000) }
+        fun assertPaused() = ui.waitUntil(30_000) {
+            ui.runOnUiThread { player.playbackState == Player.STATE_READY && !player.playWhenReady &&
+                player.currentPosition in 54_000L..56_000L && activity()?.intent?.getIntExtra("fileId", 0) == 1 }
+        }
+        assertPaused()
+        device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)got it|понятно"))), 2_000)?.click()
+        shot("paused-${id.substringAfterLast(':')}")
+        if (id == "tmdb:tv:209867") {
+            fun click(tag: String) {
+                ui.waitUntil(8_000) { ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithTag(tag).performClick()
+            }
+            fun text(name: String) = checkNotNull(device.wait(Until.findObject(By.text(name)), 12_000)) { name }
+            click("player-video")
+            text("Качество").click()
+            text("480p")
+            shot("quality")
+            text("480p").click()
+            ui.waitUntil(25_000) { ui.runOnUiThread { player.videoSize.height == 480 } }
+            assertPaused()
+            click("player-audio")
+            text("Звук")
+            shot("voice")
+            val old = ui.runOnUiThread { player.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("tid") }
+            val list = checkNotNull(device.wait(Until.findObject(By.clazz("android.widget.ListView")), 8000))
+            val next = list.children.first { it.visibleBounds.height() > 70 && !it.isSelected && !it.isChecked }
+            next.click()
+            ui.waitUntil(25_000) { ui.runOnUiThread { player.currentMediaItem?.localConfiguration?.uri?.getQueryParameter("tid") != old } }
+            assertPaused()
+            shot("switched")
+        }
+        ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+        ui.waitUntil(12_000) { model.state.value.page == "detail" && model.progress.value.any { it.releaseId == "animetka:$id:1" && it.positionMs > 50_000 } }
+        shot("resume-${id.substringAfterLast(':')}")
+        if (id != "tmdb:tv:209867") return
+        ui.onNodeWithTag("detail-resume").performClick()
+        val resumed = playing(id)
+        Assert.assertTrue(ui.runOnUiThread { resumed.currentPosition >= 50_000 })
+        ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+        ui.waitUntil(10_000) { model.state.value.page == "detail" }
+        control("anime/missing?enabled=1")
+        try {
+            ui.onNodeWithTag("detail-resume").performClick()
+            ui.waitUntil(38_000) { ui.onAllNodesWithText("Другие источники").fetchSemanticsNodes().isNotEmpty() }
+            shot("unavailable")
+        } finally { control("anime/missing?enabled=0") }
+        ui.onNodeWithText("Повторить").performClick()
+        val retried = playing(id)
+        Assert.assertTrue(ui.runOnUiThread { retried.currentPosition >= 50_000 })
+        ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+    }
+
+    @Test fun actualTvLoadsAndAdvances() {
+        val tv = runBlocking(Dispatchers.IO) {
+            managedDevices(api.authorized("devices")).first { it.type == "tv" && it.available }
+        }
+        ui.runOnIdle { RemotePlaybackService.connect(context, tv.id, tv.name, api.config.profileKey) }
+        ui.waitUntil(20_000) { RemotePlaybackService.state.value.canLaunch }
+        launch("tmdb:tv:209867", "Провожающая в последний путь Фрирен", true)
+        fun video() = RemotePlaybackService.state.value.target?.video
+        ui.waitUntil(50_000) { video()?.let { it.status == "playing" && it.episode == 1 && it.nextEpisode } == true }
+        check(video()?.releaseId == "animetka:tmdb:tv:209867:1")
+        shot("remote")
+        val controls = checkNotNull(RemotePlaybackService.mediaController()).transportControls
+        controls.pause()
+        ui.waitUntil(15_000) { video()?.status == "paused" }
+        controls.skipToNext()
+        ui.waitUntil(50_000) { video()?.let { it.episode == 2 && it.status in listOf("playing", "paused") } == true }
+        shot("remote-next")
+    }
+}
