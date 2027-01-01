@@ -564,7 +564,15 @@ class AdaptiveLayoutTest {
   ui.waitUntil(10000){model.state.value.results.isNotEmpty()}
   hideKeyboard()
   ui.onNodeWithText(DemoReleases.items.first().title).performClick()
-  ui.onNodeWithTag("detail-tab-releases").assertIsDisplayed().performClick()
+  // A delayed IME show from search can arrive after the initial hide.
+  // Wait for the detail screen and its visible tab before interacting.
+  val releasesTab = ui.onNodeWithTag("detail-tab-releases")
+  ui.waitUntil("Release tab is visible after leaving search", 5000) {
+   model.state.value.page == "detail" && releasesTab.isDisplayed() && ui.runOnUiThread {
+    ViewCompat.getRootWindowInsets(ui.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == false
+   }
+  }
+  releasesTab.assertIsDisplayed().performClick()
   ui.onNodeWithTag("release-list").performScrollToNode(hasText(DemoReleases.items.first().title))
   ui.onNodeWithText(DemoReleases.items.first().title).performClick()
   ui.onNodeWithTag("source-continue").assertIsDisplayed()
