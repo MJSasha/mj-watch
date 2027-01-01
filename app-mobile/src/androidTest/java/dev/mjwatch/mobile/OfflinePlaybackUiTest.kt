@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
@@ -66,6 +67,326 @@ class OfflinePlaybackUiTest {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+
+    /** Controlled HTTPS source. Only runs with the isolatedOffline instrumentation flag. */
+    @Test fun downloadDecisionsAndQueue() {
+        val show = "Дальний берег"
+        val movie = "Тихая орбита"
+        val high = "3".repeat(40)
+        val low = "4".repeat(40)
+        val seriesHash = "5".repeat(40)
+        val missing = java.util.concurrent.atomic.AtomicBoolean(true)
+        val noMovie = java.util.concurrent.atomic.AtomicBoolean(true)
+        val tooLarge = java.util.concurrent.atomic.AtomicBoolean(true)
+        val fail = java.util.concurrent.atomic.AtomicBoolean(true)
+        val resumed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val started = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+        val payload = video
+        val artwork = java.io.ByteArrayOutputStream().use { output ->
+            val image = android.graphics.BitmapFactory.decodeResource(context.resources, dev.mjwatch.designsystem.R.drawable.demo_orbit,
+                android.graphics.BitmapFactory.Options().apply { inScaled = false })
+            image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, output)
+            image.recycle()
+            output.toByteArray()
+        }
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    request.accountResponse()?.let { return it }
+                    val url = request.requestUrl!!
+                    val path = url.encodedPath
+                    val out = MockResponse()
+                    when {
+                        path.contains("/metadata/images/") -> return out.setHeader("Content-Type", "image/jpeg").setBody(Buffer().write(artwork))
+                        path.endsWith("/tv/951") -> return out.setBody("""{"seasons":[{"season_number":1}]}""")
+                        path.endsWith("/tv/951/seasons/1") -> return out.setBody(JSONObject().put("episodes",
+                            JSONArray((1..12).map { JSONObject().put("episode_number", it) })).toString())
+                        path == searchPath -> {
+                            val query = url.queryParameter("query").orEmpty()
+                            val results = when {
+                                query.contains(show, true) -> searchResults(
+                                    releaseResult("$show S01 1080p WEB-DL", seriesHash, 31).put("size", payload.size * 12))
+                                query.contains(movie, true) && !noMovie.get() -> searchResults(
+                                    releaseResult("$movie 1080p WEB-DL", high, 100).put("size", payload.size * 2),
+                                    releaseResult("$movie 720p BDRip", low, 4).put("size", payload.size))
+                                else -> searchResults()
+                            }
+                            return out.setBody(results.toString())
+                        }
+                        path == playbackPath -> {
+                            val body = request.body.readUtf8()
+                            val hash = listOf(high, low, seriesHash).first { it in body }
+                            val ids = if (hash == seriesHash) (1..12).filterNot { missing.get() && it == 2 } else listOf(if (hash == low) 40 else 50)
+                            val files = JSONArray(ids.map { id ->
+                                val size = when {
+                                    id == 50 && tooLarge.get() -> context.noBackupFilesDir.usableSpace + 2_000_000_000L
+                                    id == 50 -> payload.size.toLong() * 2
+                                    else -> payload.size.toLong()
+                                }
+                                val name = if (id >= 40) "$movie.mp4" else "$show S01E${id.toString().padStart(2,'0')}.mp4"
+                                JSONObject().put("id", id).put("path", name).put("length", size)
+                            })
+                            return playbackResponse(hash, files.toString(), hash + "abc").setBodyDelay(900, TimeUnit.MILLISECONDS)
+                        }
+                        path.endsWith("/stream") -> {
+                            val id = url.queryParameter("file")!!.toInt()
+                            if (url.queryParameter("download") != "1") return out.setResponseCode(404)
+                            started.add(id)
+                            if (id == 40 && fail.get()) return out.setResponseCode(502)
+                            val offset = request.getHeader("Range")?.removePrefix("bytes=")?.substringBefore('-')?.toInt() ?: 0
+                            if (offset > 0) {
+                                resumed.set(true)
+                                out.setResponseCode(206).setHeader("Content-Range", "bytes $offset-${payload.lastIndex}/${payload.size}")
+                            }
+                            if (id != 1) out.throttleBody(128 * 1024, 500, TimeUnit.MILLISECONDS)
+                            return out.setHeader("Content-Type", "video/mp4").setBody(Buffer().write(payload, offset, payload.size - offset))
+                        }
+                        else -> return out.setResponseCode(404)
+                    }
+                }
+            }
+            val config = server.startMjServer()
+            val poster = server.url("/api/v1/metadata/images/w500/fixture.jpg").toString()
+            val film = Metadata("tmdb:movie:932", movie, poster, "Исследовательская экспедиция.", runtimeMinutes = 108, backdrop = poster)
+            val title = Metadata("tmdb:tv:951", show, poster, null, kind = "tv", year = 2025, backdrop = poster)
+            context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
+            context.getSharedPreferences("playback-preferences", 0).edit().remove("quality").commit()
+            runBlocking { Settings(context).let { it.handleLegacyHistory(); it.save(config); it.destination("home") } }
+            val store = OfflineDownloads.get(context)
+            fun waitFor(id: Int, state: OfflineState, bytes: Boolean = false) = runBlocking {
+                withTimeout(35000) {
+                    store.observe(config).first { rows -> rows.any { it.fileId == id && it.state == state && (!bytes || it.bytesDownloaded > 0) } }
+                        .single { it.fileId == id }
+                }
+            }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                awaitTag("app-content")
+                lateinit var model: WatchModel
+                scenario.onActivity { model = ViewModelProvider(it)[WatchModel::class.java] }
+                fun tap(tag: String) {
+                    awaitTag(tag)
+                    ui.onNodeWithTag(tag).assertIsEnabled().performClick()
+                }
+                fun shot(name: String) = capture("$viewport-$name")
+                fun text(value: String) {
+                    ui.waitUntil(15000) { ui.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
+                }
+                fun movieMenu() {
+                    scenario.onActivity { model.metadata(film, cache = false) }
+                    tap("detail-more")
+                    shot("movie-menu")
+                    tap("detail-download-movie")
+                }
+                fun seasonMenu() {
+                    scenario.onActivity { model.metadata(title, cache = false) }
+                    ui.waitUntil(10000) { ui.onAllNodesWithTag("detail-episode-grid").fetchSemanticsNodes().isNotEmpty() }
+                    val grid = ui.onNodeWithTag("detail-episode-grid")
+                    ui.waitUntil(10000) { runCatching { grid.performScrollToNode(hasTestTag("episode-menu-1")) }.isSuccess }
+                    grid.performScrollToIndex(0)
+                    tap("detail-more")
+                    shot("series-menu")
+                    tap("detail-download-series")
+                    awaitTag("source-pick")
+                }
+                fun queued() {
+                    text("В очереди")
+                    if (model.state.value.selectedMetadata?.kind == "movie") shot("queued") else shot("series-queued")
+                    ui.onNode(hasText("Загрузки") and hasClickAction()).performClick()
+                    awaitTag("offline-list")
+                }
+                try {
+                    movieMenu()
+                    awaitTag("download-manual")
+                    shot("not-found")
+                    noMovie.set(false)
+                    tap("download-retry")
+                    awaitTag("download-switch")
+                    shot("space")
+                    tooLarge.set(false)
+                    tap("download-switch")
+                    awaitTag("confirm-movie-download")
+                    shot("space-alternative")
+                    tap("download-change")
+                    awaitTag("source-continue")
+                    shot("qualities")
+                    tap("quality-1080p")
+                    ui.waitUntil(5000) { ui.onAllNodes(hasTestTag("source-continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+                    shot("quality-filtered")
+                    tap("source-continue")
+                    awaitTag("confirm-movie-download")
+                    shot("movie-confirm")
+                    tap("download-change")
+                    tap("quality-720p")
+                    ui.waitUntil(5000) { ui.onAllNodes(hasTestTag("source-continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+                    tap("source-continue")
+                    awaitTag("confirm-movie-download")
+                    shot("movie-small")
+                    tap("confirm-movie-download")
+                    queued()
+                    waitFor(40, OfflineState.FAILED)
+                    awaitTag("offline-retry")
+                    shot("network")
+                    fail.set(false)
+                    tap("offline-retry")
+                    waitFor(40, OfflineState.DOWNLOADING, true)
+                    Thread.sleep(2400)
+                    shot("movie-progress")
+                    tap("offline-pause")
+                    val paused = waitFor(40, OfflineState.PAUSED, true)
+                    shot("paused")
+                    assertEquals(paused.bytesDownloaded, waitFor(40, OfflineState.PAUSED).bytesDownloaded)
+                    tap("offline-retry")
+                    waitFor(40, OfflineState.DOWNLOADING, true)
+                    ui.waitUntil(5000) { resumed.get() }
+                    tap("offline-cancel")
+                    waitFor(40, OfflineState.CANCELLED)
+                    shot("cancelled")
+                    tap("offline-retry")
+                    waitFor(40, OfflineState.READY)
+                    shot("movie-ready")
+                    tap("offline-remove")
+                    tap("offline-confirm-delete")
+                    text("Загрузок пока нет")
+                    scenario.onActivity { model.metadata(title, cache = false) }
+                    awaitTag("detail-episode-grid")
+                    ui.waitUntil(10000) { runCatching {
+                        ui.onNodeWithTag("detail-episode-grid").performScrollToNode(hasTestTag("episode-menu-2"))
+                    }.isSuccess }
+                    tap("episode-menu-2")
+                    shot("episode-menu")
+                    tap("episode-download")
+                    awaitTag("source-continue")
+                    shot("episode-source")
+                    tap("source-continue")
+                    awaitTag("download-checking")
+                    shot("checking")
+                    awaitTag("download-switch")
+                    shot("episode-missing")
+                    missing.set(false)
+                    tap("download-switch")
+                    ui.onNodeWithTag("source-pick").assertDoesNotExist()
+                    assertEquals(2, model.state.value.releaseEpisode)
+                    tap("source-continue")
+                    awaitTag("confirm-episode-download")
+                    shot("episode-confirm")
+                    tap("confirm-episode-download")
+                    queued()
+                    waitFor(2, OfflineState.DOWNLOADING)
+                    tap("offline-cancel")
+                    waitFor(2, OfflineState.CANCELLED)
+                    shot("one-cancelled")
+                    tap("offline-remove")
+                    tap("offline-confirm-delete")
+                    text("Загрузок пока нет")
+                    seasonMenu()
+                    shot("season-source")
+                    tap("source-pick")
+                    awaitTag("download-next")
+                    ui.onNodeWithTag("download-next").assertIsNotEnabled()
+                    shot("pick-empty")
+                    tap("download-first")
+                    shot("pick-three")
+                    tap("download-all")
+                    shot("pick-all")
+                    val list = ui.onNodeWithTag("download-episodes")
+                    list.performScrollToNode(hasTestTag("download-episode-12"))
+                    tap("download-episode-12")
+                    ui.onNodeWithTag("download-episode-12").assertIsOff()
+                    shot("pick-last")
+                    list.performScrollToIndex(0)
+                    tap("download-all")
+                    tap("download-all")
+                    ui.onNodeWithTag("download-next").assertIsNotEnabled()
+                    tap("download-episode-1")
+                    shot("pick-one")
+                    tap("download-episode-1")
+                    ui.onNodeWithTag("download-next").assertIsNotEnabled()
+                    ui.onNodeWithTag("download-episode-2").assertHeightIsAtLeast(48.dp)
+                        .performTouchInput { click() }.assertIsOn()
+                    list.performScrollToNode(hasTestTag("download-episode-4"))
+                    tap("download-episode-4")
+                    shot("pick-24")
+                    tap("download-next")
+                    awaitTag("confirm-selection-download")
+                    ui.onNode(hasText("2") and hasAnyAncestor(isDialog())).assertExists()
+                    ui.onNode(hasText("4") and hasAnyAncestor(isDialog())).assertExists()
+                    ui.onNodeWithTag("confirm-selection-download").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                    shot("confirm-24")
+                    tap("download-change")
+                    list.performScrollToNode(hasTestTag("download-episode-2"))
+                    ui.onNodeWithTag("download-episode-2").assertIsOn()
+                    list.performScrollToNode(hasTestTag("download-episode-4"))
+                    ui.onNodeWithTag("download-episode-4").assertIsOn()
+                    tap("download-next")
+                    started.clear()
+                    tap("confirm-selection-download")
+                    queued()
+                    val second = waitFor(2, OfflineState.DOWNLOADING, true)
+                    shot("queue-24")
+                    tap("offline-cancel-${second.id}")
+                    waitFor(4, OfflineState.DOWNLOADING, true)
+                    shot("queue-4")
+                    assertEquals(listOf(2, 4), started.toList())
+                    tap("offline-cancel")
+                    waitFor(4, OfflineState.CANCELLED)
+                    tap("offline-remove")
+                    tap("offline-confirm-delete")
+                    text("Загрузок пока нет")
+                    seasonMenu()
+                    tap("source-pick")
+                    awaitTag("download-next")
+                    tap("download-episode-2")
+                    list.performScrollToNode(hasTestTag("download-episode-4"))
+                    tap("download-episode-4")
+                    tap("download-next")
+                    tap("confirm-selection-download")
+                    queued()
+                    waitFor(2, OfflineState.DOWNLOADING)
+                    tap("offline-cancel-group")
+                    tap("offline-confirm-cancel")
+                    text("Скачивание отменено")
+                    shot("queue-empty")
+                    assertTrue(runBlocking { store.observe(config).first().isEmpty() })
+                    seasonMenu()
+                    tap("source-continue")
+                    awaitTag("confirm-season-download")
+                    shot("season-confirm")
+                    tap("download-change")
+                    awaitTag("download-next")
+                    ui.onNodeWithTag("download-episode-1").assertIsOn()
+                    ui.onNodeWithTag("download-next").assertIsEnabled()
+                    device.pressBack()
+                    tap("source-continue")
+                    tap("confirm-season-download")
+                    queued()
+                    val saved = waitFor(1, OfflineState.READY)
+                    waitFor(2, OfflineState.DOWNLOADING, true)
+                    shot("season-queue")
+                    val queue = ui.onNodeWithTag("offline-list")
+                    queue.performScrollToNode(hasTestTag("offline-cancel-group"))
+                    tap("offline-cancel-group")
+                    awaitTag("offline-confirm-cancel")
+                    shot("queue-confirm")
+                    device.pressBack()
+                    tap("offline-cancel-group")
+                    tap("offline-confirm-cancel")
+                    runBlocking { withTimeout(5000) { store.observe(config).first { it.size == 1 && it.single().id == saved.id } } }
+                    assertNotNull(runBlocking { store.localFile(config, saved.id) })
+                    shot("queue-kept")
+                    scenario.onActivity { model.page("library") }
+                    awaitTag("open-library-downloads")
+                    shot("mine")
+                    tap("open-library-downloads")
+                    awaitTag("offline-list")
+                    shot("library")
+                } catch (error: Throwable) {
+                    shot("failure")
+                    throw error
+                }
+            }
+        }
+    }
+
 
     @Test fun downloadMovieAndSeason() {
         val selectSubset=viewport=="phone"
@@ -178,21 +499,17 @@ class OfflinePlaybackUiTest {
                             }
                             awaitTag("release-list")
                             ui.onNodeWithTag("release-list").performScrollToNode(release)
-                            ui.onNodeWithTag("source-continue").assertDoesNotExist()
-                            ui.onNode(release).performSemanticsAction(SemanticsActions.OnClick)
+                            ui.onNode(release).performClick()
+                            ui.onNodeWithTag("source-continue").performClick()
                             awaitTag("confirm-episode-download")
-                            if (index == 0) {
-                                ui.onNodeWithTag("confirm-episode-download").performClick()
-                            } else {
+                            if (index == 1) {
                                 capture("$viewport-requested-episode-selected")
                                 device.pressBack()
-                                awaitTag("file-list")
-                                val tag = "file-${file.first}"
-                                ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag(tag))
-                                ui.onNodeWithTag(tag).assertIsOn()
-                                ui.onNodeWithTag("file-${unselectedEpisode.first}").assertDoesNotExist()
-                                ui.onNodeWithTag("file-download").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+                                awaitTag("source-continue")
+                                ui.onNodeWithTag("source-continue").performClick()
+                                awaitTag("confirm-episode-download")
                             }
+                            ui.onNodeWithTag("confirm-episode-download").performClick()
                             awaitTag("detail-title")
                         }
                         scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].openDownloads() }
@@ -203,8 +520,8 @@ class OfflinePlaybackUiTest {
                         }
                         awaitTag("release-list")
                         ui.onNodeWithTag("release-list").performScrollToNode(release)
-                        ui.onNodeWithTag("source-continue").assertDoesNotExist()
-                        ui.onNode(release).performSemanticsAction(SemanticsActions.OnClick)
+                        ui.onNode(release).performClick()
+                        ui.onNodeWithTag("source-continue").performClick()
                         awaitTag("confirm-season-download")
                         ui.onNodeWithTag("confirm-season-download").performClick()
                         awaitTag("detail-title")
@@ -255,7 +572,10 @@ class OfflinePlaybackUiTest {
                             if (android.os.Build.VERSION.SDK_INT >= 36) {
                                 assertEquals("android.app.Notification\$ProgressStyle", ongoing.extras.getString(Notification.EXTRA_TEMPLATE))
                             }
-                            if (device.openNotification()) capture("$viewport-download-notification")
+                            if (device.openNotification()) {
+                                capture("$viewport-download-notification")
+                                device.pressBack()
+                            }
                         }
                         val item=runBlocking {withTimeout(30000) {
                             store.observe(config).first {list -> list.any {it.fileId==id&&it.state in setOf(OfflineState.READY,OfflineState.FAILED)}}
@@ -277,13 +597,13 @@ class OfflinePlaybackUiTest {
                             awaitTag("offline-list")
                         }
                         if(id==24) File(context.noBackupFilesDir,"offline-media/${item.id}.poster").writeText("invalid artwork")
-                        if(id==31) {
+                        if(id==31 || id==17) {
                             // A valid cover on a later episode is available even if the first image failed.
-                            val bitmap=android.graphics.Bitmap.createBitmap(12,18,android.graphics.Bitmap.Config.ARGB_8888)
+                            val bitmap = android.graphics.BitmapFactory.decodeResource(context.resources,
+                                dev.mjwatch.designsystem.R.drawable.demo_orbit, android.graphics.BitmapFactory.Options().apply { inScaled = false })
                             try {
-                                bitmap.eraseColor(android.graphics.Color.CYAN)
                                 File(context.noBackupFilesDir,"offline-media/${item.id}.poster").outputStream().use {
-                                    assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+                                    assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it))
                                 }
                             } finally {bitmap.recycle()}
                         }
@@ -317,11 +637,26 @@ class OfflinePlaybackUiTest {
             list.performScrollToNode(hasTestTag("offline-season"))
             ui.onNode(hasTestTag("offline-poster") and hasAnyAncestor(hasTestTag("offline-season")),
                 useUnmergedTree=true).assertIsDisplayed()
+            list.performScrollToIndex(0)
             capture("$viewport-ready")
+            ui.onNodeWithTag("offline-expand").performClick()
+            capture("$viewport-ready-expanded")
+            list.performScrollToNode(hasTestTag("offline-remove-group"))
+            ui.onNodeWithTag("offline-remove-group").performClick()
+            capture("$viewport-mixed-series")
+            ui.onNodeWithTag("offline-dismiss-delete").performClick()
+            list.performScrollToNode(hasTestTag("offline-remove"))
+            ui.onNodeWithTag("offline-remove").performClick()
+            capture("$viewport-mixed-movie")
+            ui.onNodeWithTag("offline-dismiss-delete").performClick()
             for(id in fileIds) {
                 val download=downloads.single {item->item.fileId==id}
                 val file=runBlocking {store.localFile(config,download.id)} ?: error("Missing local file #$id after cold start")
                 val button="offline-play-${download.id}"
+                if (id != 17 && ui.onAllNodesWithTag(button).fetchSemanticsNodes().isEmpty()) {
+                    list.performScrollToNode(hasTestTag("offline-expand"))
+                    ui.onNodeWithTag("offline-expand").performClick()
+                }
                 val target = if (id == 17) "offline-movie-${download.id}" else button
                 ui.onNodeWithTag("offline-list").performScrollToNode(hasTestTag(target))
                 if (id == 17) {
@@ -332,7 +667,11 @@ class OfflinePlaybackUiTest {
                 } else ui.onNodeWithTag(button).performClick()
                 awaitPlaying(id,file)
                 assertNull(connectivity.activeNetwork)
-                if(id==17)capture("$viewport-player")
+                if (id == 17) {
+                    // A fresh Android emulator may display the system immersive-mode tutorial.
+                    device.findObject(androidx.test.uiautomator.By.text("Got it"))?.click()
+                    capture("$viewport-player")
+                }
                 leavePlayer()
                 if (id == 17) {
                     awaitTag("detail-offline")
@@ -342,11 +681,39 @@ class OfflinePlaybackUiTest {
             }
             ui.onNodeWithTag("offline-select").performClick()
             list.performScrollToNode(hasTestTag("offline-select-season"))
+            ui.onNodeWithTag("offline-delete-selected").assertIsNotEnabled()
+            capture("$viewport-delete-empty")
+            val first = seriesEpisodes.first()
+            val remaining = seriesEpisodes.last()
+            ui.onNodeWithTag("offline-select-${first.id}").performClick().assertIsOn()
+            capture("$viewport-delete-pick")
+            ui.onNodeWithTag("offline-delete-selected").performClick()
+            capture("$viewport-delete-confirm")
+            ui.onNodeWithTag("offline-dismiss-delete").performClick()
+            ui.onNodeWithTag("offline-select-${first.id}").assertIsOn()
+            ui.onNodeWithTag("offline-delete-selected").performClick()
+            ui.onNodeWithTag("offline-confirm-delete").performClick()
+            ui.waitUntil(5000) { ui.onAllNodesWithTag("offline-select-${first.id}").fetchSemanticsNodes().isEmpty() }
+            val button = "offline-play-${remaining.id}"
+            list.performScrollToNode(hasTestTag(button))
+            capture("$viewport-partial")
+            ui.onNodeWithTag(button).performClick()
+            awaitPlaying(remaining.fileId, checkNotNull(runBlocking { store.localFile(config, remaining.id) }))
+            assertNull(connectivity.activeNetwork)
+            capture("$viewport-episode-player")
+            leavePlayer()
+            awaitTag("offline-list")
+            ui.onNodeWithTag("offline-select").performClick()
+            list.performScrollToNode(hasTestTag("offline-select-season"))
             ui.onNodeWithTag("offline-select-season").performClick().assertIsOn()
-            ui.onNodeWithTag("offline-delete-selected").assertTextEquals("Удалить (2)").performClick()
+            ui.onNodeWithTag("offline-delete-selected").performClick()
             ui.onNodeWithTag("offline-confirm-delete").performClick()
             runBlocking {withTimeout(5000) {store.observe(config).first { rows -> rows.map {it.fileId}==listOf(17) }}}
-            ui.onNodeWithTag("offline-season").assertDoesNotExist()
+            ui.waitUntil(5000) { ui.onAllNodesWithTag("offline-season").fetchSemanticsNodes().isEmpty() }
+            capture("$viewport-movie-only")
+            ui.onNodeWithTag("offline-remove").performClick()
+            capture("$viewport-movie-delete")
+            ui.onNodeWithTag("offline-dismiss-delete").performClick()
         }
 
         // The managed player has an expired token and no usable server listener.
@@ -354,6 +721,13 @@ class OfflinePlaybackUiTest {
         val download=downloads.single {it.fileId==17}
         val file=runBlocking {store.localFile(config,download.id)} ?: error("Missing local movie")
         verifyNoManagedSession(config,download,file)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitTag("offline-remove")
+            ui.onNodeWithTag("offline-remove").performClick()
+            ui.onNodeWithTag("offline-confirm-delete").performClick()
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Загрузок пока нет").fetchSemanticsNodes().isNotEmpty() }
+            capture("$viewport-empty")
+        }
     }
 
     private fun verifyNoManagedSession(previous:Config,download:OfflineDownload,file:File) {
@@ -414,6 +788,7 @@ class OfflinePlaybackUiTest {
 
     private fun capture(name:String) {
         ui.waitForIdle()
+        Thread.sleep(350)
         val dir=File(context.getExternalFilesDir(null),"offline-0.10.0").apply {mkdirs()}
         assertTrue("Screenshot $name",device.takeScreenshot(File(dir,"$name.png")))
     }

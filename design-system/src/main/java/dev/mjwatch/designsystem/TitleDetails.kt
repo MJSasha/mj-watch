@@ -104,8 +104,12 @@ private fun DetailContent(
     val releasesTab = appText(R.string.watch_releases)
     val tabs = listOfNotNull(appText(R.string.watch_episodes).takeIf { showEpisodes && !offlineOnly }, about,
         releasesTab.takeUnless { offlineOnly }, castTab.takeIf { castTitle != null })
-    var selectedTab by rememberSaveable(id) { mutableStateOf(tabs.first()) }
-    var jumpToDownloads by rememberSaveable(id) { mutableStateOf(false) }
+    val episodeSources = !tv && s.page == "releases" && s.releaseEpisode != null
+    var selectedTab by rememberSaveable(id) { mutableStateOf(if (episodeSources) releasesTab else tabs.first()) }
+    var downloadSeason by rememberSaveable(id) { mutableStateOf<Int?>(null) }
+    var downloadCount by rememberSaveable(id) { mutableStateOf<Int?>(null) }
+    var sourceCount by remember(id) { mutableStateOf<Int?>(null) }
+    val sourceTab = !tv && series != null && selectedTab == releasesTab
     val episodesTab = appText(R.string.watch_episodes)
     val tab = selectedTab.takeIf { it in tabs } ?: tabs.first()
     var loadingFacts by remember(id, s.config, offlineOnly) {
@@ -121,7 +125,7 @@ private fun DetailContent(
     }
     val palette=MaterialTheme.colorScheme
     val wide = tv || panelWidth >= 600.dp
-    val inset = detailContentInset(wide,panelWidth)
+    val inset = if (sourceTab && wide) 24.dp else detailContentInset(wide,panelWidth)
     val linkedIds = remember(entries,metadata?.id) {
         entries.filter { metadata != null && it.metadataId == metadata.id }.mapTo(mutableSetOf()) { it.id }
     }
@@ -137,11 +141,12 @@ private fun DetailContent(
     // Keep quick play and episode menus cheap. Expand to all seasons only on the sources tab.
     var seasons by remember(id, s.config, resumes) { mutableStateOf<List<AnimeSource>?>(null) }
     LaunchedEffect(id, s.config, resumes, tab) {
-        if (tab == releasesTab && !offlineOnly && !s.config.demo && series != null) {
+        if (!episodeSources && tab == releasesTab && !offlineOnly && !s.config.demo && series != null) {
             seasons = model.animeSeasons(series, resumes)
         }
     }
-    val sources = seasons ?: listOfNotNull(anime)
+    val sources = if (episodeSources) listOfNotNull(rememberAnimeSource(model, series, s.config, s.releaseSeason, s.releaseEpisode))
+        else seasons ?: listOfNotNull(anime)
     val completedEpisode = latest?.takeIf { it.completed && (showEpisodes ||
         (metadata == null && episodeNumber(it.path).episode != null)) }
     val movieDownloads = if (!tv && series == null) {
@@ -159,7 +164,7 @@ private fun DetailContent(
         }
     } else emptyList()
     val offline = movieDownloads.firstOrNull { it.state == OfflineState.READY }
-    val downloading = movieDownloads.firstOrNull { it.state in setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING) }
+    val downloading = movieDownloads.firstOrNull { it.state in setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING, OfflineState.PAUSED) }
     val offlinePosition = offline?.let { item ->
         val key = item.contentKey.ifBlank { "${item.releaseId}|${item.path}" }
         progress.filter {
@@ -179,13 +184,16 @@ private fun DetailContent(
                 s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus,
                 completedEpisode, downloading, offlineOnly, tvHeader,
                 onSeriesDownload = if (showEpisodes) ({
-                    jumpToDownloads = true
-                    selectedTab = episodesTab
+                    val number = downloadSeason
+                    if (number != null && series != null) model.findSeriesReleases(series, number, null, download = true)
+                    else selectedTab = episodesTab
                 }) else null,
+                seasonHint = downloadSeason?.let { seasonSummary(it, downloadCount) },
+                sourceTab = sourceTab, seasonCount = seasons?.size,
                 onMovieSources = if (series == null && anime != null) ({ selectedTab = releasesTab }) else null,
             )
-            Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(wide) 24.dp else 20.dp)) {
-                DetailTabs(tabs,tab,tabFocus,tv,tag={ label ->
+            Column(Modifier.widthIn(max=1200.dp).fillMaxWidth().padding(horizontal=inset).padding(top=if(sourceTab) 0.dp else if(wide) 24.dp else 20.dp)) {
+                DetailTabs(tabs,tab,tabFocus,tv,if (sourceTab) sourceCount else null,tag={ label ->
                     when (label) {
                         releasesTab -> if (saved == null) "detail-tab-releases" else "detail-sources"
                         appText(R.string.watch_episodes) -> "detail-tab-episodes"
@@ -195,7 +203,7 @@ private fun DetailContent(
                 }, displayLabel={ label ->
                     if (label == releasesTab && sources.isNotEmpty()) appText(R.string.watch_sources) else label
                 }) { next -> if (next != tab) { focusTab = tv; selectedTab = next } }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(if (sourceTab && wide) 4.dp else 12.dp))
                 HorizontalDivider(color=palette.onSurface.copy(alpha=.15f))
             }
         }
@@ -218,8 +226,10 @@ private fun DetailContent(
                     restoreEpisode=restoreEpisode,menuFocus=menuFocus,
                     onFocusPlaced={restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header,
-                    jumpToDownloads=jumpToDownloads,onDownloadControlsShown={jumpToDownloads=false})
-                tab == releasesTab -> DetailSources(s,model,tv,inset,header,sources,resumes)
+                    onSeason = { number, count -> downloadSeason = number; downloadCount = count })
+                tab == releasesTab && episodeSources -> ReleasesScreen(s, model, false, header, inset, animeSources = sources,
+                    onCount = { sourceCount = it })
+                tab == releasesTab -> DetailSources(s,model,tv,inset,header,sources,resumes) { sourceCount = it }
                 tab == castTab && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
                 else -> LazyColumn(
                     Modifier.fillMaxSize().then(if(tv) Modifier.focusRestorer() else Modifier).testTag("detail-about"),
@@ -272,7 +282,7 @@ private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
     saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
     completedEpisode: Progress?, downloading: OfflineDownload?, offlineOnly: Boolean, tvHeader: (@Composable (Boolean) -> Unit)?,
-    onSeriesDownload: (() -> Unit)?, onMovieSources: (() -> Unit)?,
+    seasonHint: String?, sourceTab: Boolean, seasonCount: Int?, onSeriesDownload: (() -> Unit)?, onMovieSources: (() -> Unit)?,
 ) {
     val context = LocalContext.current
     val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
@@ -308,19 +318,22 @@ private fun DetailHero(
     val demoArt = r?.id?.startsWith("demo:") == true
     val art = !offlineOnly && (demoArt || ((state.config.historyEnabled) && (m?.backdrop != null || m?.poster != null)))
     val configuration = LocalConfiguration.current
+    val compact = sourceTab && configuration.screenWidthDp >= 600 && configuration.screenHeightDp <= 720
     val minHeight = when {
+        compact -> 0.dp
+        sourceTab -> 190.dp
         !art -> 0.dp
         configuration.screenHeightDp < 480 -> 220.dp
         wide -> (configuration.screenHeightDp.dp * .65f).coerceAtMost(620.dp)
         else -> 390.dp
     }
-    val titleSize = if (wide) (width.value*.06f).coerceIn(42f,78f) else 42f
-    val bottom = if(wide) 44.dp else 28.dp
+    val titleSize = if (sourceTab) 26f else if (!tv && !wide) 36f else if (wide) (width.value*.06f).coerceIn(42f,78f) else 42f
+    val bottom = if (compact) 4.dp else if(sourceTab) 8.dp else if(wide) 44.dp else 28.dp
     val fadeEnd = MaterialTheme.colorScheme.background
     WatchTheme(if (art) "dark" else state.config.theme) {
         val colors = MaterialTheme.colorScheme
         Box(Modifier.fillMaxWidth()) {
-            if (art) {
+            if (art && !compact) {
                 Artwork(m,state.config,Modifier.matchParentSize(),backdrop=true,demo=demoArt,alignment=BiasAlignment(0f,-.3f))
                 Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
                     0f to Color(0xdf070d15), .55f to Color(0x60070d15), 1f to Color.Transparent)))
@@ -328,13 +341,21 @@ private fun DetailHero(
                     .66f to fadeEnd.copy(alpha=0f), 1f to fadeEnd)))
             }
             Column(
-                Modifier.fillMaxWidth().heightIn(min=minHeight).padding(top=16.dp,bottom=bottom-2.dp),
+                Modifier.fillMaxWidth().heightIn(min=minHeight).padding(top=if(compact) 8.dp else 16.dp,bottom=bottom-2.dp),
                 verticalArrangement=Arrangement.SpaceBetween
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal=20.dp).testTag("detail-toolbar"),horizontalArrangement=Arrangement.SpaceBetween) {
                     IconButton(onClick=model::back,modifier=Modifier.size(48.dp).tvFocusRing(tv)
                         .background(if(art) Color(0xcf10171c) else colors.surface,CircleShape)) {
                         Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back),tint=colors.onSurface)
+                    }
+                    if (compact) Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(title, Modifier.testTag("detail-title"), fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val facts = if (state.page == "releases" && state.releaseEpisode != null)
+                            appText(R.string.watch_season_1_episode_2, state.releaseSeason, state.releaseEpisode)
+                        else listOfNotNull(m?.year?.toString(), seasonCount?.let { appQuantityText(R.plurals.dl_seasons, it, it) }).joinToString(" · ")
+                        if (facts.isNotBlank()) Text(facts, color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 18.sp)
                     }
                     if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
@@ -359,8 +380,8 @@ private fun DetailHero(
                                 }
                                 if (canDownload || canDownloadSeries) {
                                     TitleMenuAction(
-                                        title = appText(if (series) R.string.watch_download_series else R.string.watch_download_movie),
-                                        subtitle = appText(if (series) R.string.watch_choose_season_or_episode else R.string.watch_title_download_hint),
+                                        title = appText(if (series) R.string.watch_download_season else R.string.watch_download_movie),
+                                        subtitle = if (series) seasonHint ?: appText(R.string.watch_choose_season_or_episode) else appText(R.string.watch_title_download_hint),
                                         icon = Icons.Filled.FileDownload,
                                         modifier = Modifier.testTag(if (series) "detail-download-series" else "detail-download-movie"),
                                         enabled = !state.busy,
@@ -400,22 +421,24 @@ private fun DetailHero(
                         if (!offlineOnly) tvHeader?.invoke(art)
                     }
                 }
-                Column(Modifier.padding(horizontal=inset).widthIn(max=690.dp).padding(top=16.dp),verticalArrangement=Arrangement.spacedBy(if(wide) 12.dp else 9.dp)) {
+                if (!compact) Column(Modifier.padding(horizontal=inset).widthIn(max=690.dp).padding(top=16.dp),verticalArrangement=Arrangement.spacedBy(if(wide) 12.dp else 9.dp)) {
                     val kind = if (series) appText(R.string.watch_series) else if (m != null || r?.id=="demo:orbit") appText(R.string.watch_movie) else appText(R.string.watch_release)
-                    Text(kind.uppercase(),fontSize=12.sp,lineHeight=16.sp,letterSpacing=1.55.sp,fontWeight=FontWeight.SemiBold,color=if(art) WatchMint else colors.primary)
+                    if (!sourceTab) Text(kind.uppercase(),fontSize=12.sp,lineHeight=16.sp,letterSpacing=1.55.sp,fontWeight=FontWeight.SemiBold,color=if(art) WatchMint else colors.primary)
                     Text(title,Modifier.testTag("detail-title").semantics { heading() },fontWeight=FontWeight.Bold,
                         fontSize=titleSize.sp,lineHeight=(titleSize*1.02f).sp,letterSpacing=(-titleSize*.04f).sp,
                         maxLines=3,overflow=TextOverflow.Ellipsis,color=colors.onSurface)
-                    val facts = if (m!=null) listOfNotNull(m.year?.toString(),m.genre?.takeIf { it.isNotBlank() },
-                        if(series) appText(R.string.watch_series) else m.runtimeMinutes?.takeIf { it>0 }?.let { appText(R.string.watch_1_min, it) } ?: appText(R.string.watch_movie))
+                    val facts = if (sourceTab && state.page == "releases" && state.releaseEpisode != null)
+                        listOf(appText(R.string.watch_season_1_episode_2, state.releaseSeason, state.releaseEpisode))
+                    else if (sourceTab) listOfNotNull(m?.year?.toString(), seasonCount?.let { appQuantityText(R.plurals.dl_seasons, it, it) }) else if (m!=null) listOfNotNull(m.year?.toString(),m.genre?.takeIf { it.isNotBlank() },
+                        if(series) appText(R.string.watch_series) else m.runtimeMinutes?.takeIf { it>0 }?.let { if (!tv && it >= 60) appText(R.string.watch_1_h_2_min, it / 60, it % 60) else appText(R.string.watch_1_min, it) } ?: appText(R.string.watch_movie))
                     else listOfNotNull(r?.source?.takeIf { it.isNotBlank() && !it.contains("fixture",ignoreCase=true) },
                         r?.resolution?.takeUnless { it=="Не указано" })
                     if (facts.isNotEmpty()) Text(facts.joinToString(" · "),color=if(art) Color(0xffe4e6e9) else colors.onSurfaceVariant,fontSize=16.sp,lineHeight=23.sp)
-                    m?.tmdbRating?.let { rating ->
+                    if (!sourceTab) m?.tmdbRating?.let { rating ->
                         val formatted = formatTmdbRating(rating)
                         Text("TMDB · $formatted/10", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
-                    FlowRow(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(if(wide) 8.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                    if (!sourceTab) FlowRow(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(if(wide) 8.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         val episode = saved?.let { episodeNumber(it.path).episode }
                         val label = when {
                             offlinePosition != null -> appText(R.string.watch_continue)
@@ -486,7 +509,7 @@ private fun DetailHero(
                     }
                     if (downloading != null) TextButton(onClick = model::openDownloads) {
                         val percent = (100.0 * downloading.bytesDownloaded / downloading.totalBytes.coerceAtLeast(1L)).toInt().coerceIn(0, 100)
-                        Text(if (downloading.state == OfflineState.QUEUED) appText(R.string.watch_queued)
+                        Text(if (downloading.state == OfflineState.PAUSED) appText(R.string.dl_pause) else if (downloading.state == OfflineState.QUEUED) appText(R.string.watch_queued)
                             else appText(R.string.watch_downloading_1, "$percent%"))
                     }
                     if (remote?.connected == true && (playingOnTv || remote.message.isNotBlank())) {
@@ -530,6 +553,7 @@ internal fun TitleActionsMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier.width(240.dp),
+        offset = androidx.compose.ui.unit.DpOffset(if (onArtwork) 56.dp else 8.dp, 6.dp),
         shape = RoundedCornerShape(20.dp),
         containerColor = if (onArtwork) Color(0xFF202A34) else colors.surfaceContainerHigh,
         tonalElevation = 0.dp,
@@ -597,18 +621,23 @@ private fun HeroAction(
 }
 
 @Composable
-private fun DetailTabs(labels:List<String>,current:String,focus:FocusRequester,tv:Boolean,tag:(String)->String,
+private fun DetailTabs(labels:List<String>,current:String,focus:FocusRequester,tv:Boolean,sourceCount:Int?,tag:(String)->String,
     displayLabel:(String)->String,onSelect:(String)->Unit) {
     val colors=MaterialTheme.colorScheme
-    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(28.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(if(sourceCount!=null) 18.dp else 28.dp)) {
         labels.forEach {label ->
             val active=label==current
             val modifier = Modifier.testTag(tag(label)).then(if(active)Modifier.focusRequester(focus) else Modifier)
             val text = displayLabel(label)
             if (tv) TvSelection(text, active, modifier) { onSelect(label) }
             else Box(modifier.heightIn(min=48.dp).selectable(active,role=Role.Tab,onClick={onSelect(label)})) {
-                Text(text,Modifier.align(Alignment.Center).padding(horizontal=4.dp,vertical=10.dp),
+                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                    Text(text,Modifier.padding(horizontal=4.dp,vertical=10.dp),
                     color=if(active) colors.onSurface else colors.onSurfaceVariant,fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.Medium)
+                    if (active && sourceCount != null) Text(sourceCount.toString(),
+                        Modifier.testTag("sources-count").background(colors.surface, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall)
+                }
                 if(active) Box(Modifier.matchParentSize(),contentAlignment=Alignment.BottomCenter) {
                     HorizontalDivider(thickness=2.dp,color=colors.primary)
                 }
@@ -619,7 +648,7 @@ private fun DetailTabs(labels:List<String>,current:String,focus:FocusRequester,t
 
 @Composable
 private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: Dp, header: @Composable () -> Unit,
-    animeSources: List<AnimeSource>, resumes: Map<Int, Progress>) {
+    animeSources: List<AnimeSource>, resumes: Map<Int, Progress>, onCount: (Int) -> Unit) {
     val m=s.selectedMetadata
     val release=s.selected?.takeUnless { AnimeSeason.parse(it.id) != null }
     val searchKey=m?.let { listOf(it.id,it.title,it.year,it.originalTitle) } to s.config
@@ -684,7 +713,7 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
     val shown = s.copy(results=candidates.orEmpty(),busy=false,more=more,nextReleaseCursor=cursor,
         loadingMore=loadingNext,failures=listOf(error).filter {it.isNotEmpty()},releaseSeason=null,releaseEpisode=null,
         episodeDownload=false,episodeTargetId=null)
-    ReleasesScreen(shown,model,tv,header,inset,status,onLoadMore={
+    ReleasesScreen(shown,model,tv,header,inset,status,onCount=onCount,onLoadMore={
         if(more&&!loadingNext) {
             loadingNext=true
             page++

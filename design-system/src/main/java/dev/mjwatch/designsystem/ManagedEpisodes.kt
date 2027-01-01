@@ -1,6 +1,7 @@
 package dev.mjwatch.designsystem
 
 import dev.mjwatch.core.appText
+import dev.mjwatch.core.appQuantityText
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
@@ -86,7 +87,7 @@ private fun episodeStill(path: String, config: Config): String? =
     restoreEpisode: Int?, menuFocus: FocusRequester,
     onFocusPlaced: () -> Unit, onOpenEpisode: (Int) -> Unit,
     header: @Composable () -> Unit = {},
-    jumpToDownloads: Boolean = false, onDownloadControlsShown: () -> Unit = {},
+    onSeason: (Int, Int?) -> Unit = { _, _ -> },
 ) {
     val catalog = remember(item.id, config) { model.episodeCatalog(item.id, config) }
     var season by rememberSaveable(item.id) { mutableStateOf(catalog.seasons?.firstOrNull().takeIf { catalog.demo }) }
@@ -138,13 +139,9 @@ private fun episodeStill(path: String, config: Config): String? =
         val columns = if (wide) 3 else 2
         val tileWidth = (contentWidth - inset * 2 - gap * (columns - 1)) / columns
         val groups = remember(episodes, columns) { episodes.orEmpty().chunked(columns) }
-        val downloadSeason = season?.takeIf { !tv && !config.demo }
         val listState = rememberLazyListState()
-        LaunchedEffect(jumpToDownloads, seasons, message) {
-            if (jumpToDownloads) {
-                if (!seasons.isNullOrEmpty()) listState.scrollToItem(1)
-                if (seasons != null || message.isNotBlank()) onDownloadControlsShown()
-            }
+        LaunchedEffect(season, episodes) {
+            if (!tv) season?.let { onSeason(it, episodes?.size) }
         }
         val firstEpisodeRow = 3 // Header, seasons, then episode count.
         val seasonFocus = remember { FocusRequester() }
@@ -177,7 +174,7 @@ private fun episodeStill(path: String, config: Config): String? =
                         .then(if (tv) Modifier.focusRestorer() else Modifier)) {
                     items(seasons.orEmpty(), key = { it }) { number ->
                         val selected = season == number
-                        val shape = RoundedCornerShape(50)
+                        val shape = if (tv) RoundedCornerShape(50) else RoundedCornerShape(12.dp)
                         val colors = MaterialTheme.colorScheme
                         val navigation = if (tv) Modifier
                             .then(if (selected) Modifier.focusRequester(seasonFocus) else Modifier)
@@ -209,30 +206,18 @@ private fun episodeStill(path: String, config: Config): String? =
                     }
                 }
             }
-            if (groups.isNotEmpty() || downloadSeason != null) item("episode-count") {
+            if (groups.isNotEmpty()) item("episode-count") {
                 Row(loadingItem().width(contentWidth).padding(horizontal = inset).padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FlowRow(Modifier.weight(1f), horizontalArrangement =
-                        if (downloadSeason == null) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(appText(R.string.watch_episodes_2), style = MaterialTheme.typography.titleLarge, fontSize = if (wide) 24.sp else 22.sp)
-                        if (groups.isNotEmpty()) {
-                            val count = episodes.orEmpty().size
-                            Text(if (catalog.demo) appText(R.string.watch_demo_1, count) else count.toString(),
-                                modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    if (downloadSeason != null) {
-                        TextButton(
-                            onClick = { model.findSeriesReleases(item, downloadSeason, episode = null, download = true) },
-                            modifier = Modifier.widthIn(max = (contentWidth - inset * 2) / 2).heightIn(min = 48.dp)
-                                .testTag("detail-download-season"),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        ) {
-                            Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (downloadSeason == 0) appText(R.string.watch_download_specials_2) else appText(R.string.watch_download_season))
-                        }
+                        val count = episodes.orEmpty().size
+                        Text(when {
+                            catalog.demo -> appText(R.string.watch_demo_1, count)
+                            tv -> count.toString()
+                            else -> appQuantityText(R.plurals.anime_episode_count, count, count)
+                        }, modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

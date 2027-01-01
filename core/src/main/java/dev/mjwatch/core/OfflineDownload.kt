@@ -11,7 +11,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
-enum class OfflineState { QUEUED, DOWNLOADING, READY, FAILED, CANCELLED }
+enum class OfflineState { QUEUED, DOWNLOADING, PAUSED, READY, FAILED, CANCELLED }
 
 data class OfflineDownload(
     val id: String,
@@ -26,7 +26,11 @@ data class OfflineDownload(
     val bytesDownloaded: Long,
     val totalBytes: Long,
     val state: OfflineState,
-    val error: String?
+    val error: String?,
+    val quality: String? = null,
+    val runtimeMinutes: Int? = null,
+    val seasonCount: Int? = null,
+    val networkFailure: Boolean? = null,
 )
 
 // Keep the source coordinates, never a stream URL, release magnet or authorization header.
@@ -65,18 +69,30 @@ internal interface OfflineDao {
     @Query("UPDATE downloads SET state = 'READY', bytesDownloaded = totalBytes, error = NULL, segments = :segments WHERE id = :id")
     suspend fun ready(id: String, segments: String?)
 
-    @Query("UPDATE downloads SET state = :state, bytesDownloaded = :bytes, error = :error WHERE id = :id")
-    suspend fun update(id: String, state: OfflineState, bytes: Long, error: String? = null)
+    @Query("UPDATE downloads SET state = :state, bytesDownloaded = :bytes, error = :error, networkFailure = :networkFailure WHERE id = :id")
+    suspend fun update(id: String, state: OfflineState, bytes: Long, error: String? = null, networkFailure: Boolean? = null)
 
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: String)
 }
 
-@Database(entities = [OfflineRecord::class], version = 2, exportSchema = false)
+@Database(entities = [OfflineRecord::class], version = 4, exportSchema = false)
 internal abstract class OfflineDatabase : RoomDatabase() {
     abstract fun downloads(): OfflineDao
 
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN quality TEXT")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN runtimeMinutes INTEGER")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN seasonCount INTEGER")
+            }
+        }
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN networkFailure INTEGER")
+            }
+        }
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE downloads ADD COLUMN posterPath TEXT")

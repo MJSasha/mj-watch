@@ -264,21 +264,25 @@ typealias WatchStartup = @Composable (
                 safeHome = startupSettled && state.configured && state.page == "home" && !imeVisible &&
                     !exitRequested && !updateDialogVisible && state.legacyHistoryRecords == 0 &&
                     remoteState.conflict == null && snackbar.currentSnackbarData == null)
-            val releaseSheet=!tv&&width<840&&state.page=="releases"
+            val releaseSheet=!tv&&width<840&&state.page=="releases" && !state.episodeDownload && state.releaseEpisode == null
+            val episodeSources = !tv && state.page == "releases" && state.releaseEpisode != null && !state.episodeDownload
             val releaseAnime = rememberAnimeSource(model,
                 state.selectedMetadata.takeIf { state.page == "releases" && !state.episodeDownload },
                 state.config, state.releaseSeason, state.releaseEpisode)
             val releaseHeading = appText(if (releaseAnime == null) R.string.watch_choose_a_release else R.string.watch_choose_source)
-            val movieConfirmation = !tv && state.page == "files" && state.downloadSelection && state.episodeDownload &&
-                state.releaseSeason == null && state.selectedMetadata?.kind != "tv" &&
-                state.handle?.files?.count { it.canDownload && !it.sample } == 1
-            val route=if(releaseSheet || movieConfirmation) "detail" else state.page
+            val downloadOverlay = !tv && state.downloadSelection && state.episodeDownload &&
+                state.page in setOf("preparing", "files")
+            val route = when {
+                releaseSheet || downloadOverlay && model.isAutomaticPreparation -> "detail"
+                downloadOverlay -> "releases"
+                else -> state.page
+            }
             val awaitingRemote=!tv&&state.remotePlayback&&!remoteState.canLaunch
             val handingOff=route=="files"&&state.hasAutomaticFileRequest&&!awaitingRemote
             val page=if(handingOff) "preparing" else route
             val searchDetail=page=="detail"&&state.originPage=="search"
             val rail=tv||(!searchDetail&&width>=600&&LocalConfiguration.current.screenHeightDp>=480&&!imeVisible)
-            val railItems=if(tv) listOf(destinations[0],destinations[1],WatchDestination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
+            val railItems=if(tv || rail && page in setOf("detail", "releases")) listOf(destinations[0],destinations[1],WatchDestination("history",R.string.watch_history,Icons.Outlined.History),destinations[2],destinations[3]) else destinations
             val librarySection=LibrarySection.fromRoute(page)
             val libraryPage=page in setOf("library","history")||librarySection!=null
             val indexedFiles = if (state.page == "files") {
@@ -292,7 +296,7 @@ typealias WatchStartup = @Composable (
             val top=page in (destinations.map {it.id}+"history")
             val nestedRail=tv&&(page=="detail"||page=="releases")
             val cinematic=page in setOf("home","detail")
-            val releaseSelection=state.query+":${state.selectedMetadata?.id}:${state.releaseSeason}:${state.releaseEpisode}"
+            val releaseSelection=state.episodeDownload.toString()+state.query+":${state.selectedMetadata?.id}:${state.releaseSeason}:${state.releaseEpisode}"
             val releaseKey="releases"+releaseSelection
             val routeKey=route+when(route) {
                 "detail"->state.selectedMetadata?.id ?: state.selected?.id.orEmpty()
@@ -400,7 +404,7 @@ typealias WatchStartup = @Composable (
             val headerRemote = remoteState.takeIf {
                 canDiscoverTv && (it.profileKey == state.config.profileKey || it.profileKey.isEmpty())
             } ?: RemotePlaybackState()
-            val showTvHeader = !tv && page in setOf("home", "search", "detail")
+            val showTvHeader = !tv && (page in setOf("home", "search", "detail") || episodeSources)
             var tvHeaderCoordinates by remember(page) { mutableStateOf<LayoutCoordinates?>(null) }
             val availableTvs = rememberAvailableTvs(state.config, model.secrets,
                 canDiscoverTv && showTvHeader)
@@ -455,7 +459,17 @@ typealias WatchStartup = @Composable (
             Scaffold(modifier=scaffoldInput,containerColor=colors.background,snackbarHost={
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     SnackbarHost(snackbar) { data ->
-                        if (data.visuals.message == disconnectedMessage) {
+                        if (!tv && data.visuals.message == appText(R.string.watch_queued)) {
+                            Surface(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).widthIn(max = 600.dp).fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
+                                Row(Modifier.heightIn(min = 60.dp).padding(start = 16.dp, end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.primary)
+                                    Text(data.visuals.message, Modifier.weight(1f))
+                                    TextButton(data::performAction) { Text(appText(R.string.watch_downloads), fontSize = 16.sp) }
+                                }
+                            }
+                        } else if (data.visuals.message == disconnectedMessage) {
                             Snackbar(data, Modifier.padding(horizontal = 8.dp), containerColor = colors.surfaceContainerHigh,
                                 contentColor = colors.onSurface)
                         } else Snackbar(data)
@@ -554,12 +568,12 @@ typealias WatchStartup = @Composable (
                             }
                             .focusRequester(nestedContentFocus).focusRestorer().focusGroup() else Modifier)
                         .then(screenMotion)) {
-                        if(!(tv&&(cinematic||page=="search"))&&page!="detail"&&page!="preparing"&&!(tv&&page=="settings"&&!state.configured)) {
-                            Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else if(page=="settings" && rail) 32.dp else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(showTvHeader) 8.dp else 12.dp)) {
-                                if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier
+                        if((tv || librarySection != LibrarySection.Downloads) && !episodeSources && !(downloadOverlay && state.chooseEpisodes) && !(tv&&(cinematic||page=="search"))&&page!="detail"&&page!="preparing"&&!(tv&&page=="settings"&&!state.configured)) {
+                            Row(Modifier.fillMaxWidth().heightIn(min=if(tv) 76.dp else if(page=="releases" && state.episodeDownload) 80.dp else 64.dp).padding(horizontal=if(tv) tvUnit(40f) else if(page=="settings" && rail) 32.dp else 20.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(showTvHeader) 8.dp else 12.dp)) {
+                                if(!top) IconButton(onClick={editorBack?.invoke() ?: model.back()},modifier=Modifier.then(if (!tv && page=="releases") Modifier.size(48.dp) else Modifier)
                                     .then(if(tv) Modifier.focusRequester(backFocus).onFocusChanged {backFocused=it.isFocused} else Modifier)
                                     .tvFocusRing(tv).background(colors.surface,RoundedCornerShape(24.dp))) {Icon(Icons.Outlined.ArrowBack,appText(R.string.watch_back))}
-                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"settings-about"->appText(R.string.watch_about);"managed-account"->appText(R.string.menu_devices);"settings-search"->appText(R.string.watch_release_search);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->releaseHeading;else->""}
+                                val title=librarySection?.title ?: when(page) {"search"->appText(R.string.watch_search);"library"->appText(R.string.watch_my_library);"history"->appText(R.string.watch_history);"settings"->if(state.configured) appText(R.string.watch_settings) else appText(R.string.watch_connections);"settings-about"->appText(R.string.watch_about);"managed-account"->appText(R.string.menu_devices);"settings-search"->appText(R.string.watch_release_search);"settings-updates"->appText(R.string.watch_updates);"settings-storage"->appText(R.string.watch_storage_and_cache);"settings-backdrop"->appText(R.string.watch_video_backdrop);"settings-device"->appText(R.string.watch_device_settings);"files"->if(selectingEpisodes) appText(R.string.watch_choose_an_episode) else appText(R.string.watch_choose_a_file);"preparing"->appText(R.string.watch_preparing);"releases"->if (state.episodeDownload) appText(R.string.dl_choose) else releaseHeading;else->""}
                                 val libraryOverview=page=="library"
                                 if(page=="home") Box(Modifier.weight(1f)) {Wordmark(scaleWithFont = tv)} else Text(title,
                                     style=if(libraryOverview) MaterialTheme.typography.headlineLarge else LocalTextStyle.current,
@@ -596,7 +610,7 @@ typealias WatchStartup = @Composable (
                                     if(it.hasFocus) bodyWasFocused=true
                                 }.then(if(nestedRail) Modifier.focusRestorer() else Modifier).focusGroup() else Modifier)
                                 .then(if(edge) Modifier else Modifier.padding(horizontal=inset))
-                                .then(if(releaseSheet || movieConfirmation) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
+                                .then(if(releaseSheet || downloadOverlay) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
                         ) {
                             val bounded=if(tv) page=="settings-search"
                                 else page in setOf("settings-about","settings-search","settings-updates","settings-storage","settings-backdrop","settings-device","invitation-register","managed-account","managed-devices","managed-pairing","files","releases")
@@ -628,7 +642,10 @@ typealias WatchStartup = @Composable (
                                     "history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused,
                                         tab=LibrarySection.History)
                                     "detail"->DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus, tvHeader=if(showTvHeader) tvHeader else null)
-                                    "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus,animeSources=listOfNotNull(releaseAnime))
+                                    "releases"-> if (episodeSources) DetailScreen(state, library, progress, model, false,
+                                        menuFocus = nestedMenuFocus, tvHeader = tvHeader)
+                                    else ReleasesScreen(state,model,tv,detailInset=if(!tv) 20.dp else 0.dp,
+                                        menuFocus=nestedMenuFocus,animeSources=listOfNotNull(releaseAnime),searchPending=state.busy && !downloadOverlay)
                                     "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes,handingOff,awaitingRemote)
                                     "preparing"->Unit
                                     else->if(librarySection!=null) BoundedPane(!tv, maxWidth = if (librarySection == LibrarySection.WatchLater) 1200.dp else 640.dp) {
@@ -652,8 +669,9 @@ typealias WatchStartup = @Composable (
                                 }
                             }
                         }
-                        if (movieConfirmation) {
-                            FilesScreen(state, model, tv = false, indexed = indexedFiles, selectingEpisodes = false,
+                        if (downloadOverlay) {
+                            if (state.page == "preparing") DownloadPreparation(state, model)
+                            else FilesScreen(state, model, tv = false, indexed = indexedFiles, selectingEpisodes = false,
                                 handingOff = false, awaitingRemote = false, confirmationOnly = true)
                         }
                         if(releaseSheet) saved.SaveableStateProvider(releaseKey) {
@@ -1419,7 +1437,7 @@ private class ReleaseOptions(
     val sources:List<String>,
     val collectionIds:Set<String>,
 )
-private data class ReleaseListFilters(val criteria:ReleaseFilter,val source:String?,val hasSeeders:Boolean)
+internal data class ReleaseListFilters(val criteria:ReleaseFilter,val source:String?,val hasSeeders:Boolean)
 private data class VisibleReleaseList(val options:ReleaseOptions,val filters:ReleaseListFilters,val releases:List<Release>)
 
 
@@ -1434,6 +1452,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     searchPending:Boolean=s.busy,
     animeSources:List<AnimeSource> = emptyList(),
     resumes:Map<Int, Progress> = emptyMap(),
+    onCount: (Int) -> Unit = {},
 ) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val preferences=LocalContext.current.getSharedPreferences("playback-preferences",0)
@@ -1443,10 +1462,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var selectedId by rememberSaveable {mutableStateOf(s.selected?.id)}
     var source by rememberSaveable {mutableStateOf<String?>(null)}
     var hasSeeders by rememberSaveable {mutableStateOf(false)}
+    val mobileSources = !tv && (s.episodeDownload || s.selectedMetadata?.kind == "tv" && (detailHeader != null || s.releaseEpisode != null))
     val requestedEpisode = if (!s.episodeDownload && s.releaseSeason != null && s.releaseEpisode != null)
         EpisodeNumber(s.releaseSeason, s.releaseEpisode) else null
     var season by rememberSaveable(rawSearch) {mutableStateOf(s.releaseSeason.takeUnless {rawSearch || requestedEpisode != null})}
-    val playbackSeason=requestedEpisode?.season ?: season ?: s.releaseSeason.takeIf {rawSearch}
+    val playbackSeason=requestedEpisode?.season ?: season ?: s.releaseSeason.takeIf {rawSearch || s.episodeDownload}
     var voice by rememberSaveable {mutableStateOf<String?>(null)}
     var filters by remember {mutableStateOf(false)}
     val filterButtonFocus=remember {FocusRequester()}
@@ -1480,24 +1500,29 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             rows.map {it.quality}.distinct().sorted(),candidates.map {it.source}.distinct(),
             candidates.filter {matcher?.match(it)==MovieReleaseMatch.Collection}.mapTo(mutableSetOf()) {it.id})
     }
-    val criteria=ReleaseFilter(filter,season,voice)
+    val criteria=ReleaseFilter(filter,if (s.episodeDownload) s.releaseSeason else season,voice)
     val selectedSource=source
-    val requireSeeders=hasSeeders
-    val currentFilters=ReleaseListFilters(criteria,selectedSource,requireSeeders)
+    val currentFilters=ReleaseListFilters(criteria,selectedSource,hasSeeders)
     val animetkaLabel = appText(R.string.watch_animetka)
     val online = animeSources.takeIf { !s.episodeDownload && s.selectedMetadata != null &&
         (s.episodeTargetId == null || remote.target?.video?.supportsAnime == true) }.orEmpty()
     val onlineQualities = online.flatMap { it.qualities }.distinct().map { "${it}p" }
-    val anime = online.filter {
-        (selectedSource == null || selectedSource == animetkaLabel) && !requireSeeders && voice == null &&
-            it.matches(season, filter)
+    fun matchesOnline(row: AnimeSource, filters: ReleaseListFilters) =
+        (filters.source == null || filters.source == animetkaLabel) && !filters.hasSeeders &&
+            filters.criteria.voice == null && row.matches(filters.criteria.season, filters.criteria.quality)
+    fun matchesRow(row: IndexedRelease, filters: ReleaseListFilters): Boolean {
+        val c = filters.criteria
+        val r = row.release
+        return (requestedEpisode == null || releaseMayContainEpisode(r.title, requestedEpisode)) &&
+            (c.quality == "Все" || row.quality == c.quality) &&
+            (c.season == null || c.season in row.seasons || s.episodeDownload && row.seasons.isEmpty()) &&
+            (c.voice == null || c.voice in row.voices) && (filters.source == null || r.source == filters.source) &&
+            (!filters.hasSeeders || (r.seeds ?: 0) > 0)
     }
+    val anime = online.filter { matchesOnline(it, currentFilters) }
     fun sourceKey(row: AnimeSource) = AnimeSeason(requireNotNull(s.selectedMetadata).id, row.season).releaseId
-    // A temporarily hidden selection survives filtering and incremental torrent results.
-    val selectedAnime = when {
-        selectedId == null -> anime.firstOrNull { it.season == resumes.keys.firstOrNull() } ?: anime.firstOrNull()
-        else -> anime.firstOrNull { sourceKey(it) == selectedId }
-    }
+    val preferredAnime = anime.firstOrNull { sourceKey(it) == selectedId }
+        ?: anime.firstOrNull { it.season == resumes.keys.firstOrNull() } ?: anime.firstOrNull()
     fun playAnime(row: AnimeSource, onTv: Boolean = false) {
         s.selectedMetadata?.let { model.playAnime(it, row, onTv, detailHeader != null, resumes[row.season]) }
     }
@@ -1506,13 +1531,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         val options=indexedOptions ?: return@LaunchedEffect
         val filtered=withContext(Dispatchers.Default) {options.rows.filter {row->
             ensureActive()
-            val r=row.release
-            (requestedEpisode == null || releaseMayContainEpisode(r.title, requestedEpisode)) &&
-                (criteria.quality=="Все"||row.quality==criteria.quality)&&
-                (criteria.season==null||criteria.season in row.seasons||s.episodeDownload && row.seasons.isEmpty())&&
-                (criteria.voice==null||criteria.voice in row.voices)&&
-                (selectedSource==null||r.source==selectedSource)&&
-                (!requireSeeders||(r.seeds ?: 0)>0)
+            matchesRow(row, currentFilters)
         }.map {it.release}}
         displayed=VisibleReleaseList(options,currentFilters,filtered)
     }
@@ -1523,6 +1542,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val (collections,individual)=remember(allReleases,collectionIds) {allReleases.partition {it.id in collectionIds}}
     var collectionsExpanded by rememberSaveable(movie?.id) {mutableStateOf(false)}
     val releases=if(collectionsExpanded) allReleases else individual
+    val selectedAnime = when {
+        selectedId == null -> preferredAnime
+        mobileSources && releases.none { it.id == selectedId } -> preferredAnime
+        else -> anime.firstOrNull { sourceKey(it) == selectedId }
+    }
+    val activeRelease = releases.firstOrNull { it.id == selectedId }
+        ?: releases.firstOrNull().takeIf { mobileSources && selectedAnime == null }
     LaunchedEffect(releases,anime,focusInitialRelease) {
         if(focusInitialRelease&&initialRelease==null) {
             initialRelease=s.selected?.id?.takeIf {id -> releases.any {it.id==id}}
@@ -1535,12 +1561,15 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val pageCursor=s.nextReleaseCursor.takeUnless {movie!=null&&individual.isEmpty()}
     LoadReleasePageOnScroll(releaseScroll,pageCursor,releases,
         !filtering&&!searchPending&&options===indexedOptions&&!s.loadingMore&&s.failures.isEmpty(),onLoadMore)
-    val seasons = if (requestedEpisode != null) emptyList() else
+    val seasons = if (requestedEpisode != null || s.episodeDownload) emptyList() else
         (options?.seasons.orEmpty() + online.filter { s.selectedMetadata?.kind == "tv" }.map { it.season }).distinct().sorted()
     val voices=options?.voices.orEmpty()
     val sourceChoices=(listOf(appText(R.string.watch_all_sources))+options?.sources.orEmpty() +
         listOfNotNull(animetkaLabel.takeIf { online.isNotEmpty() })).distinct()
     val sourceCount=allReleases.size + anime.size
+    LaunchedEffect(sourceCount, filtering) { if (mobileSources && !filtering) onCount(sourceCount) }
+    val quick = (listOf("Все") + (options?.qualities.orEmpty() + onlineQualities + filter)
+        .filterNot { it == "Все" }.distinct().sortedByDescending { it.removeSuffix("p").toIntOrNull() ?: 0 })
     val activeFilters=listOf(filter!="Все",season!=null,voice!=null,source!=null,hasSeeders).count {it}
     fun resetFilters() {
         focusInitialRelease=false
@@ -1548,7 +1577,21 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         releaseScroll.requestScrollToItem(if(detailHeader==null) 0 else 1)
     }
     val compactSources = !tv && online.isNotEmpty() && s.selectedMetadata?.kind == "tv"
-    if(filters) ReleaseFiltersDialog(tv,sourceCount.takeUnless {filtering},filterDialogFocus,onReset={resetFilters()},onDismiss={
+    if (filters && mobileSources) {
+        SourceFilters(seasons, quick, (listOfNotNull(animetkaLabel.takeIf { online.isNotEmpty() }) +
+            options?.sources.orEmpty()).distinct(), voices, currentFilters,
+            count = { draft ->
+                val fixed = if (s.episodeDownload) draft.copy(criteria = draft.criteria.copy(season = s.releaseSeason)) else draft
+                options?.rows.orEmpty().count { matchesRow(it, fixed) } + online.count { matchesOnline(it, fixed) }
+            }, onDismiss = { filters = false }) { applied ->
+                season = applied.criteria.season
+                filter = applied.criteria.quality
+                voice = applied.criteria.voice
+                source = applied.source
+                hasSeeders = applied.hasSeeders
+                filters = false
+            }
+    } else if(filters) ReleaseFiltersDialog(tv,sourceCount.takeUnless {filtering},filterDialogFocus,onReset={resetFilters()},onDismiss={
         restoreFilterFocus=tv
         filters=false
     }) {
@@ -1584,6 +1627,22 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     }
     val header: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().testTag("release-filter-controls")) {
+            if (mobileSources) {
+                if (s.episodeDownload) {
+                    Spacer(Modifier.height(8.dp))
+                    val summary = when {
+                        s.releaseSeason == null -> appText(R.string.watch_movie) + " · " + appText(R.string.watch_download)
+                        s.releaseEpisode != null -> appText(R.string.watch_season_1_episode_2, s.releaseSeason, s.releaseEpisode)
+                        else -> seasonSummary(s.releaseSeason, s.selectedMetadata?.let {
+                            model.episodeCatalog(it.id, s.config).episodes.get(s.releaseSeason)?.size
+                        })
+                    }
+                    DownloadTitle(s, summary)
+                    HorizontalDivider(Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh)
+                }
+                SourceFilterBar(seasons, quick, currentFilters, { season = it }, { filter = it }) { filters = true }
+                return@Column
+            }
             if (!tv && detailHeader == null && LocalConfiguration.current.screenWidthDp < 840) {
                 Box(Modifier.padding(bottom = 12.dp)) {
                     Heading(appText(if (online.isEmpty()) R.string.watch_choose_a_release else R.string.watch_choose_source))
@@ -1660,8 +1719,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
     }
     val scrollingHeader = !tv || detailHeader != null
-    val directSeriesDownload = s.episodeDownload && s.releaseSeason != null
-    val showActions = !tv && (releases.isNotEmpty() || anime.isNotEmpty()) && !directSeriesDownload
+    val showActions = !tv && (releases.isNotEmpty() || anime.isNotEmpty())
     val navigationClearance = LocalFloatingNavigationClearance.current
     Column(Modifier.padding(bottom = navigationClearance)) {
         if (!scrollingHeader) Box(Modifier.padding(bottom = 12.dp)) { header() }
@@ -1684,13 +1742,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 }
             }
             val releaseRow:@Composable (Release)->Unit = { r -> Box(Modifier.padding(horizontal=detailInset)) {
-                ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
+                if (mobileSources) MobileReleaseCard(r, activeRelease == r, s.episodeDownload && s.releaseEpisode != null, speedCheck) {
+                    if (!filtering) selectedId = r.id
+                } else ReleaseCard(r,tv,focus=focusInitialRelease&&r.id==initialRelease,selected=selectedId==r.id,menuFocus=menuFocus,
                     speedCheck=speedCheck) {
                     if(!filtering) {
                         selectedId=r.id
                         if(tv) model.playRelease(r,playbackSeason,fromDetailTab=detailHeader!=null)
-                        else if (directSeriesDownload && !s.config.demo)
-                            model.playRelease(r, s.releaseSeason, download = true)
                     }
                 }
             }}
@@ -1709,6 +1767,11 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 }
             }
             if(collectionsExpanded) items(collections,key={it.id}) {releaseRow(it)}
+            if (s.episodeDownload && s.releaseSeason != null && releases.isNotEmpty()) item("release-size-hint") {
+                Text(if (s.releaseEpisode != null) appText(R.string.dl_episode_hint, s.releaseEpisode) else appText(R.string.dl_season_hint),
+                    Modifier.padding(horizontal = detailInset, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (waitingForFirstResults) item(key = "release-search-skeleton") {
                 ListSkeleton(appText(R.string.watch_finding_releases), loadingItem().padding(horizontal = detailInset),
                     rowHeight = 88.dp, badges = true, gap = 10.dp)
@@ -1736,23 +1799,43 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 } else Empty(appText(R.string.watch_no_releases_match_these_filters),appText(R.string.watch_try_another_source_or_quality),tv,appText(R.string.watch_clear_filters)) {resetFilters()}
             }}
         }
-        val selected=if(filtering) null else releases.firstOrNull {it.id==selectedId}
+        val selected=if(filtering) null else activeRelease
         AnimatedVisibility(
             visible = showActions,
             enter = expandVertically(tween(200), expandFrom = Alignment.Bottom) + fadeIn(tween(160)),
             exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Bottom) + fadeOut(tween(130)),
         ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = detailInset).padding(top = 12.dp, bottom = 12.dp)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = detailInset).padding(top = 10.dp, bottom = if (mobileSources && LocalConfiguration.current.screenHeightDp <= 720) 8.dp else if (mobileSources) 16.dp else 12.dp)) {
             val target=remote.target?.takeIf {remote.connected&&remote.profileKey==s.config.profileKey}
-            if (s.episodeDownload || s.episodeTargetId != null) {
-                val download = s.episodeDownload
-                val available = if (download) !s.config.demo else target?.id == s.episodeTargetId && remote.canLaunch
-                Action(appText(if (download) R.string.watch_download else R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth().testTag("source-continue"),
-                    enabled=(selected!=null || selectedAnime!=null) && available, icon=if (download) Icons.Outlined.FileDownload else Icons.Outlined.Cast) {
+            if (s.episodeDownload) {
+                val number = s.releaseSeason
+                val label = when {
+                    s.releaseEpisode != null -> appText(R.string.dl_check)
+                    number == null -> appText(R.string.watch_download_movie)
+                    number == 0 -> appText(R.string.watch_download_specials_2)
+                    else -> appText(R.string.watch_download_season_1_2, number)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DownloadButton(label, Modifier.fillMaxWidth().testTag("source-continue"),
+                        enabled = selected != null && !s.config.demo, icon = Icons.Outlined.FileDownload) {
+                        selected?.let { model.playRelease(it, number, download = true) }
+                    }
+                    if (number != null && s.releaseEpisode == null)
+                        DownloadButton(appText(R.string.dl_pick), Modifier.fillMaxWidth().testTag("source-pick"),
+                            primary = false, enabled = selected != null && !s.config.demo) {
+                            selected?.let { model.playRelease(it, number, download = true, chooseEpisodes = true) }
+                        }
+                }
+                return@Box
+            }
+            if (s.episodeTargetId != null) {
+                val available = target?.id == s.episodeTargetId && remote.canLaunch
+                Action(appText(R.string.watch_watch_on_tv), false, Modifier.fillMaxWidth().testTag("source-continue"),
+                    enabled=(selected!=null || selectedAnime!=null) && available, icon=Icons.Outlined.Cast) {
                     val current = model.remote.value
-                    if (download || current.canLaunch && current.profileKey==s.config.profileKey && current.target?.id==s.episodeTargetId) {
+                    if (current.canLaunch && current.profileKey==s.config.profileKey && current.target?.id==s.episodeTargetId) {
                         if (selectedAnime != null) playAnime(selectedAnime, onTv = true)
-                        else if (selected != null) model.playRelease(selected,playbackSeason,onTv=!download,download=download)
+                        else if (selected != null) model.playRelease(selected,playbackSeason,onTv=true)
                     }
                 }
                 return@Box
@@ -1763,13 +1846,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             )
             val shape = MaterialTheme.shapes.medium
             Row(
-                Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val label = if (selectedAnime != null && detailHeader != null && s.selectedMetadata?.kind == "tv")
+                val label = if (selectedAnime != null && detailHeader != null && s.releaseEpisode == null && s.selectedMetadata?.kind == "tv")
                     appText(R.string.watch_play_season, selectedAnime.season) else appText(R.string.watch_watch)
-                Action(label, false, Modifier.weight(1f).testTag("source-continue"),
+                DownloadButton(label, Modifier.weight(1f).testTag("source-continue"),
                     enabled = selected != null || selectedAnime != null, icon = Icons.Outlined.PlayArrow) {
                     if (selectedAnime != null) playAnime(selectedAnime)
                     else selected?.let { model.playRelease(it, playbackSeason, fromDetailTab = detailHeader != null) }
@@ -1817,7 +1900,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     var queueing by remember { mutableStateOf(false) }
     val handle=s.handle
     val release=s.selected
-    var showDownloadSheet by rememberSaveable(handle?.hash) { mutableStateOf(s.episodeDownload) }
+    var showDownloadSheet by rememberSaveable(handle?.hash) { mutableStateOf(false) }
     var launching by remember(handle?.hash) {mutableStateOf(false)}
     var launchError by remember(handle?.hash) {mutableStateOf("")}
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -2040,48 +2123,18 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
             }
         }
     }
-    if (showDownloadSheet && seasonFiles.isNotEmpty() && seasonToDownload != null && handle != null && release != null) {
-        val expected = s.selectedMetadata?.let { model.episodeCatalog(it.id, s.config).episodes.get(seasonToDownload) }
-        val found = seasonFiles.mapNotNull { episodeNumber(it.path).episode }.toSet()
-        val missing = expected.orEmpty().count { it.number !in found }
-        DownloadConfirmation(
-            title = if (seasonToDownload == 0) appText(R.string.watch_download_specials_2) else appText(R.string.watch_download_season_1_2, seasonToDownload),
-            summary = appText(R.string.watch_files_from_this_release_1_2, seasonFiles.size, sizeLabel(seasonFiles.sumOf { it.size })),
-            quality = release.resolution,
-            warning = downloadError.ifBlank {
-                if (missing > 0) appText(R.string.watch_catalog_episodes_without_a_matching_file_1, missing) else ""
-            }.takeIf { it.isNotBlank() },
-            confirmLabel = appText(R.string.watch_download_1, seasonFiles.size),
-            tag = "confirm-season-download", enabled = !queueing,
-            onDismiss = { showDownloadSheet = false },
-            onChange = { model.back() },
-        ) { enqueue { it.enqueueSeason(s.config, release, handle, seasonToDownload, s.selectedMetadata) } }
-    } else if (!tv && showDownloadSheet && s.episodeDownload && s.releaseEpisode != null &&
-        requestedFile != null && handle != null && release != null) {
-        val size = sizeLabel(requestedFile.size)
-        DownloadConfirmation(
-            title = appText(R.string.watch_download_episode_1, s.releaseEpisode),
-            summary = s.selectedMetadata?.title ?: release.displayTitle(),
-            quality = listOf(release.resolution, size).joinToString(" · "),
-            warning = downloadError.takeIf { it.isNotBlank() },
-            confirmLabel = appText(R.string.watch_download_size, size),
-            tag = "confirm-episode-download", enabled = !queueing,
-            onDismiss = { showDownloadSheet = false },
-            onChange = model::back,
-        ) { enqueue { it.enqueue(s.config, release, handle, requestedFile, s.selectedMetadata) } }
-    } else if (showDownloadSheet && s.episodeDownload && s.releaseSeason == null && !selectingEpisodes &&
-        handle != null && release != null && videos.count { it.canDownload } == 1 && downloadFiles.size == 1) {
-        val movie = downloadFiles.single()
-        val size = sizeLabel(movie.size)
-        DownloadConfirmation(
-            title = appText(R.string.watch_download_movie), summary = s.selectedMetadata?.title ?: release.displayTitle(),
-            quality = listOf(release.resolution, size).joinToString(" · "), warning = downloadError.takeIf { it.isNotBlank() },
-            confirmLabel = appText(R.string.watch_download_size, size), tag = "confirm-movie-download", enabled = !queueing,
-            onDismiss = { model.back() },
-            onChange = if (s.selectedMetadata == null) null else if (model.isAutomaticPreparation) model::findMovieDownloadReleases else model::back,
-        ) { enqueue { it.enqueue(s.config, release, handle, movie, s.selectedMetadata) } }
+    if (confirmationOnly) {
+        if (release != null && handle != null) DownloadReview(s, model, release, handle, queueing, downloadError) { files, count ->
+            enqueue { it.enqueueFiles(s.config, release, handle, files, s.selectedMetadata, s.releaseSeason, s.releaseEpisode, count) }
+        }
+        return
     }
-    if (confirmationOnly) return
+    if (showDownloadSheet && seasonToDownload != null && handle != null && release != null) {
+        DownloadReview(s.copy(releaseSeason = seasonToDownload, releaseEpisode = null), model, release, handle, queueing, downloadError) { files, count ->
+            enqueue { it.enqueueFiles(s.config, release, handle, files, s.selectedMetadata, seasonToDownload, seasonCount = count) }
+        }
+        return
+    }
     detailsPath?.let { path ->
         AlertDialog(
             modifier = Modifier.tvCardDialog(tv),
@@ -2222,32 +2275,6 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         if(!tv&&(file!=null||s.downloadSelection)) controls()
         }
         if(tv) Box(Modifier.width(tvUnit(320f)).fillMaxHeight().verticalScroll(rememberScrollState())) {controls()}
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DownloadConfirmation(
-    title: String, summary: String, quality: String, warning: String?, confirmLabel: String, tag: String,
-    enabled: Boolean, onDismiss: () -> Unit, onChange: (() -> Unit)?, onConfirm: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = { if (enabled) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(quality, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (onChange != null) TextButton(onClick = onChange, enabled = enabled) {
-                    Text(appText(R.string.watch_change_download_version))
-                }
-            }
-            if (warning != null) Text(warning, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Action(confirmLabel, false, Modifier.fillMaxWidth().testTag(tag), enabled = enabled,
-                icon = Icons.Outlined.FileDownload, onClick = onConfirm)
-        }
     }
 }
 
@@ -2563,7 +2590,16 @@ private fun DownloadConfirmation(
             key(libraryState.config.titleRatingScope) {
                 PersonalTop(libraryState.config, model, tv, restoreFocusId) { returnFocusId = it }
             }
-        } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config, onOpenMovie = model::openDownloadedMovie) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+        } else if(tab==LibrarySection.Downloads&&!tv) OfflineScreen(libraryState.config,
+            onBack = model::back, onOpenMovie = model::openDownloadedMovie, onChoose = { row ->
+                val id = row.metadataId
+                val number = row.season
+                if (id != null && number != null) {
+                    val title = Metadata(id, row.title, null, null, kind = "tv")
+                    model.metadata(title, cache = false, record = false)
+                    model.findSeriesReleases(title, number, null, download = true)
+                }
+            }) else LazyColumn(contentPadding=PaddingValues(top=8.dp,bottom=8.dp+LocalFloatingNavigationClearance.current),verticalArrangement=Arrangement.spacedBy(16.dp)) {
             if(library==null) item(key = "library-loading") {
                 val label = appText(R.string.watch_loading_library)
                 if (bookmarkOnly) MediaSkeleton(label, columns, loadingItem())

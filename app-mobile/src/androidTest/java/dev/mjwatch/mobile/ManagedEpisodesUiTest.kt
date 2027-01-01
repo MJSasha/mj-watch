@@ -72,7 +72,7 @@ class ManagedEpisodesUiTest {
         ui.onNodeWithText("Внешний источник").assertIsDisplayed()
         ui.onNodeWithText("4 озвучки").assertIsDisplayed()
         ui.onNodeWithTag("source-continue").assertIsEnabled()
-        ui.onNodeWithTag("source-download").assertDoesNotExist()
+        ui.onNodeWithTag("source-download").assertIsNotEnabled()
         ui.waitUntil(10000) { !model.state.value.busy }
         ui.onNodeWithTag("external-source-animetka").assertIsDisplayed()
         ui.onNodeWithTag("source-continue").assertIsEnabled()
@@ -101,10 +101,9 @@ class ManagedEpisodesUiTest {
             model.playRelease(pack,model.state.value.releaseSeason,download=true)
         }
         ui.waitUntil(10000){model.state.value.page=="files"}
-        ui.waitUntil(5000){ui.onAllNodesWithText("Серии").fetchSemanticsNodes().isNotEmpty()}
-        ui.onNodeWithTag("file-list").performScrollToNode(hasTestTag("file-23"))
-        ui.onNodeWithTag("file-23").assertIsOn()
-        ui.onNodeWithTag("file-13").assertDoesNotExist()
+        ui.waitUntil(5000){ui.onAllNodesWithTag("confirm-episode-download").fetchSemanticsNodes().isNotEmpty()}
+        ui.onNodeWithText("Скачать серию 3").assertIsDisplayed()
+        ui.onNodeWithTag("source-pick").assertDoesNotExist()
 
     }
 }

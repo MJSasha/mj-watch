@@ -33,7 +33,7 @@ data class AccountLogin(val returnPage: String, val target: SavedAccount? = null
 
 data class WatchState(val initializing:Boolean=true,val legacyHistoryRecords:Int=0,val page:String="home", val query:String="", val results:List<Release> = emptyList(),
     val catalogSection:CatalogSection=CatalogSection.FOR_YOU,val catalog:List<Metadata> = emptyList(),val catalogBusy:Boolean=false,val catalogMessage:String="",val metadataCached:Boolean=false,val more:Boolean=false, val metadata:List<Metadata> = emptyList(), val selectedMetadata:Metadata?=null,val resumePath:String?=null,val resumeNext:Boolean=false,val releaseSeason:Int?=null,val releaseEpisode:Int?=null, val selected:Release?=null,val handle:TorrentHandle?=null,val busy:Boolean=false,val message:String="",val failures:List<String> = emptyList(),
-    val episodeTargetId:String?=null,val episodeDownload:Boolean=false,
+    val episodeTargetId:String?=null,val episodeDownload:Boolean=false, val chooseEpisodes:Boolean=false,
     val nextReleaseCursor:String?=null,val loadingMore:Boolean=false,
     val preparation:PlaybackPreparation=PlaybackPreparation.Connecting,val automaticFileId:Int?=null,
     val remotePlayback:Boolean=false,val downloadSelection:Boolean=false,val removed:LibraryRemoval?=null,val originPage:String="home", val config:Config=Config(),val configured:Boolean=false,val focusKey:String="",
@@ -575,6 +575,28 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         update {it.copy(selectedMetadata=item,releaseSeason=season,releaseEpisode=episode,episodeTargetId=targetId,episodeDownload=download,resumePath=null)}
     }
 
+    // The advertised size only guides the alternative. Preparation verifies the actual media file.
+    internal fun smallerMovieRelease(selected: Release, free: Long): Release? {
+        val choices = if (isAutomaticPreparation) movieCandidates else state.value.results
+        return choices.filter { it.id != selected.id && (it.size ?: 0L) in 1L..free &&
+            it.resolution != "Не указано" && it.resolution != selected.resolution }
+            .maxByOrNull { it.size ?: 0 }
+    }
+
+    private var movieCandidates: List<Release> = emptyList()
+
+    internal fun chooseSeasonEpisodes() {
+        update { it.copy(chooseEpisodes = true) }
+    }
+
+    internal fun chooseMovieDownload(release: Release) {
+        if (isAutomaticPreparation) {
+            playerClosed()
+            update { it.copy(page = "releases", episodeDownload = true, results = movieCandidates, query = it.selectedMetadata?.title.orEmpty()) }
+        }
+        playRelease(release, null, download = true)
+    }
+
     internal fun findMovieDownloadReleases() {
         val item = state.value.selectedMetadata ?: return
         if (detailOrigin != null) playerClosed()
@@ -722,7 +744,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         }
     }
     fun clearUndo() {update {it.copy(removed=null)}}
-    fun playRelease(release:Release,season:Int?,onTv:Boolean=false,download:Boolean=false,fromDetailTab:Boolean=false) {
+    fun playRelease(release:Release,season:Int?,onTv:Boolean=false,download:Boolean=false,fromDetailTab:Boolean=false,chooseEpisodes:Boolean=false) {
         if(onTv&&(!remote.value.canLaunch||remote.value.profileKey!=state.value.config.profileKey))return
         val selection=state.value
         val origin=if(fromDetailTab) DetailOrigin(selection.selected,selection.focusKey) else null
@@ -732,7 +754,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         else if(selection.page=="releases"&&selection.busy) cancel()
         detailOrigin=origin
         update {it.copy(remotePlayback=onTv,downloadSelection=download,releaseSeason=targetSeason,releaseEpisode=episode,
-            episodeDownload = download && selection.episodeDownload)}
+            episodeDownload = download && selection.episodeDownload, chooseEpisodes = chooseEpisodes)}
         prepare()
     }
     fun prepare() = prepare(null)
@@ -981,6 +1003,8 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                         } ?: continue
                         val selected = release
                         if (request.download) {
+                            if (generation != token) return@withTimeout
+                            movieCandidates = candidates
                             if (handle.files.none { it.canDownload && !it.sample }) continue
                             if (generation == token && state.value.config == config)
                                 update { it.copy(page = "files", busy = false, selected = selected, handle = handle) }

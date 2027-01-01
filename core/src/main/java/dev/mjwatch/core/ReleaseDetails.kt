@@ -165,6 +165,27 @@ fun seasonDownloadFiles(files: List<TorrentFile>, releaseTitle: String, season: 
     }.map { it.first }
 }
 
+/** Only offer a numbered episode when its mapping to a downloadable file is unique. */
+fun downloadCandidates(
+    files: List<TorrentFile>, release: Release, season: Int?, episode: Int?, catalog: List<Int>?,
+): List<TorrentFile> {
+    val ids = files.groupingBy { it.serverFileId }.eachCount()
+    val eligible = files.filter { !it.external && ids[it.serverFileId] == 1 }
+    if (season == null) return listOfNotNull(automaticPlaybackFile(eligible, release, null, null, false))
+    val matches = seasonDownloadFiles(eligible, release.title, season).ifEmpty {
+        if (season == 1 && seasonNumbers(release.title).isEmpty() && eligible.none { episodeNumber(it.path).season != null })
+            eligible.filter { it.video && !it.sample && it.size > 0 && it.serverFileId > 0 }
+        else emptyList()
+    }.groupBy { episodeNumber(it.path).episode }
+    if (episode != null) {
+        val numbered = matches[episode]
+        return if (numbered != null) listOfNotNull(numbered.singleOrNull())
+        else listOfNotNull(automaticPlaybackFile(eligible, release, season, episode, false))
+    }
+    return matches.keys.filterNotNull().filter { catalog == null || it in catalog }.sorted()
+        .mapNotNull { matches[it]?.singleOrNull() }
+}
+
 fun automaticPlaybackFile(
     files: List<TorrentFile>, release: Release, season: Int?, episode: Int?, demo: Boolean,
 ): TorrentFile? {

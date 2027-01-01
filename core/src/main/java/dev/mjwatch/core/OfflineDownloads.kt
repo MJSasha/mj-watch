@@ -43,7 +43,7 @@ class OfflineDownloads internal constructor(
     private val supported get() = !app.packageName.endsWith(".tv") &&
         (app.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_TELEVISION
     private val dao by lazy { Room.databaseBuilder(app, OfflineDatabase::class.java, "offline.db")
-        .addMigrations(OfflineDatabase.MIGRATION_1_2).build().downloads() }
+        .addMigrations(OfflineDatabase.MIGRATION_1_2, OfflineDatabase.MIGRATION_2_3, OfflineDatabase.MIGRATION_3_4).build().downloads() }
     private val secrets=SecretStore(app)
     private val directory get() = File(app.noBackupFilesDir, "offline-media")
     private val commands = Mutex()
@@ -53,6 +53,10 @@ class OfflineDownloads internal constructor(
 
     // JobScheduler may still report a finished job until it processes jobFinished.
     private var finishedJob = false
+
+    suspend fun availableBytes(): Long = withContext(Dispatchers.IO) {
+        app.noBackupFilesDir.usableSpace
+    }
 
     suspend fun storedBytes(): Long = withContext(Dispatchers.IO) {
         directory.listFiles().orEmpty().sumOf { it.length() }
@@ -86,7 +90,7 @@ class OfflineDownloads internal constructor(
 
     suspend fun enqueueFiles(
         config: Config, release: Release, handle: TorrentHandle, files: List<TorrentFile>,
-        metadata: Metadata? = null, season: Int? = null, episode: Int? = null
+        metadata: Metadata? = null, season: Int? = null, episode: Int? = null, seasonCount: Int? = null
     ): List<String> = withContext(Dispatchers.IO) {
         require(eligible(config)) { appTextOr(R.string.core_downloads_are_available_from_connected_sources_on, "Загрузка доступна для реального источника на мобильном устройстве") }
         val byId = handle.files.groupBy { it.serverFileId }
@@ -105,7 +109,8 @@ class OfflineDownloads internal constructor(
             val number = episodeNumber(file.path)
             val item = OfflineDownload(id, release.id, metadata?.title ?: release.title, metadata?.id,
                 file.serverFileId, file.path, key, number.season ?: season,
-                number.episode ?: episode, 0, file.size, OfflineState.QUEUED, null)
+                number.episode ?: episode, 0, file.size, OfflineState.QUEUED, null,
+                release.resolution.takeUnless { it == "Не указано" }, metadata?.runtimeMinutes, seasonCount)
             OfflineRecord(item, profile, source, handle.hash, createdAt, posterPath)
         }.distinctBy { it.item.id }
         commands.withLock {
@@ -115,7 +120,12 @@ class OfflineDownloads internal constructor(
                 previous != null && (previous.state in pending ||
                     previous.state == OfflineState.READY && verifiedFile(previous) != null)
             }.map { row -> row.copy(item = row.item.copy(bytesDownloaded = partial(row.item.id).length())) }
-            if (queue.isNotEmpty()) dao.put(queue)
+            if (queue.isNotEmpty()) {
+                val needed = queue.sumOf { (it.item.totalBytes - it.item.bytesDownloaded).coerceAtLeast(0) }
+                if (needed > availableBytes()) throw OfflineProblem(
+                    appTextOr(R.string.core_insufficient_space_on_the_device, "Недостаточно места на устройстве"))
+                dao.put(queue)
+            }
             if (dao.next(profile) != null) schedule()
         }
         records.map { it.item.id }
@@ -124,27 +134,49 @@ class OfflineDownloads internal constructor(
     suspend fun retry(config: Config, id: String) = withContext(Dispatchers.IO) {
         commands.withLock {
             val row = entry(config, id) ?: return@withLock
-            if (row.item.state !in setOf(OfflineState.FAILED, OfflineState.CANCELLED)) return@withLock
+            if (row.item.state !in setOf(OfflineState.FAILED, OfflineState.CANCELLED, OfflineState.PAUSED)) return@withLock
             check(matches(config, row)) { appTextOr(R.string.core_reconnect_to_the_download_source, "Восстановите подключение к источнику загрузки") }
             dao.update(id, OfflineState.QUEUED, partial(id).length())
             schedule()
         }
     }
 
-    suspend fun cancel(config: Config, id: String) = withContext(Dispatchers.IO) {
+    suspend fun pause(config: Config, id: String) = withContext(Dispatchers.IO) {
         commands.withLock {
             val row = entry(config, id) ?: return@withLock
             if (row.item.state !in pending) return@withLock
             stopTransfer(id)
-            // The transfer may have finished between the first read and cancellation.
-            if (entry(config, id)?.item?.state == OfflineState.READY) return@withLock
-            deleteFile(partial(id))
-            deleteFile(media(row.item))
-            deleteFile(poster(id))
-            deleteFile(posterPart(id))
-            dao.update(id, OfflineState.CANCELLED, 0)
+            if (!completedDuringStop(config, row)) dao.update(id, OfflineState.PAUSED, partial(id).length())
         }
     }
+
+    // A transfer may finish its atomic rename before cancellation interrupts poster/segment retrieval.
+    private suspend fun completedDuringStop(config: Config, row: OfflineRecord): Boolean {
+        if (entry(config, row.item.id)?.item?.state == OfflineState.READY) return true
+        if (verifiedFile(row.item) == null) return false
+        dao.ready(row.item.id, row.segments)
+        return true
+    }
+
+    suspend fun cancel(config: Config, id: String) = cancelPending(config, listOf(id), keepForRetry = true)
+
+    /** Hold the same lock as drain() so the next item cannot start during a group cancellation. */
+    suspend fun cancelPending(config: Config, ids: List<String>, keepForRetry: Boolean = false) =
+        withContext(Dispatchers.IO) {
+            commands.withLock {
+                for (id in ids.distinct()) {
+                    val row = entry(config, id) ?: continue
+                    if (row.item.state !in pending && row.item.state != OfflineState.FAILED) continue
+                    stopTransfer(id)
+                    if (completedDuringStop(config, row)) continue
+                    deleteFile(partial(id))
+                    deleteFile(media(row.item))
+                    deleteFile(poster(id))
+                    deleteFile(posterPart(id))
+                    if (keepForRetry) dao.update(id, OfflineState.CANCELLED, 0) else dao.delete(id)
+                }
+            }
+        }
 
     suspend fun remove(config: Config, id: String) = withContext(Dispatchers.IO) {
         commands.withLock {
@@ -200,7 +232,7 @@ class OfflineDownloads internal constructor(
         if (file.exists() && !file.delete()) throw OfflineProblem(appTextOr(R.string.core_the_local_file_could_not_be_deleted, "Не удалось удалить локальный файл"))
     }
 
-    private val pending = setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING)
+    private val pending = setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING, OfflineState.PAUSED)
     private fun source(config: Config):String {
         val url=endpoint(config.managedUrl)
         return secrets.get(downloadSourceKey(url,config.scope)).ifBlank {url.toString()}
@@ -319,7 +351,12 @@ class OfflineDownloads internal constructor(
                 is IOException -> appTextOr(R.string.core_the_download_stopped_check_your_connection_and, "Загрузка прервана. Проверьте подключение и свободное место, затем повторите")
                 else -> appTextOr(R.string.core_the_selected_file_could_not_be_saved, "Не удалось сохранить выбранный файл. Повторите загрузку")
             }
-            dao.update(item.id, OfflineState.FAILED, part.length(), message)
+            val networkFailure = when (e) {
+                is HttpFailure -> e.status >= 500 || e.status == 408
+                is java.net.SocketException, is java.net.SocketTimeoutException, is java.net.UnknownHostException -> true
+                else -> false
+            }
+            dao.update(item.id, OfflineState.FAILED, part.length(), message, networkFailure)
         }
     }
 

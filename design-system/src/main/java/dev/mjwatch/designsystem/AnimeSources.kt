@@ -82,8 +82,9 @@ internal fun AnimeSourceCard(
     val detailColor = if (selected) colors.onSurface else colors.onSurfaceVariant
     NativeCard(tv, Modifier.fillMaxWidth().focusRequester(requester).then(navigation)
         .onFocusChanged { if (tv && it.isFocused) onFocused() }
-        .testTag("external-source-animetka").semantics { this.selected = selected }, selected, onClick = onClick) {
-        Column(Modifier.fillMaxWidth().padding(if (tv) 18.dp else 16.dp),
+        .testTag("external-source-animetka").semantics { this.selected = selected }, selected, selectionBorder = tv, onClick = onClick) {
+        val short = !tv && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp <= 720
+        Column(Modifier.fillMaxWidth().padding(horizontal = if (tv) 18.dp else 16.dp, vertical = if (tv) 18.dp else if (short) 10.dp else 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {

@@ -272,7 +272,7 @@ private fun Key.isTvConfirm() = this == Key.DirectionCenter || this == Key.Enter
     }
 }
 
-@Composable internal fun NativeCard(tv:Boolean,modifier:Modifier=Modifier,selected:Boolean=false,onLongClick:(()->Unit)?=null,onClick:()->Unit,outlined:Boolean=true,quietSelection:Boolean=false,content:@Composable ()->Unit) {
+@Composable internal fun NativeCard(tv:Boolean,modifier:Modifier=Modifier,selected:Boolean=false,onLongClick:(()->Unit)?=null,onClick:()->Unit,outlined:Boolean=true,quietSelection:Boolean=false,selectionBorder:Boolean=true,content:@Composable ()->Unit) {
     val shape=RoundedCornerShape(16.dp);val colors=MaterialTheme.colorScheme
     val selectedSurface = if (quietSelection) colors.surfaceContainerHigh else colors.primaryContainer
     val surface = if (selected) selectedSurface else colors.surface
@@ -282,7 +282,7 @@ private fun Key.isTvConfirm() = this == Key.DirectionCenter || this == Key.Enter
     val shelfModifier=if(tv&&shelfFocus!=null) Modifier.focusRequester(shelfTarget).onFocusChanged {if(it.isFocused)shelfFocus(shelfTarget,true)} else Modifier
     val remoteModifier = if (tv && onLongClick != null) tvCardPress(onClick, onLongClick) else Modifier
     if(tv) androidx.tv.material3.Card(onClick=onClick,onLongClick=onLongClick,modifier=modifier.then(shelfModifier).then(remoteModifier),scale=androidx.tv.material3.CardDefaults.scale(focusedScale=1f,pressedScale=1f),shape=androidx.tv.material3.CardDefaults.shape(shape=shape),colors=androidx.tv.material3.CardDefaults.colors(containerColor=if(outlined) surface else Color.Transparent,focusedContainerColor=when { !outlined -> Color.Transparent; quietSelection -> surface; else -> colors.primaryContainer }),border=androidx.tv.material3.CardDefaults.border(focusedBorder=if(outlined) tvFocusBorder(16.dp) else androidx.tv.material3.Border.None)) {content()}
-    else Card(modifier=modifier.combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,colors=CardDefaults.cardColors(containerColor=surface),border=if(selected&&!quietSelection) BorderStroke(1.dp,colors.primary) else null) {content()}
+    else Card(modifier=modifier.combinedClickable(onClick=onClick,onLongClick=onLongClick),shape=shape,colors=CardDefaults.cardColors(containerColor=surface),border=if(selected&&selectionBorder&&!quietSelection) BorderStroke(1.dp,colors.primary) else null) {content()}
 }
 @Composable internal fun Artwork(metadata:Metadata?,config:Config,modifier:Modifier=Modifier,backdrop:Boolean=false,demo:Boolean=false,alignment:Alignment?=null,posterFirst:Boolean=false) {
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
