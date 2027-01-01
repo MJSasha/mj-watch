@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 type catalogueNames struct {
@@ -49,7 +50,34 @@ func (t animeTitle) catalogueNames() catalogueNames {
 	for _, alt := range t.Alternatives.Results {
 		add(alt.Title, alt.Country, false)
 	}
+	// A localized title may carry a subtitle omitted by the provider.
+	// Prefer the exact short form to an unrelated translation. Keep the
+	// original query first and require the same series and episode checks.
+	if short := withoutSubtitle(t.Name); short != "" {
+		names[animeName(short)] = true
+		if best < 2 {
+			fallback = short
+		}
+	}
 	return catalogueNames{t.Name, fallback, names}
+}
+
+func withoutSubtitle(title string) string {
+	end := len(title)
+	for _, sep := range []string{": ", "：", " — ", " – ", " - "} {
+		if i := strings.Index(title, sep); i >= 0 && i < end && strings.ContainsFunc(title[i+len(sep):], unicode.IsLetter) {
+			end = i
+		}
+	}
+	if end == len(title) {
+		return ""
+	}
+	base := strings.TrimSpace(title[:end])
+	key := animeName(base)
+	if utf8.RuneCountInString(key) < 3 || !strings.ContainsFunc(key, unicode.IsLetter) {
+		return ""
+	}
+	return base
 }
 
 func (names catalogueNames) matches(row animeMaterial) bool {
