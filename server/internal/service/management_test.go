@@ -20,6 +20,8 @@ func TestHTTPSManagementRequiresAdminAndReauthenticatesMaintenance(t *testing.T)
 		"admin/host/torr/read": "GET", "admin/host/maintenance/start": "POST",
 		"admin/host/prowlarr/tracker":         "PATCH",
 		"admin/host/prowlarr/install":         "POST",
+		"admin/host/prowlarr/check":           "POST",
+		"admin/host/prowlarr/update":          "POST",
 		"admin/host/prowlarr/tracker/catalog": "GET", "admin/owner/password": "POST",
 	} {
 		if code, _ := call(t, s, viewer, method, route, nil); code != 403 {
@@ -34,6 +36,9 @@ func TestHTTPSManagementRequiresAdminAndReauthenticatesMaintenance(t *testing.T)
 		t.Fatal(code, body)
 	}
 	if code, _ := call(t, s, admin, "POST", "admin/host/maintenance/start", map[string]string{"action": "restart"}); code != 403 {
+		t.Fatal(code)
+	}
+	if code, _ := call(t, s, admin, "POST", "admin/host/prowlarr/update", map[string]any{"confirmed": true}); code != 403 {
 		t.Fatal(code)
 	}
 	listener := managementListener(t, s)

@@ -17,4 +17,6 @@ TMDB API v3: https://developer.themoviedb.org/reference/search-multi, ru-RU, к�
 
 Управляемый сервер передаёт запросы поиска в `/api/v1/search`. Администратор может изменить флаг `enable` через `PUT /api/v1/indexer/bulk`.
 
-[Контракт Prowlarr 3.1.0.5799](https://github.com/Prowlarr/Prowlarr/blob/v3.1.0.5799/src/Prowlarr.Api.V1/ProviderControllerBase.cs).
+[Контракт Prowlarr 3.2.1.5871](https://github.com/Prowlarr/Prowlarr/blob/v3.2.1.5871/src/Prowlarr.Api.V1/ProviderControllerBase.cs).
+
+С версии сервера 0.1.43 ответ `GET /api/v1/admin/host/prowlarr/status` содержит `version`, `supportsUpdate` и состояние операции. Администратор вызывает `POST /api/v1/admin/host/prowlarr/check` с пустым объектом и получает `version`, `latestVersion` и `updateAvailable`. Для `POST /api/v1/admin/host/prowlarr/update` нужны выбранная `version`, `confirmed: true` и `adminPassword`. Сервер проверяет пароль до обращения к привилегированному процессу. Фоновое задание повторно проверяет версию у источника. Приложение отслеживает `operation.action = update` и `operation.state` через запрос состояния.

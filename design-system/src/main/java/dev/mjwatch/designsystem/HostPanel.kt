@@ -37,6 +37,7 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
     var pending by remember(pendingKey) { mutableStateOf(model.secrets.get(pendingKey)) }
     var snapshot by remember(api, kind) { mutableStateOf<JSONObject?>(null) }
     var draft by remember(api, kind) { mutableStateOf<JSONObject?>(null) }
+    var checkedProwlarr by remember(api, kind) { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
@@ -57,6 +58,10 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
             onDirty(torrSettingsChanges(fresh, next).length() > 0)
         }
         snapshot = fresh
+        if (kind == HostPanelKind.Prowlarr) {
+            checkedProwlarr = null
+            snapshot = host.awaitProwlarr(fresh)
+        }
     }
     fun perform(action: suspend () -> Unit) {
         if (busy) return
@@ -68,6 +73,14 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
             try { action() }
             catch (failure: TimeoutCancellationException) { failed = true; message = appText(R.string.management_the_operation_has_not_been_confirmed) }
             catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: HttpFailure) {
+                failed = true
+                if (kind == HostPanelKind.Prowlarr) {
+                    val code = runCatching { JSONObject(failure.responseBody.orEmpty()).optString("code") }.getOrDefault("")
+                    if (code in setOf("update_changed", "update_check_failed", "busy")) checkedProwlarr = null
+                    message = prowlarrRequestError(code) ?: safeError(failure)
+                } else message = safeError(failure)
+            }
             catch (failure: Exception) { failed = true; message = safeError(failure) }
             finally { busy = false }
         }
@@ -165,28 +178,53 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
             }
             HostPanelKind.Prowlarr -> {
                 val operation = current.optJSONObject("operation")
-                val installing = operation?.optString("state") == "running"
+                val operationRunning = operation?.optString("state") == "running"
+                val updating = operation?.optString("action") == "update"
                 val installed = current.optBoolean("installed")
                 val running = current.optBoolean("ready")
                 val configured = current.optBoolean("configured")
                 val trackers = current.optJSONArray("trackers")
+                val canEdit = !busy && !operationRunning
                 SettingsCard(appText(R.string.management_service_status), Icons.Outlined.Search, tv) {
                     Text(when {
-                        installing -> appText(R.string.management_installing_prowlarr)
+                        operationRunning && updating -> appText(R.string.prowlarr_updating)
+                        operationRunning -> appText(R.string.management_installing_prowlarr)
                         configured -> appText(R.string.management_torrent_trackers_are_configured)
                         running && (trackers?.length() ?: 0) > 0 -> appText(R.string.management_enable_search_tracker)
                         running -> appText(R.string.management_add_first_tracker)
                         installed -> appText(R.string.management_prowlarr_is_installed_the_service_is)
                         else -> appText(R.string.management_prowlarr_is_not_installed_yet)
                     })
-                    if (operation?.optString("state") == "failed") SettingsHint(prowlarrInstallError(operation.optString("code")))
-                    if (!running && !installing) Action(if (installed) appText(R.string.management_start_prowlarr) else appText(R.string.management_install_prowlarr), tv,
-                        enabled = !busy) { perform { snapshot = host.installProwlarr() } }
-                    if (running) Action(appText(R.string.prowlarr_add_tracker), tv, enabled = !busy,
+                    if (operation?.optString("state") == "failed") {
+                        val code = operation.optString("code")
+                        if (updating) OperationMessage(prowlarrUpdateError(code), error = true)
+                        else SettingsHint(prowlarrInstallError(code))
+                    }
+                    if (!running && !operationRunning) Action(if (installed) appText(R.string.management_start_prowlarr) else appText(R.string.management_install_prowlarr), tv,
+                        enabled = canEdit) { perform { snapshot = host.installProwlarr() } }
+                    if (running) Action(appText(R.string.prowlarr_add_tracker), tv, enabled = canEdit,
                         icon = Icons.Outlined.Add, onClick = onAddTracker)
                     Action(appText(R.string.management_refresh_status), tv, secondary = true, enabled = !busy) { perform { refresh() } }
                 }
-                if (running && trackers != null && trackers.length() > 0) {
+                if (installed || updating) {
+                    ProwlarrUpdateCard(current, checkedProwlarr, tv, canEdit,
+                        onCheck = {
+                            perform {
+                                checkedProwlarr = null
+                                checkedProwlarr = host.checkProwlarrUpdate()
+                            }
+                        },
+                        onUpdate = { version, password ->
+                            perform {
+                                val started = host.startProwlarrUpdate(version, password)
+                                val inProgress = JSONObject(current.toString()).put("operation", started)
+                                snapshot = inProgress
+                                checkedProwlarr = null
+                                snapshot = host.awaitProwlarr(inProgress)
+                            }
+                        })
+                }
+                if (running && !operationRunning && trackers != null && trackers.length() > 0) {
                     SettingsCard(appText(R.string.management_trackers), Icons.Outlined.Dns, tv) {
                         for (index in 0 until trackers.length()) {
                             val tracker = trackers.getJSONObject(index)
@@ -203,10 +241,10 @@ internal enum class HostPanelKind { Maintenance, TorrServer, Prowlarr }
                                         else -> appText(R.string.management_tracker_enabled)
                                     }
                                     if (id > 0) SettingsActionRow(Icons.Outlined.Tune, name, status, tv) {
-                                        if (!busy) onEditTracker(id)
+                                        if (canEdit) onEditTracker(id)
                                     } else Text(name, style = MaterialTheme.typography.titleSmall)
                                 }
-                                if (id > 0) Switch(checked = enabled, enabled = !busy,
+                                if (id > 0) Switch(checked = enabled, enabled = canEdit,
                                     modifier = Modifier.tvFocusRing(tv).semantics { contentDescription = appText(R.string.prowlarr_toggle_tracker, name) },
                                     onCheckedChange = { next ->
                                         perform {

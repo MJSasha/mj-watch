@@ -23,6 +23,8 @@ var managementRoutes = map[string]string{
 	"maintenance/status": http.MethodGet,
 	"prowlarr/status":    http.MethodGet,
 	"prowlarr/install":   http.MethodPost,
+	"prowlarr/check":     http.MethodPost,
+	"prowlarr/update":    http.MethodPost,
 }
 
 func (s *Server) management(w http.ResponseWriter, r *http.Request, route string, i identity) {
@@ -45,7 +47,7 @@ func (s *Server) management(w http.ResponseWriter, r *http.Request, route string
 	} else {
 		payload = map[string]any{}
 	}
-	if route == "maintenance/start" {
+	if route == "maintenance/start" || route == "prowlarr/update" {
 		password, _ := payload["adminPassword"].(string)
 		delete(payload, "adminPassword")
 		if _, ok := s.checkOwnerPassword(w, i, password, false); !ok {

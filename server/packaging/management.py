@@ -104,7 +104,7 @@ def execute(route, payload):
         if result.get('state') == 'pending':
             return {'state': 'failed', 'code': 'operation_not_found'}
         return result
-    if route in ('prowlarr/status', 'prowlarr/install'):
+    if route in ('prowlarr/status', 'prowlarr/install', 'prowlarr/check', 'prowlarr/update'):
         return command(['/usr/bin/python3', '-B', str(CURRENT / 'prowlarr.py'), route.split('/')[1]], payload)
     raise ValueError('invalid_request')
 

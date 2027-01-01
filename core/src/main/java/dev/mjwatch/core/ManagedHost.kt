@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import java.io.IOException
 
 /** Host administration uses the same authenticated HTTPS connection as account settings. */
 class ManagedHost(private val api: ManagedApi) {
@@ -26,7 +27,7 @@ class ManagedHost(private val api: ManagedApi) {
                     read("$kind/status?operationId=$operationId")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (failure: java.io.IOException) {
+                } catch (failure: IOException) {
                     if (failure is HttpFailure && failure.status !in setOf(429, 502, 503, 504)) throw failure
                     null // Restart and update briefly interrupt HTTPS.
                 }
@@ -40,13 +41,26 @@ class ManagedHost(private val api: ManagedApi) {
         if (started.optString("state") in setOf("failed", "busy")) {
             throw MaintenanceFailure(started.optString("code", started.optString("state")))
         }
-        return withTimeout(500_000) {
-            var status = read("prowlarr/status")
-            while (status.optJSONObject("operation")?.optString("state") == "running") {
-                delay(2_000)
-                status = read("prowlarr/status")
+        return awaitProwlarr(read("prowlarr/status"))
+    }
+
+    suspend fun checkProwlarrUpdate() = write("prowlarr/check")
+
+    suspend fun startProwlarrUpdate(version: String, ownerPassword: String): JSONObject =
+        write("prowlarr/update", JSONObject().put("version", version)
+            .put("adminPassword", ownerPassword).put("confirmed", true)).getJSONObject("operation")
+
+    suspend fun awaitProwlarr(initial: JSONObject): JSONObject = withTimeout(500_000) {
+        var status = initial
+        while (status.optJSONObject("operation")?.optString("state") == "running") {
+            delay(2_000)
+            status = try {
+                read("prowlarr/status")
+            } catch (failure: IOException) {
+                if (failure is HttpFailure && failure.status !in setOf(429, 502, 503, 504)) throw failure
+                status // Keep waiting until the server confirms a terminal state.
             }
-            status
         }
+        status
     }
 }

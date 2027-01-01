@@ -47,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.42"
+var Version = "0.1.43"
 
 type Server struct {
 	maxStreams         int

@@ -1,6 +1,6 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.42**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**. See `supply.lock.json` for artifacts and hashes.
+Go + embedded SQLite WAL. Server version **0.1.43**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**. See `supply.lock.json` for artifacts and hashes.
 
 ## Build and trust
 
@@ -9,7 +9,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.42
+export MJWATCH_SERVER_VERSION=0.1.43
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug
@@ -69,6 +69,10 @@ Open the player's video settings to create a room and share its link or eight-di
 ## Managed release search
 
 New installations provision Prowlarr with MJWatch and TorrServer. Open **My server → Release search** as the owner. This screen also supports repair and older installations. Choose **Add tracker** to search the indexer catalog, then fill in the selected tracker's settings and test its connection. Select a configured tracker to edit or delete it. Search uses Prowlarr as soon as a compatible tracker is enabled. Some trackers require an interactive third-party sign-in. If the tracker supports a cookie or key, enter it in the native form.
+
+Server 0.1.43 adds independent Prowlarr updates. In **My server → Release search → Prowlarr update**, check for a stable version, select **Update Prowlarr** and confirm with the owner password. A check reads the official GitHub release metadata only on request. New installations use 3.2.1.5871. Updating MJ Watch keeps the configured Prowlarr version.
+
+The server selects the matching upstream Linux archive, checks the GitHub SHA-256 digest and stages it before interrupting search. The detached job stops Prowlarr, saves a private local copy of its data and unit in `/var/lib/mjwatch-install/prowlarr/before-<version>-*`, switches versions and verifies both the running version and indexer API. On startup failure it restores the unit and database. These local rollback copies contain sensitive settings. They are separate from encrypted MJ Watch account backups. Reopen the page to follow an update in progress. External browser proxies are managed separately.
 
 The installer verifies the upstream Prowlarr archive for Linux x64 or arm64 and runs a separate systemd service on loopback. Upgrades disable the legacy JacRed services and keep their data on disk. Set tracker credentials through the MJWatch administration screen.
 
