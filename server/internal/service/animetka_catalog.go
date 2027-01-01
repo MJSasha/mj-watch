@@ -272,7 +272,10 @@ type animeMap struct {
 	}
 }
 
-type animePart struct{ material, first, last, offset int }
+type animePart struct {
+	material, first, last, offset int
+	edition                       *doramaEdition
+}
 
 func (p animePart) local(episode int) int { return episode - p.first + 1 + p.offset }
 
@@ -333,7 +336,7 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 			if !s.animeJSON(ctx, animeAPI+strconv.Itoa(b.material), false, &d) || d.DetailID != b.material || d.Shiki != b.shiki || d.Year != b.year || d.Kind != b.kind || d.Original != b.original || d.Count != b.last-b.first+1 {
 				return nil, errNoAnime
 			}
-			parts = append(parts, animePart{b.material, b.first, min(count, b.last), 0})
+			parts = append(parts, animePart{material: b.material, first: b.first, last: min(count, b.last)})
 		}
 		if len(parts) > 0 {
 			return parts, nil
@@ -405,7 +408,7 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 	if found.ID == 0 {
 		return nil, errNoAnime
 	}
-	part := animePart{found.ID, 1, min(mappedCount, found.Count-offset), offset}
+	part := animePart{material: found.ID, first: 1, last: min(mappedCount, found.Count-offset), offset: offset}
 	if mappedCount < count {
 		return s.extendAnimeParts(ctx, k, t, count, *mapping, found, part, rows)
 	}
@@ -531,7 +534,7 @@ func (s *Server) separateAnimeSeason(ctx context.Context, k animeKey, t animeTit
 			}
 		}
 		if complete {
-			parts = append(parts, animePart{candidate.ID, 1, count, 0})
+			parts = append(parts, animePart{material: candidate.ID, first: 1, last: count})
 		}
 	}
 	if len(parts) != 1 {

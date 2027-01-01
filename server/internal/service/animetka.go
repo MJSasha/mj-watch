@@ -28,9 +28,11 @@ type animeTranslation struct {
 type animeMarker struct{ Start, Stop *float64 }
 type animeVideo struct {
 	ID, File, Title string
+	replacement     *animeTranslation
 	Skipdata        struct{ Opening, Ending animeMarker }
 }
 type animePlaylist struct {
+	SID          string
 	Translations []animeTranslation
 	List         []animeVideo
 }
@@ -120,9 +122,14 @@ func (v animeTranslation) covers(n int) bool {
 func (p animePlaylist) options(episode, tid int) (animeOptions, bool) {
 	var o animeOptions
 	video, ok := p.episode(episode)
-	// A shared list can contain a different dub past the selected track's
-	// last episode. Confirm the fallback via its own tid before using it.
-	if !ok || strings.Contains(strings.ToLower(video.Title), "другой перевод:") {
+	if !ok {
+		return o, false
+	}
+	// Only a season-bound playlist can confirm a replacement in place.
+	// Otherwise verify the other dub through its own tid.
+	if video.replacement != nil {
+		p.Translations = []animeTranslation{*video.replacement}
+	} else if strings.Contains(strings.ToLower(video.Title), "другой перевод:") {
 		return o, false
 	}
 
@@ -171,7 +178,7 @@ func (s *Server) animeOptions(ctx context.Context, parts []animePart, n, tid int
 			continue
 		}
 		local := part.local(n)
-		p := s.animePlaylist(ctx, part.material, 0, refresh)
+		p := s.partPlaylist(ctx, part, 0, refresh)
 		if o, ok := p.options(local, tid); ok {
 			return o, nil
 		}
@@ -184,7 +191,7 @@ func (s *Server) animeOptions(ctx context.Context, parts []animePart, n, tid int
 				break
 			}
 			attempts++
-			selected := s.animePlaylist(ctx, part.material, v.Value, refresh)
+			selected := s.partPlaylist(ctx, part, v.Value, refresh)
 			if o, ok := selected.options(local, v.Value); ok {
 				return o, nil
 			}
@@ -268,7 +275,7 @@ func (s *Server) writeAnimeQueue(ctx context.Context, w http.ResponseWriter, id,
 func (s *Server) animeEpisodes(ctx context.Context, parts []animePart, confirmed int) []int {
 	var episodes []int
 	for _, part := range parts {
-		p := s.animePlaylist(ctx, part.material, 0, false)
+		p := s.partPlaylist(ctx, part, 0, false)
 		available := make(map[string]bool, len(p.List))
 		for _, video := range p.List {
 			// The options endpoint rejects duplicate sN entries even when

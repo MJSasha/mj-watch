@@ -140,7 +140,7 @@ func TestAnimeSubstitutedVoice(t *testing.T) {
 			return nil, nil
 		}
 	})}
-	o, err := s.animeOptions(t.Context(), []animePart{{2474, 1, 25, 0}}, 9, 0, false)
+	o, err := s.animeOptions(t.Context(), []animePart{{material: 2474, first: 1, last: 25}}, 9, 0, false)
 	if err != nil || o.TID != 933 {
 		t.Fatal("fallback voice was not verified")
 	}

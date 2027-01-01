@@ -230,9 +230,9 @@ func TestAnimeSplitMashleBoundaries(t *testing.T) {
 			if test.change != nil {
 				test.change(f)
 			}
-			var want = []animePart{{3010, 1, 12, 0}}
+			var want = []animePart{{material: 3010, first: 1, last: 12}}
 			if test.end > 12 {
-				want = append(want, animePart{3402, 13, test.end, 0})
+				want = append(want, animePart{material: 3402, first: 13, last: test.end})
 			}
 			parts, err := f.server.mappedAnime(context.Background(), animeKey{"tv", "204832", 1})
 			if err != nil || !slices.Equal(parts, want) {

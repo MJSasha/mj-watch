@@ -85,7 +85,7 @@ func (s *Server) extendAnimeParts(ctx context.Context, k animeKey, t animeTitle,
 			if next != nil && (match.material != row.ID || match.last != last || next != mapping) {
 				return parts, nil
 			}
-			match, next = animePart{row.ID, first, last, 0}, mapping
+			match, next = animePart{material: row.ID, first: first, last: last}, mapping
 		}
 		if next == nil {
 			break

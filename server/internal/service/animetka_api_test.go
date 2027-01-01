@@ -416,7 +416,7 @@ func TestAnimeMovieMixedSearch(t *testing.T) {
 	for range 6 {
 		group.Go(func() {
 			parts, err := s.animeParts(t.Context(), animeKey{"movie", "372058", 1}, title)
-			if err != nil || !slices.Equal(parts, []animePart{{155, 1, 1, 0}}) {
+			if err != nil || !slices.Equal(parts, []animePart{{material: 155, first: 1, last: 1}}) {
 				t.Errorf("wrong movie %v %v", parts, err)
 			}
 		})

@@ -1,10 +1,12 @@
 # MJWatch managed server v1
 
-Go + embedded SQLite WAL. Server version **0.1.48**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**. See `supply.lock.json` for artifacts and hashes.
+Go + embedded SQLite WAL. Server version **0.1.49**, HTTPS API **1**, schema **1**. Versions are independent of the Android APK. TorrServer is pinned to **MatriX.145.2**. See `supply.lock.json` for artifacts and hashes.
 
 ## Optional anime and drama streams
 
 With TMDB enabled, compatible clients can request an Animetka match for a specific episode. The server uses public catalogue and playlist requests and proxies HLS over the existing authenticated playback endpoint. No provider credentials or new configuration are required. See the [API contract](../docs/contracts/README.md) and [verification matrix](../docs/testing/animetka.md).
+
+Server 0.1.49 supports verified alternative search names and season-specific drama playlists. It keeps each episode tied to its verified playlist during voice selection and HLS renewal. The Android API and database schema are unchanged.
 
 Server 0.1.48 adds a bounded, read-only Animetka season list for Android 0.16.0. The queue and progress keep TMDB coordinates when multiple verified broadcasts share a single TMDB season. No schema or API version change is needed. See [the API contract](../docs/contracts/README.md).
 
@@ -17,7 +19,7 @@ Requires Go 1.26.1, Python 3.9+, OpenSSL, Android JDK 21/SDK 36. Download the tw
 ```sh
 export MJWATCH_SIGNING_KEY=/secure/path/release-private.pem
 export TORRSERVER_ARTIFACT_DIR=/path/to/verified/artifacts
-export MJWATCH_SERVER_VERSION=0.1.48
+export MJWATCH_SERVER_VERSION=0.1.49
 sh server/build.sh
 sh server/check.sh
 ./gradlew testDebugUnitTest lintDebug :app-mobile:assembleDebug :app-tv:assembleDebug
