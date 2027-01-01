@@ -145,6 +145,39 @@ class AnimePlaybackTest {
         ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
     }
 
+    @Test fun berserk1997ManualSource() {
+        val id = "tmdb:tv:35935"
+        ui.runOnIdle {
+            model.metadata(Metadata(id, "Берсерк", null, null, "tv", animation = true, originalLanguage = "ja"))
+        }
+        ui.waitUntil(15_000) { ui.onAllNodesWithTag("episode-menu-1").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("detail-episode-grid").performScrollToNode(hasTestTag("episode-menu-9"))
+        ui.onNodeWithTag("episode-menu-9").performClick()
+        ui.waitUntil(15_000) { ui.onAllNodesWithText("Онлайн и раздачи").fetchSemanticsNodes().isNotEmpty() }
+        shot("berserk-episode-menu")
+        ui.onNodeWithTag("episode-sources").performClick()
+        ui.waitUntil(15_000) { ui.onAllNodesWithTag("external-source-animetka").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("external-source-animetka").performClick().assertIsSelected()
+        ui.onNodeWithText("Внешний источник").assertIsDisplayed()
+        shot("berserk-sources")
+        ui.onNodeWithTag("source-continue").performClick()
+        val player = playing(id)
+        device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)got it|понятно"))), 2_000)?.click()
+        val start = ui.runOnUiThread { player.currentPosition }
+        ui.waitUntil(20_000) { ui.runOnUiThread { player.isPlaying && player.currentPosition >= start + 3_000 } }
+        ui.runOnUiThread {
+            player.pause()
+            Assert.assertEquals(9, activity()?.intent?.getIntExtra("fileId", 0))
+        }
+        ui.waitForIdle()
+        if (ui.onAllNodesWithTag("player-video").fetchSemanticsNodes().isEmpty()) {
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+        }
+        ui.waitUntil(5_000) { ui.onAllNodesWithTag("player-video").fetchSemanticsNodes().isNotEmpty() }
+        shot("berserk-player")
+        ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+    }
+
     @Test fun actualTvLoadsAndAdvances() {
         val tv = runBlocking(Dispatchers.IO) {
             managedDevices(api.authorized("devices")).first { it.type == "tv" && it.available }

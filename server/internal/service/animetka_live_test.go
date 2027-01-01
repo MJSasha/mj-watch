@@ -68,6 +68,9 @@ func TestAnimeLiveMatrix(t *testing.T) {
 			k := animeKey{kind, strconv.Itoa(c.id), max(1, c.season)}
 			item := animeTitle{ID: c.id, Name: c.title, Title: c.title, Date: strconv.Itoa(c.year), Released: strconv.Itoa(c.year)}
 			item.External.IMDb = c.imdb
+			if c.id == 46260 {
+				item.External.TVDB = 78857
+			}
 			item.OriginalTitle = map[int]string{810693: "劇場版 呪術廻戦 0", 635302: "劇場版 鬼滅の刃 無限列車編"}[c.id]
 			item.Seasons = append(item.Seasons, animeSeason{Number: k.season, Count: c.count})
 			if c.id == 37854 && c.season == 2 {
@@ -105,5 +108,48 @@ func TestAnimeLiveMatrix(t *testing.T) {
 				t.Error("off end")
 			}
 		})
+	}
+}
+
+// Berserk (1997) lacks an IMDb cross-reference on ani.zip. Its namesakes
+// include another TV series, movies and a later TV edit of the movies.
+func TestAnimeLiveBerserk1997(t *testing.T) {
+	if os.Getenv("MJWATCH_ANIME_LIVE") != "1" {
+		t.Skip("public network opt-in")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	s := &Server{Client: &http.Client{Timeout: 15 * time.Second}}
+	item := animeTitle{ID: 35935, Name: "Берсерк", OriginalName: "剣風伝奇ベルセルク", Date: "1997-10-08",
+		Seasons: []animeSeason{{Number: 1, Count: 25}}}
+	item.External.IMDb, item.External.TVDB = "tt0318871", 73752
+	parts, err := s.animeParts(ctx, animeKey{"tv", "35935", 1}, item)
+	if err != nil || len(parts) != 1 || parts[0] != (animePart{2474, 1, 25, 0}) {
+		t.Fatalf("expected 1997 edition 2474/s1–s25, got %v (%v)", parts, err)
+	}
+	first, err := s.animeOptions(ctx, parts, 1, 0, false)
+	if err != nil || len(first.Voices) == 0 {
+		t.Fatal("no voices available")
+	}
+	// The fifth translation originally ended at E8, although the shared
+	// playlist listed files up to E25. Never play a substitute voice.
+	for _, track := range s.animePlaylist(ctx, 2474, 0, false).Translations {
+		if track.Subs || track.Count < 1 {
+			continue
+		}
+		for n := 1; n <= 25; n++ {
+			o, err := s.animeOptions(ctx, parts, n, track.Value, false)
+			if n > track.Count {
+				if err == nil {
+					t.Fatalf("accepted absent S01E%02d in voice %d", n, track.Value)
+				}
+			} else if err != nil || o.TID != track.Value || len(o.Qualities) == 0 {
+				t.Fatalf("missing S01E%02d in voice %d", n, track.Value)
+			}
+		}
+		t.Logf("2474/s1–s%d confirmed in voice %d", track.Count, track.Value)
+	}
+	if _, err := s.animeOptions(ctx, parts, 26, 0, false); err == nil {
+		t.Fatal("episode 26 must not exist")
 	}
 }

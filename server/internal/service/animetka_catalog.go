@@ -102,6 +102,11 @@ func (s *Server) animeJSON(ctx context.Context, target string, refresh bool, out
 			return nil
 		}
 		defer resp.Body.Close()
+		// Cache only a definitive missing IMDb link. A timeout or upstream
+		// failure must not silently change which catalogue record is used.
+		if resp.StatusCode == http.StatusNotFound && req.URL.Host == "api.ani.zip" && req.URL.Query().Has("imdb_id") {
+			return []byte("null")
+		}
 		if resp.StatusCode != 200 {
 			return nil
 		}
@@ -124,6 +129,7 @@ type animeTitle struct {
 	Genres        []struct{ ID int }
 	External      struct {
 		IMDb string `json:"imdb_id"`
+		TVDB int    `json:"tvdb_id"`
 	} `json:"external_ids"`
 	Seasons []animeSeason
 }
@@ -164,7 +170,8 @@ func (s *Server) animeTitle(ctx context.Context, k animeKey) (animeTitle, bool) 
 		}
 		return data
 	}, &t)
-	if !ok || strconv.Itoa(t.ID) != k.id || t.Language != "ja" || !animeIMDB.MatchString(t.External.IMDb) {
+	validID := animeIMDB.MatchString(t.External.IMDb) || (k.kind == "tv" && t.External.IMDb == "" && t.External.TVDB > 0)
+	if !ok || strconv.Itoa(t.ID) != k.id || t.Language != "ja" || !validID {
 		return t, false
 	}
 	for _, g := range t.Genres {
@@ -296,21 +303,11 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 	}
 	// The ani.zip MAL value is a candidate, not a Shikimori identifier.
 	// Independently check names, origin, year, type, count and episode coordinates.
-	var mapping animeMap
-	lookup := "imdb_id=" + t.External.IMDb
-	// The Naruto TV record lacks IMDb on ani.zip. Cross-check this exception
-	// against the TMDB record, original 2002 series and absolute episode order.
-	naruto := k.kind == "tv" && k.id == "46260" && t.External.IMDb == "tt0409591" && year == 2002
-	if naruto {
-		lookup = "mal_id=20"
-	}
-	if !s.animeJSON(ctx, "https://api.ani.zip/mappings?"+lookup, false, &mapping) {
-		return nil, errNoAnime
+	mapping, err := s.animeMapping(ctx, k, t)
+	if err != nil {
+		return nil, err
 	}
 	m := mapping.Mappings
-	if (m.IMDb != t.External.IMDb && !(naruto && m.IMDb == "" && m.MAL == 20)) || m.TMDB != k.id || m.MAL < 1 || strings.ToLower(m.Kind) != k.kind || mapping.Count < 1 {
-		return nil, errNoAnime
-	}
 	offset := 0
 	if k.kind == "tv" {
 		previous := make(map[int]bool)
@@ -335,7 +332,7 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 		// Long-running editions use continuous provider numbering. Season
 		// groupings differ across TVDB and TMDB, so verify *every* absolute
 		// number for the requested span and never count specials.
-		continuous := continuousEdition(k, m.MAL, year, naruto)
+		continuous := continuousEdition(k, m.MAL, year)
 		hits := 0
 		for n := 1; n <= count; n++ {
 			e, exists := mapping.Episodes[strconv.Itoa(offset+n)]
@@ -349,7 +346,7 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 				hits++
 				continue
 			}
-			if e.Season == 0 && e.Number == 0 {
+			if e.Season == 0 && e.Number == 0 && m.IMDb != "" && t.External.IMDb != "" {
 				continue
 			}
 			if e.Season != k.season || e.Number != n {
@@ -371,7 +368,7 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 		}
 		// Steins;Gate includes an extra OVA after the 24 TV episodes.
 		extraOVA := k.id == "42509" && m.MAL == 9253 && r.Count == 25 && mapping.Count == 24
-		if r.Count != mapping.Count && !extraOVA && !continuousEdition(k, m.MAL, year, naruto) {
+		if r.Count != mapping.Count && !extraOVA && !continuousEdition(k, m.MAL, year) {
 			continue
 		}
 		matches := animeName(r.Local) == animeName(name) || animeName(r.Title) == animeName(name)
@@ -392,8 +389,52 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 	return []animePart{{found, 1, count, offset}}, nil
 }
 
-func continuousEdition(k animeKey, mal, year int, naruto bool) bool {
-	return naruto || (k.id == "37854" && mal == 21 && year == 1999) || (k.id == "31910" && mal == 1735 && year == 2007)
+// Some TV records lack an IMDb link on ani.zip. Require both TMDB and
+// TVDB in that case, and never fall back after an explicit ID conflict.
+func (s *Server) animeMapping(ctx context.Context, k animeKey, t animeTitle) (*animeMap, error) {
+	const endpoint = "https://api.ani.zip/mappings?"
+	imdb, tvdb := t.External.IMDb, t.External.TVDB
+	// Older TMDB snapshots can lack tvdb_id. Only use verified pairs of
+	// TMDB and IMDb IDs for these two shows, never override a supplied ID.
+	if k.kind == "tv" && tvdb == 0 {
+		switch {
+		case k.id == "35935" && imdb == "tt0318871":
+			tvdb = 73752
+		case k.id == "46260" && imdb == "tt0409591":
+			tvdb = 78857
+		}
+	}
+	var mapping *animeMap
+	if imdb != "" && !s.animeJSON(ctx, endpoint+"imdb_id="+imdb, false, &mapping) {
+		return nil, errNoAnime
+	}
+	fallback := mapping == nil
+	if fallback {
+		if k.kind != "tv" || tvdb <= 0 {
+			return nil, errNoAnime
+		}
+		if !s.animeJSON(ctx, endpoint+"themoviedb_id="+k.id, false, &mapping) || mapping == nil {
+			return nil, errNoAnime
+		}
+	}
+	m := mapping.Mappings
+	if m.TMDB != k.id || m.MAL < 1 || strings.ToLower(m.Kind) != k.kind || mapping.Count < 1 {
+		return nil, errNoAnime
+	}
+	if imdb != "" && m.IMDb != "" && imdb != m.IMDb {
+		return nil, errNoAnime
+	}
+	if k.kind == "tv" && tvdb > 0 && m.TVDB > 0 && tvdb != m.TVDB {
+		return nil, errNoAnime
+	}
+	if (fallback || imdb == "" || m.IMDb == "") && (k.kind != "tv" || tvdb <= 0 || m.TVDB != tvdb) {
+		return nil, errNoAnime
+	}
+	return mapping, nil
+}
+
+func continuousEdition(k animeKey, mal, year int) bool {
+	return (k.id == "46260" && mal == 20 && year == 2002) || (k.id == "37854" && mal == 21 && year == 1999) || (k.id == "31910" && mal == 1735 && year == 2007)
 }
 
 func (s *Server) animeSearch(ctx context.Context, name string) []animeMaterial {

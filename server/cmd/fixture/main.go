@@ -32,6 +32,15 @@ func (t fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		body := `{}`
 		if r.URL.Path == "/3/tv/209867" {
 			body = `{"id":209867,"name":"Провожающая в последний путь Фрирен","original_name":"葬送のフリーレン","original_language":"ja","first_air_date":"2023-09-29","genres":[{"id":16}],"external_ids":{"imdb_id":"tt22248376"},"seasons":[{"season_number":1,"episode_count":28},{"season_number":2,"episode_count":10}]}`
+		} else if r.URL.Path == "/3/tv/35935" {
+			body = `{"id":35935,"name":"Берсерк","original_name":"剣風伝奇ベルセルク","original_language":"ja","first_air_date":"1997-10-08","genres":[{"id":16}],"external_ids":{"imdb_id":"tt0318871","tvdb_id":73752},"seasons":[{"season_number":1,"episode_count":25}]}`
+		} else if r.URL.Path == "/3/tv/35935/season/1" {
+			episodes := make([]map[string]int, 25)
+			for i := range episodes {
+				episodes[i] = map[string]int{"episode_number": i + 1}
+			}
+			data, _ := json.Marshal(map[string]any{"episodes": episodes})
+			body = string(data)
 		} else if r.URL.Path == "/3/tv/95479" {
 			body = `{"id":95479,"name":"Магическая битва","original_name":"呪術廻戦","original_language":"ja","first_air_date":"2020-10-03","genres":[{"id":16}],"external_ids":{"imdb_id":"tt12343534"},"seasons":[{"season_number":1,"episode_count":24}]}`
 		} else if r.URL.Path == "/3/movie/372058" {

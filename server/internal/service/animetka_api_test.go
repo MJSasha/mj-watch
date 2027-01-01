@@ -38,7 +38,10 @@ const animeFixturePlaylist = `{
 	]
 }`
 
-type animeAPIData struct{ title, mapping, candidates string }
+type animeAPIData struct {
+	title, mapping, candidates string
+	imdbFailure                int
+}
 
 type animeAPIFixture struct {
 	server *Server
@@ -81,8 +84,15 @@ func newAnimeAPIFixture(t *testing.T, data animeAPIData) animeAPIFixture {
 			return animeTestResponse(200, nil, data.title)
 		case "api.ani.zip/mappings":
 			checkUpstream(r, "")
-			if r.URL.Query().Get("imdb_id") != "tt7654321" {
-				t.Error("ani.zip lookup did not use the TMDB title's IMDb ID")
+			switch r.URL.RawQuery {
+			case "imdb_id=tt7654321":
+				if data.imdbFailure != 0 {
+					return animeTestResponse(data.imdbFailure, nil, "{}")
+				}
+			case "themoviedb_id=424242":
+				f.calls["byTMDB"]++
+			default:
+				t.Error("unexpected mapping lookup")
 			}
 			return animeTestResponse(200, nil, data.mapping)
 		}
@@ -143,7 +153,7 @@ func (f animeAPIFixture) request(t *testing.T, method, path, token string, statu
 }
 
 func TestAnimetkaAPIPlaybackSelectionAndPrivacy(t *testing.T) {
-	f := newAnimeAPIFixture(t, animeAPIData{animeFixtureTitle, animeFixtureMap, "[" + animeFixtureMaterial + "]"})
+	f := newAnimeAPIFixture(t, animeAPIData{title: animeFixtureTitle, mapping: animeFixtureMap, candidates: "[" + animeFixtureMaterial + "]"})
 	f.request(t, "GET", animeFixtureSource, "", http.StatusUnauthorized, nil)
 	if len(f.calls) != 0 {
 		t.Fatal("unauthenticated source request reached upstream")
@@ -238,7 +248,7 @@ func TestAnimetkaAPIRejectsConflictingOrAmbiguousBindings(t *testing.T) {
 			if test.extraCandidate {
 				material += "," + strings.Replace(animeFixtureMaterial, `"animetka_id":7070`, `"animetka_id":7071`, 1)
 			}
-			f := newAnimeAPIFixture(t, animeAPIData{title, mapping, "[" + material + "]"})
+			f := newAnimeAPIFixture(t, animeAPIData{title: title, mapping: mapping, candidates: "[" + material + "]"})
 			for _, method := range []string{"GET", "POST"} {
 				var response struct{ Code string }
 				f.request(t, method, animeFixtureSource, f.token, http.StatusNotFound, &response)
@@ -286,5 +296,37 @@ func TestAnimeMovieTranslationsWithoutEpisodeCounts(t *testing.T) {
 	}
 	if _, ok := p.options(2, 1); ok {
 		t.Fatal("invented a second episode")
+	}
+}
+
+func TestAnimeTVDBFallback(t *testing.T) {
+	title := strings.Replace(animeFixtureTitle, `"imdb_id":"tt7654321"`, `"imdb_id":"tt7654321","tvdb_id":5151`, 1)
+	mapping := strings.Replace(animeFixtureMap, `"imdb_id":"tt7654321"`, `"imdb_id":null,"thetvdb_id":5151`, 1)
+	for _, tc := range []struct {
+		name, title, mapping   string
+		status, want, fallback int
+	}{
+		{"missing IMDb link", title, mapping, 404, 200, 1},
+		{"IMDb absent in title", strings.Replace(title, `"tt7654321"`, "null", 1), mapping, 0, 200, 1},
+		{"no secondary ID", animeFixtureTitle, mapping, 404, 404, 0},
+		{"different TVDB", title, strings.Replace(mapping, "5151", "5252", 1), 404, 404, 1},
+		{"different TMDB", title, strings.Replace(mapping, "424242", "424244", 1), 404, 404, 1},
+		{"different IMDb", title, strings.Replace(mapping, "null", `"tt7654322"`, 1), 404, 404, 1},
+		{"conflicting primary result", title, strings.Replace(animeFixtureMap, "tt7654321", "tt7654322", 1), 0, 404, 0},
+		{"lookup offline", title, mapping, 503, 404, 0},
+		{"gap in episode coordinates", title, strings.Replace(mapping, `"seasonNumber":2,"episodeNumber":1`, `"seasonNumber":0,"episodeNumber":0`, 1), 404, 404, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := animeAPIData{title: tc.title, mapping: tc.mapping, candidates: "[" + animeFixtureMaterial + "]", imdbFailure: tc.status}
+			f := newAnimeAPIFixture(t, data)
+			f.request(t, "GET", animeFixtureSource, f.token, tc.want, nil)
+			f.request(t, "POST", animeFixtureSource, f.token, tc.want, nil)
+			if f.calls["byTMDB"] != tc.fallback || (tc.want != 200 && f.calls["/api/anime/playlist"] > 0) {
+				t.Fatalf("unexpected provider lookups %v", f.calls)
+			}
+			if tc.status == 404 && f.calls["api.ani.zip"] != 1+tc.fallback {
+				t.Error("failed IMDb lookup repeated across preview and playback")
+			}
+		})
 	}
 }

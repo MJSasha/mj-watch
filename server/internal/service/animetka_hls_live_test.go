@@ -26,6 +26,7 @@ func TestAnimeHLSLive(t *testing.T) {
 		{2778, 3560, false}, {2778, 2821, true},
 		{23775, 963, true}, {23775, 3861, false},
 		{2860, 0, false}, {155, 0, false},
+		{2474, 3296, true}, {2474, 757, false},
 	} {
 		t.Run(fmt.Sprintf("material_%d_voice_%d", sample.material, sample.tid), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
