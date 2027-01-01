@@ -745,11 +745,11 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     internal val isAutomaticPreparation get() = automaticPlayback != null
 
     private data class AnimeLookup(val config: Config, val route: String)
-    private val animeCache = object : LinkedHashMap<AnimeLookup, Pair<Long, AnimeSource?>>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AnimeLookup, Pair<Long, AnimeSource?>>?) = size > 24
+    private val animeCache = object : LinkedHashMap<AnimeLookup, Pair<Long, List<AnimeSource>?>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AnimeLookup, Pair<Long, List<AnimeSource>?>>?) = size > 24
     }
 
-    private val animeLookups = mutableMapOf<AnimeLookup, Deferred<AnimeSource?>>()
+    private val animeLookups = mutableMapOf<AnimeLookup, Deferred<List<AnimeSource>?>>()
 
     internal suspend fun animeSource(item: Metadata, season: Int = 1, episode: Int = 1): AnimeSource? {
         val c = state.value.config
@@ -757,7 +757,21 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             episode !in 1..9999 || !item.id.matches(Regex("tmdb:(tv|movie):[1-9][0-9]{0,9}"))) return null
         val title = AnimeSeason(item.id, season)
         if (title.movie && (season != 1 || episode != 1)) return null
-        val key = AnimeLookup(c, title.route(episode))
+        return animeLookup(c, title.route(episode)) { listOf(animeSource(title, episode)) }?.singleOrNull()
+    }
+
+    internal suspend fun animeSeasons(item: Metadata, resumes: Map<Int, Progress>): List<AnimeSource>? {
+        val c = state.value.config
+        if (!c.historyEnabled || !item.canCheckAnimetka() || item.kind != "tv" ||
+            !item.id.matches(Regex("tmdb:tv:[1-9][0-9]{0,9}"))) return null
+        val route = animeSeasonsRoute(item.id, resumes)
+        return animeLookup(c, route, item.id) { authorized(route).animeSeasonSources() }
+    }
+
+    private suspend fun animeLookup(
+        c: Config, route: String, titleId: String? = null, load: suspend ManagedApi.() -> List<AnimeSource>,
+    ): List<AnimeSource>? {
+        val key = AnimeLookup(c, route)
         // A tap removes the details composable. Keep its in-flight lookup alive
         // for quick play, coalescing the menu, tab and hero requests.
         val lookup = synchronized(animeCache) {
@@ -765,12 +779,17 @@ class WatchModel(app:Application): AndroidViewModel(app) {
             animeLookups.getOrPut(key) {
                 viewModelScope.async(Dispatchers.IO) {
                     val result = try {
-                        ManagedApi(c, secrets).animeSource(title, episode)
+                        ManagedApi(c, secrets).load()
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     synchronized(animeCache) {
                         animeLookups.remove(key)
-                        val ttl = if (result == null) 5_000L else 120_000L
-                        animeCache[key] = (android.os.SystemClock.elapsedRealtime() + ttl) to result
+                        val ttl = if (result.isNullOrEmpty()) 5_000L else 120_000L
+                        val expires = android.os.SystemClock.elapsedRealtime() + ttl
+                        if (titleId != null) result?.forEach { row ->
+                            val episodeKey = AnimeLookup(c, AnimeSeason(titleId, row.season).route(row.episode))
+                            animeCache[episodeKey] = expires to listOf(row)
+                        }
+                        animeCache[key] = expires to result
                     }
                     result
                 }
@@ -779,8 +798,15 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         return lookup.await()
     }
 
-    internal fun playAnime(item: Metadata, source: AnimeSource, onTv: Boolean = false, fromDetailTab: Boolean = false) =
+    internal fun playAnime(item: Metadata, source: AnimeSource, onTv: Boolean = false, fromDetailTab: Boolean = false,
+        resume: Progress? = null) {
+        val season = AnimeSeason(item.id, source.season)
+        if (fromDetailTab && !season.movie) {
+            sourcePosition = resume?.takeIf { it.canResume && episodeNumber(it.path) == EpisodeNumber(source.season, source.episode) }
+                ?.let { SourcePosition(state.value.config.profileKey, season, source.episode, it.positionMs) }
+        }
         startAnime(item, source.season, source.episode, onTv, fromDetailTab)
+    }
 
     private fun startAnime(item: Metadata, season: Int, episode: Int, onTv: Boolean, fromDetailTab: Boolean) {
         val current = state.value

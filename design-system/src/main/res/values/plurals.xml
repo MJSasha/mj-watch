@@ -36,4 +36,10 @@
         <item quantity="many">%d озвучек</item>
         <item quantity="other">%d озвучек</item>
     </plurals>
+    <plurals name="anime_episode_count">
+        <item quantity="one">%d серия</item>
+        <item quantity="few">%d серии</item>
+        <item quantity="many">%d серий</item>
+        <item quantity="other">%d серии</item>
+    </plurals>
 </resources>

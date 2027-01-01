@@ -70,12 +70,12 @@ class AnimePlaybackTest {
     private fun activity() = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
         .filterIsInstance<PlaybackActivity>().firstOrNull()
 
-    private fun playing(id: String): Player {
+    private fun playing(id: String, season: Int = 1): Player {
         var video: Player? = null
         ui.waitUntil(55_000) {
             ui.runOnUiThread {
                 val current = activity() ?: return@runOnUiThread false
-                check(current.intent.getStringExtra("releaseId") == "animetka:$id:1")
+                check(current.intent.getStringExtra("releaseId") == "animetka:$id:$season")
                 video = PlaybackActivity::class.java.getDeclaredField("player").apply { isAccessible = true }.get(current) as? Player
                 current.firstFrameSeen && video?.playbackState == Player.STATE_READY
             }
@@ -147,6 +147,87 @@ class AnimePlaybackTest {
         val retried = playing(id)
         Assert.assertTrue(ui.runOnUiThread { retried.currentPosition >= 50_000 })
         ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+    }
+
+    private fun openSources(id: String, title: String) {
+        ui.runOnIdle { model.metadata(Metadata(id, title, null, null, "tv", animation = true, originalLanguage = "ja")) }
+        val tab = hasTestTag("detail-tab-releases") or hasTestTag("detail-sources")
+        ui.waitUntil(15_000) { ui.onAllNodes(tab).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(tab).performClick()
+    }
+
+    private fun chooseFrierenSeasonTwo(remote: Boolean) {
+        openSources("tmdb:tv:209867", "Провожающая в последний путь Фрирен")
+        val second = hasTestTag("external-source-animetka") and hasText("Animetka · Сезон 2")
+        ui.waitUntil(8_000) { ui.onAllNodesWithTag("release-list").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("release-list").performScrollToIndex(1)
+        ui.waitUntil(30_000) { ui.onAllNodes(second).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("release-list").performScrollToNode(second)
+        ui.onNode(second).performClick().assertIsSelected()
+        ui.onNodeWithTag("source-continue").assertTextEquals("Смотреть сезон 2")
+        shot("frieren-season-2")
+        ui.onNodeWithTag(if (remote) "source-continue-tv" else "source-continue").performClick()
+    }
+
+    @Test fun selectedSeasonStartsAndResumes() {
+        val id = "tmdb:tv:209867"
+        chooseFrierenSeasonTwo(false)
+        val player = playing(id, 2)
+        ui.runOnUiThread {
+            Assert.assertEquals(1, activity()?.intent?.getIntExtra("fileId", 0))
+            player.pause()
+            player.seekTo(39_000)
+        }
+        ui.waitUntil(25_000) { ui.runOnUiThread { player.currentPosition >= 38_000 && player.playbackState == Player.STATE_READY } }
+        shot("frieren-s2e1")
+        ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+        ui.waitUntil(15_000) { model.state.value.page == "detail" && model.progress.value.any {
+            it.releaseId == "animetka:$id:2" && it.fileId == 1 && it.positionMs >= 38_000
+        } }
+        ui.waitUntil(15_000) { ui.onAllNodesWithText("Смотреть сезон 2").fetchSemanticsNodes().isNotEmpty() }
+        shot("frieren-return")
+        ui.onNodeWithTag("source-continue").performClick()
+        val resumed = playing(id, 2)
+        Assert.assertTrue(ui.runOnUiThread { resumed.currentPosition >= 38_000 })
+        ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+    }
+
+    @Test fun mashleCrossesPartWithoutChangingSeason() {
+        val id = "tmdb:tv:204832"
+        ui.runOnIdle { model.metadata(Metadata(id, "Магия и мускулы", null, null, "tv", animation = true, originalLanguage = "ja")) }
+        ui.waitUntil(15_000) { ui.onAllNodesWithTag("episode-menu-1").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("detail-episode-grid").performScrollToNode(hasTestTag("episode-menu-12"))
+        ui.onNodeWithTag("episode-menu-12").performClick()
+        ui.waitUntil(25_000) { ui.onAllNodesWithText("Онлайн и раздачи").fetchSemanticsNodes().isNotEmpty() }
+        shot("mashle-menu-12")
+        ui.onNodeWithTag("episode-sources").performClick()
+        ui.waitUntil(15_000) { ui.onAllNodesWithTag("external-source-animetka").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("external-source-animetka").performClick().assertIsSelected()
+        ui.onNodeWithText("24 серии").assertIsDisplayed()
+        ui.onNodeWithTag("source-continue").assertTextEquals("Смотреть")
+        shot("mashle-source-12")
+        ui.onNodeWithTag("source-continue").performClick()
+        val player = playing(id)
+        fun verify(n: Int) {
+            ui.waitUntil(50_000) { ui.runOnUiThread {
+                activity()?.intent?.getStringExtra("contentKey") == "animetka:$id:1|$n" &&
+                    activity()?.firstFrameSeen == true && player.isPlaying && player.currentPosition > 3_000
+            } }
+            shot("mashle-s1e$n")
+        }
+        verify(12)
+        device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("(?i)got it|понятно"))), 2_000)?.click()
+        if (ui.onAllNodesWithTag("player-next-episode").fetchSemanticsNodes().isEmpty())
+            device.click(device.displayWidth / 2, device.displayHeight / 2)
+        ui.waitUntil(5_000) { ui.onAllNodesWithTag("player-next-episode").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("player-next-episode").performClick()
+        verify(13)
+        ui.runOnUiThread { PlaybackActivity.stopActivePlayback() }
+        ui.waitUntil(15_000) { model.state.value.page == "detail" && model.progress.value.any {
+            it.releaseId == "animetka:$id:1" && it.fileId == 13 && it.positionMs > 0
+        } }
+        Assert.assertEquals(1, libraryTitles(model.library.value, emptyMap()).count { it.key == id })
+        shot("mashle-history")
     }
 
     @Test fun berserk1997ManualSource() {
@@ -232,10 +313,12 @@ class AnimePlaybackTest {
         }
         ui.runOnIdle { RemotePlaybackService.connect(context, tv.id, tv.name, api.config.profileKey) }
         ui.waitUntil(20_000) { RemotePlaybackService.state.value.canLaunch }
-        launch("tmdb:tv:209867", "Провожающая в последний путь Фрирен", true)
+        val season = if (InstrumentationRegistry.getArguments().getString("seasonTwo") == "true") 2 else 1
+        if (season == 2) chooseFrierenSeasonTwo(true)
+        else launch("tmdb:tv:209867", "Провожающая в последний путь Фрирен", true)
         fun video() = RemotePlaybackService.state.value.target?.video
         ui.waitUntil(50_000) { video()?.let { it.status == "playing" && it.episode == 1 && it.nextEpisode } == true }
-        check(video()?.releaseId == "animetka:tmdb:tv:209867:1")
+        check(video()?.releaseId == "animetka:tmdb:tv:209867:$season")
         shot("remote")
         val controls = checkNotNull(RemotePlaybackService.mediaController()).transportControls
         controls.pause()

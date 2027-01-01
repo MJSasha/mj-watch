@@ -96,6 +96,8 @@
     <string name="watch_quality">"Качество"</string>
     <string name="watch_season">"Сезон"</string>
     <string name="watch_all_seasons">"Все сезоны"</string>
+    <string name="watch_anime_season">Animetka · Сезон %1$d</string>
+    <string name="watch_play_season">Смотреть сезон %1$d</string>
     <string name="watch_season_1">"Сезон %1$s"</string>
     <string name="watch_voice_tracks">"Озвучка"</string>
     <string name="watch_any_voice_track">"Любая озвучка"</string>

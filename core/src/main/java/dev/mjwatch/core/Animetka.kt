@@ -9,7 +9,33 @@ fun Metadata.canCheckAnimetka(): Boolean = when (kind) {
     else -> false
 }
 
-data class AnimeSource(val season: Int, val episode: Int, val voices: Int, val quality: Int, val qualities: List<Int>)
+data class AnimeSource(
+    val season: Int, val episode: Int, val voices: Int, val quality: Int, val qualities: List<Int>,
+    val episodeCount: Int? = null,
+) {
+    fun matches(seasonFilter: Int?, qualityFilter: String) =
+        (seasonFilter == null || seasonFilter == season) &&
+            (qualityFilter == "Все" || qualities.any { "${it}p" == qualityFilter })
+}
+
+/** The last action in each season decides whether it can be resumed. */
+fun seasonResumes(progress: List<Progress>): Map<Int, Progress> = progress.asSequence()
+    .filter { it.completed || it.positionMs > 0 }
+    .mapNotNull { row ->
+        val number = episodeNumber(row.path)
+        val season = number.season ?: return@mapNotNull null
+        if (season !in 1..99 || (number.episode ?: 0) !in 1..9999) return@mapNotNull null
+        season to row
+    }.sortedByDescending { it.second.updatedAt }.distinctBy { it.first }
+    .filter { it.second.canResume }.toMap()
+
+fun animeSeasonsRoute(id: String, resumes: Map<Int, Progress>): String {
+    require(id.matches(Regex("tmdb:tv:[1-9][0-9]{0,9}")))
+    val query = resumes.toSortedMap().entries.joinToString(",") { (season, row) ->
+        "$season.${requireNotNull(episodeNumber(row.path).episode)}"
+    }
+    return "anime/tv/${id.substringAfterLast(':')}/seasons" + if (query.isEmpty()) "" else "?resume=$query"
+}
 data class AnimeVoice(
     val id: Int, val name: String, val qualities: List<Int>,
     val openingStartMs: Long? = null, val openingEndMs: Long? = null,
@@ -70,10 +96,21 @@ private fun JSONObject.qualities(): List<Int> {
 
 suspend fun ManagedApi.animeSource(season: AnimeSeason, episode: Int): AnimeSource {
     val result = authorized(season.route(episode))
-    val qualities = result.qualities()
-    require(result.getInt("season") == season.season && result.getInt("episode") == episode)
-    return AnimeSource(season.season, episode, result.getInt("voices"), result.getInt("quality"), qualities)
-        .also { require(it.voices > 0 && it.quality in qualities) }
+    return result.animeSourceRow().also { require(it.season == season.season && it.episode == episode) }
+}
+
+private fun JSONObject.animeSourceRow(): AnimeSource {
+    val count = if (has("episodeCount")) getInt("episodeCount").also { require(it in 1..9999) } else null
+    return AnimeSource(getInt("season"), getInt("episode"), getInt("voices"), getInt("quality"), qualities(), count)
+        .also { require(it.season in 1..99 && it.episode in 1..9999 && it.voices > 0 && it.quality in it.qualities) }
+}
+
+fun JSONObject.animeSeasonSources(): List<AnimeSource> {
+    val rows = getJSONArray("sources")
+    require(rows.length() <= 99)
+    return List(rows.length()) { rows.getJSONObject(it).animeSourceRow() }
+        .also { list -> require(list.all { it.episodeCount != null } && list.distinctBy { it.season }.size == list.size) }
+        .sortedBy { it.season }
 }
 
 suspend fun ManagedApi.animeOptions(

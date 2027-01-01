@@ -133,6 +133,15 @@ private fun DetailContent(
     val sourceEpisode = saved?.let { episodeNumber(it.path) }?.takeIf { it.season != null && it.episode != null }
     val anime = rememberAnimeSource(model, metadata.takeUnless { offlineOnly }, s.config,
         sourceEpisode?.season ?: 1, sourceEpisode?.episode ?: 1)
+    val resumes = remember(titleProgress) { seasonResumes(titleProgress) }
+    // Keep quick play and episode menus cheap. Expand to all seasons only on the sources tab.
+    var seasons by remember(id, s.config, resumes) { mutableStateOf<List<AnimeSource>?>(null) }
+    LaunchedEffect(id, s.config, resumes, tab) {
+        if (tab == releasesTab && !offlineOnly && !s.config.demo && series != null) {
+            seasons = model.animeSeasons(series, resumes)
+        }
+    }
+    val sources = seasons ?: listOfNotNull(anime)
     val completedEpisode = latest?.takeIf { it.completed && (showEpisodes ||
         (metadata == null && episodeNumber(it.path).episode != null)) }
     val movieDownloads = if (!tv && series == null) {
@@ -184,7 +193,7 @@ private fun DetailContent(
                         else -> "detail-tab-about"
                     }
                 }, displayLabel={ label ->
-                    if (label == releasesTab && anime != null) appText(R.string.watch_sources) else label
+                    if (label == releasesTab && sources.isNotEmpty()) appText(R.string.watch_sources) else label
                 }) { next -> if (next != tab) { focusTab = tv; selectedTab = next } }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color=palette.onSurface.copy(alpha=.15f))
@@ -210,7 +219,7 @@ private fun DetailContent(
                     onFocusPlaced={restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header,
                     jumpToDownloads=jumpToDownloads,onDownloadControlsShown={jumpToDownloads=false})
-                tab == releasesTab -> DetailSources(s,model,tv,inset,header,anime)
+                tab == releasesTab -> DetailSources(s,model,tv,inset,header,sources,resumes)
                 tab == castTab && castTitle != null -> TitleCast(castTitle,s.config,model,tv,inset,header)
                 else -> LazyColumn(
                     Modifier.fillMaxSize().then(if(tv) Modifier.focusRestorer() else Modifier).testTag("detail-about"),
@@ -610,9 +619,9 @@ private fun DetailTabs(labels:List<String>,current:String,focus:FocusRequester,t
 
 @Composable
 private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: Dp, header: @Composable () -> Unit,
-    animeSource: AnimeSource?) {
+    animeSources: List<AnimeSource>, resumes: Map<Int, Progress>) {
     val m=s.selectedMetadata
-    val release=s.selected
+    val release=s.selected?.takeUnless { AnimeSeason.parse(it.id) != null }
     val searchKey=m?.let { listOf(it.id,it.title,it.year,it.originalTitle) } to s.config
     var result by remember(searchKey) { mutableStateOf<SearchResult?>(null) }
     var retry by remember(searchKey) { mutableIntStateOf(0) }
@@ -660,7 +669,7 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
         retry++
         Unit
     }
-    val showStatus = !more && (error.isNotEmpty() || animeSource == null && candidates.isNullOrEmpty())
+    val showStatus = !more && (error.isNotEmpty() || animeSources.isEmpty() && candidates.isNullOrEmpty())
     val status: (@Composable () -> Unit)? = if (!showStatus) null else {{
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)) {
             when {
@@ -680,5 +689,5 @@ private fun DetailSources(s: WatchState, model: WatchModel, tv: Boolean, inset: 
             loadingNext=true
             page++
         }
-    },onRetrySearch=retrySearch,searchPending=searching,animeSource=animeSource)
+    },onRetrySearch=retrySearch,searchPending=searching,animeSources=animeSources,resumes=resumes)
 }

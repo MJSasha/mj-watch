@@ -628,7 +628,7 @@ typealias WatchStartup = @Composable (
                                     "history"->LibraryScreen(state,currentLibrary,model,tv,!railFocused,
                                         tab=LibrarySection.History)
                                     "detail"->DetailScreen(state.copy(page=page),library,progress,model,tv,menuFocus=nestedMenuFocus, tvHeader=if(showTvHeader) tvHeader else null)
-                                    "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus,animeSource=releaseAnime)
+                                    "releases"->ReleasesScreen(state,model,tv,menuFocus=nestedMenuFocus,animeSources=listOfNotNull(releaseAnime))
                                     "files"->FilesScreen(state,model,tv,indexedFiles,selectingEpisodes,handingOff,awaitingRemote)
                                     "preparing"->Unit
                                     else->if(librarySection!=null) BoundedPane(!tv, maxWidth = if (librarySection == LibrarySection.WatchLater) 1200.dp else 640.dp) {
@@ -664,7 +664,7 @@ typealias WatchStartup = @Composable (
                                 dragHandle={BottomSheetDefaults.DragHandle()},
                             ) {
                                 Box(Modifier.fillMaxWidth().fillMaxHeight(if(LocalConfiguration.current.fontScale>=1.5f) 1f else .88f).navigationBarsPadding().padding(horizontal=20.dp)) {
-                                    ReleasesScreen(state,model,false,animeSource=releaseAnime)
+                                    ReleasesScreen(state,model,false,animeSources=listOfNotNull(releaseAnime))
                                 }
                             }
                         }
@@ -1422,7 +1422,6 @@ private class ReleaseOptions(
 private data class ReleaseListFilters(val criteria:ReleaseFilter,val source:String?,val hasSeeders:Boolean)
 private data class VisibleReleaseList(val options:ReleaseOptions,val filters:ReleaseListFilters,val releases:List<Release>)
 
-private const val AnimeSourceKey = "external-source-animetka"
 
 @Composable internal fun ReleasesScreen(
     s:WatchState,model:WatchModel,tv:Boolean,
@@ -1433,7 +1432,8 @@ private const val AnimeSourceKey = "external-source-animetka"
     onRetrySearch:()->Unit=model::retryReleaseSearch,
     menuFocus:FocusRequester=FocusRequester.Default,
     searchPending:Boolean=s.busy,
-    animeSource:AnimeSource?=null,
+    animeSources:List<AnimeSource> = emptyList(),
+    resumes:Map<Int, Progress> = emptyMap(),
 ) {
     val remote by model.remote.collectAsStateWithLifecycle()
     val preferences=LocalContext.current.getSharedPreferences("playback-preferences",0)
@@ -1443,8 +1443,10 @@ private const val AnimeSourceKey = "external-source-animetka"
     var selectedId by rememberSaveable {mutableStateOf(s.selected?.id)}
     var source by rememberSaveable {mutableStateOf<String?>(null)}
     var hasSeeders by rememberSaveable {mutableStateOf(false)}
-    var season by rememberSaveable(rawSearch) {mutableStateOf(s.releaseSeason.takeUnless {rawSearch})}
-    val playbackSeason=season ?: s.releaseSeason.takeIf {rawSearch}
+    val requestedEpisode = if (!s.episodeDownload && s.releaseSeason != null && s.releaseEpisode != null)
+        EpisodeNumber(s.releaseSeason, s.releaseEpisode) else null
+    var season by rememberSaveable(rawSearch) {mutableStateOf(s.releaseSeason.takeUnless {rawSearch || requestedEpisode != null})}
+    val playbackSeason=requestedEpisode?.season ?: season ?: s.releaseSeason.takeIf {rawSearch}
     var voice by rememberSaveable {mutableStateOf<String?>(null)}
     var filters by remember {mutableStateOf(false)}
     val filterButtonFocus=remember {FocusRequester()}
@@ -1463,7 +1465,7 @@ private const val AnimeSourceKey = "external-source-animetka"
     val releaseScroll=rememberLazyListState()
     val movie=s.selectedMetadata?.takeIf {it.kind=="movie"&&!s.config.demo&&!rawSearch}
     val series=s.selectedMetadata?.takeIf {it.kind=="tv"&&!s.config.demo&&!rawSearch}
-    val selectedFallback=s.selected.takeIf {s.nextReleaseCursor==null&&!rawSearch}
+    val selectedFallback=s.selected?.takeIf { s.nextReleaseCursor == null && !rawSearch && AnimeSeason.parse(it.id) == null }
     val indexedOptions=backgroundValue(s.results,selectedFallback,movie,series,strictSearch) {
         val matcher=movie?.let {MovieReleaseMatcher(it,strictSearch)}
         val candidates=if(selectedFallback==null || s.results.any {it.id==selectedFallback.id}) s.results
@@ -1483,25 +1485,30 @@ private const val AnimeSourceKey = "external-source-animetka"
     val requireSeeders=hasSeeders
     val currentFilters=ReleaseListFilters(criteria,selectedSource,requireSeeders)
     val animetkaLabel = appText(R.string.watch_animetka)
-    val online = animeSource?.takeIf { !s.episodeDownload && s.selectedMetadata != null && (s.episodeTargetId == null || remote.target?.video?.supportsAnime == true) }
-    val onlineQualities = online?.let { source ->
-        (source.qualities + source.quality).filter { it > 0 }.distinct().map { "${it}p" }
-    }.orEmpty()
-    val anime = online?.takeIf {
+    val online = animeSources.takeIf { !s.episodeDownload && s.selectedMetadata != null &&
+        (s.episodeTargetId == null || remote.target?.video?.supportsAnime == true) }.orEmpty()
+    val onlineQualities = online.flatMap { it.qualities }.distinct().map { "${it}p" }
+    val anime = online.filter {
         (selectedSource == null || selectedSource == animetkaLabel) && !requireSeeders && voice == null &&
-            (season == null || season == it.season) && (filter == "Все" || filter in onlineQualities)
+            it.matches(season, filter)
     }
-    val animeSelected = anime != null && (selectedId == null || selectedId == AnimeSourceKey)
-    fun playAnime(source: AnimeSource, onTv: Boolean = false) {
-        s.selectedMetadata?.let { model.playAnime(it, source, onTv = onTv, fromDetailTab = detailHeader != null) }
+    fun sourceKey(row: AnimeSource) = AnimeSeason(requireNotNull(s.selectedMetadata).id, row.season).releaseId
+    // A temporarily hidden selection survives filtering and incremental torrent results.
+    val selectedAnime = when {
+        selectedId == null -> anime.firstOrNull { it.season == resumes.keys.firstOrNull() } ?: anime.firstOrNull()
+        else -> anime.firstOrNull { sourceKey(it) == selectedId }
+    }
+    fun playAnime(row: AnimeSource, onTv: Boolean = false) {
+        s.selectedMetadata?.let { model.playAnime(it, row, onTv, detailHeader != null, resumes[row.season]) }
     }
     var displayed by remember(s.query,s.selectedMetadata?.id) {mutableStateOf<VisibleReleaseList?>(null)}
-    LaunchedEffect(indexedOptions,currentFilters,s.query,s.selectedMetadata?.id) {
+    LaunchedEffect(indexedOptions,currentFilters,s.query,s.selectedMetadata?.id,requestedEpisode) {
         val options=indexedOptions ?: return@LaunchedEffect
         val filtered=withContext(Dispatchers.Default) {options.rows.filter {row->
             ensureActive()
             val r=row.release
-            (criteria.quality=="Все"||row.quality==criteria.quality)&&
+            (requestedEpisode == null || releaseMayContainEpisode(r.title, requestedEpisode)) &&
+                (criteria.quality=="Все"||row.quality==criteria.quality)&&
                 (criteria.season==null||criteria.season in row.seasons||s.episodeDownload && row.seasons.isEmpty())&&
                 (criteria.voice==null||criteria.voice in row.voices)&&
                 (selectedSource==null||r.source==selectedSource)&&
@@ -1519,7 +1526,7 @@ private const val AnimeSourceKey = "external-source-animetka"
     LaunchedEffect(releases,anime,focusInitialRelease) {
         if(focusInitialRelease&&initialRelease==null) {
             initialRelease=s.selected?.id?.takeIf {id -> releases.any {it.id==id}}
-                ?: AnimeSourceKey.takeIf { anime != null } ?: releases.firstOrNull()?.id
+                ?: (selectedAnime ?: anime.firstOrNull())?.let(::sourceKey) ?: releases.firstOrNull()?.id
         }
     }
     val speedCheck = if (!s.config.demo) rememberReleaseSpeedCheck(model, s.config, s.query to s.selectedMetadata?.id,
@@ -1528,23 +1535,31 @@ private const val AnimeSourceKey = "external-source-animetka"
     val pageCursor=s.nextReleaseCursor.takeUnless {movie!=null&&individual.isEmpty()}
     LoadReleasePageOnScroll(releaseScroll,pageCursor,releases,
         !filtering&&!searchPending&&options===indexedOptions&&!s.loadingMore&&s.failures.isEmpty(),onLoadMore)
-    val seasons=options?.seasons.orEmpty()
+    val seasons = if (requestedEpisode != null) emptyList() else
+        (options?.seasons.orEmpty() + online.filter { s.selectedMetadata?.kind == "tv" }.map { it.season }).distinct().sorted()
     val voices=options?.voices.orEmpty()
     val sourceChoices=(listOf(appText(R.string.watch_all_sources))+options?.sources.orEmpty() +
-        listOfNotNull(animetkaLabel.takeIf { online != null })).distinct()
-    val sourceCount=allReleases.size+(if (anime != null) 1 else 0)
+        listOfNotNull(animetkaLabel.takeIf { online.isNotEmpty() })).distinct()
+    val sourceCount=allReleases.size + anime.size
     val activeFilters=listOf(filter!="Все",season!=null,voice!=null,source!=null,hasSeeders).count {it}
     fun resetFilters() {
         focusInitialRelease=false
         filter="Все";season=null;voice=null;source=null;hasSeeders=false
         releaseScroll.requestScrollToItem(if(detailHeader==null) 0 else 1)
     }
+    val compactSources = !tv && online.isNotEmpty() && s.selectedMetadata?.kind == "tv"
     if(filters) ReleaseFiltersDialog(tv,sourceCount.takeUnless {filtering},filterDialogFocus,onReset={resetFilters()},onDismiss={
         restoreFilterFocus=tv
         filters=false
     }) {
         ReleaseFilterChoices(appText(R.string.watch_quality),Icons.Outlined.HighQuality,listOf("Все")+(options?.qualities.orEmpty()+onlineQualities+filter).filterNot {it=="Все"}.distinct().sorted(),
             filter,tv,selectedFocus=filterDialogFocus) {filter=it}
+        if (compactSources && seasons.isNotEmpty()) {
+            val labels = seasons.associateBy { appText(R.string.watch_season_1, it) }
+            val all = appText(R.string.watch_all_seasons)
+            ReleaseFilterChoices(appText(R.string.watch_season), Icons.Outlined.List, listOf(all) + labels.keys,
+                labels.entries.firstOrNull { it.value == season }?.key ?: all, tv) { season = labels[it] }
+        }
         if(voices.isNotEmpty())ReleaseFilterChoices(appText(R.string.watch_voice_tracks),Icons.Outlined.RecordVoiceOver,listOf(appText(R.string.watch_any_voice_track))+voices,voice ?: appText(R.string.watch_any_voice_track),tv,hint=appText(R.string.watch_inferred_from_the_release_title_check_the)){voice=it.takeUnless {it==appText(R.string.watch_any_voice_track)}}
         ReleaseFilterChoices(appText(R.string.watch_source),Icons.Outlined.Storage,sourceChoices,source ?: sourceChoices.first(),tv){source=it.takeUnless {it==sourceChoices.first()}}
         SettingsGroup(tv) {
@@ -1552,11 +1567,26 @@ private const val AnimeSourceKey = "external-source-animetka"
         }
     }
     val waitingForFirstResults = displayed == null || searchPending && options?.rows.isNullOrEmpty()
+    val filterButton: @Composable () -> Unit = {
+        val label = if (activeFilters == 0) appText(R.string.watch_filters) else appText(R.string.watch_filters_1, activeFilters)
+        val open = { focusInitialRelease = false; filters = true }
+        if (compactSources) {
+            // Unlike the general action, this chip has no weighted text in the scrolling row.
+            Button(onClick = open, modifier = Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface), contentPadding = PaddingValues(horizontal = 14.dp)) {
+                Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        } else Action(label, tv, modifier = if (tv) Modifier.focusRequester(filterButtonFocus) else Modifier,
+            enabled = !waitingForFirstResults || online.isNotEmpty(), secondary = true, icon = Icons.Outlined.Tune, onClick = open)
+    }
     val header: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().testTag("release-filter-controls")) {
             if (!tv && detailHeader == null && LocalConfiguration.current.screenWidthDp < 840) {
                 Box(Modifier.padding(bottom = 12.dp)) {
-                    Heading(appText(if (online == null) R.string.watch_choose_a_release else R.string.watch_choose_source))
+                    Heading(appText(if (online.isEmpty()) R.string.watch_choose_a_release else R.string.watch_choose_source))
                 }
             }
             Row(
@@ -1564,16 +1594,21 @@ private const val AnimeSourceKey = "external-source-animetka"
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val quickQualities = listOf("Все", "1080p", "2160p", "720p", if (tv) "Не указано" else filter).distinct()
+                val quickQualities = if (compactSources) {
+                    val available = onlineQualities + options?.qualities.orEmpty()
+                    listOf("Все", "1080p", "2160p", "720p", filter).distinct()
+                        .filter { it == "Все" || it == filter || it in available }
+                } else listOf("Все", "1080p", "2160p", "720p", if (tv) "Не указано" else filter).distinct()
                 quickQualities.forEach { label ->
                     Pill(if (label == "2160p") "4K" else releaseFacetLabel(label), filter == label, tv) {
                         focusInitialRelease = false
                         filter = label
                     }
                 }
+                if (compactSources) filterButton()
             }
             AnimatedVisibility(
-                visible = seasons.isNotEmpty(),
+                visible = !compactSources && seasons.isNotEmpty(),
                 enter = expandVertically(tween(200), expandFrom = Alignment.Top) + fadeIn(tween(160)),
                 exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(130)),
             ) {
@@ -1587,20 +1622,22 @@ private const val AnimeSourceKey = "external-source-animetka"
                     }
                 }
             }
+            if (!compactSources || activeFilters > 0 || searchPending && detailHeader == null && anime.isEmpty())
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Action(
-                    if (activeFilters == 0) appText(R.string.watch_filters) else appText(R.string.watch_filters_1, activeFilters),
-                    tv, modifier = if (tv) Modifier.focusRequester(filterButtonFocus) else Modifier,
-                    enabled = !waitingForFirstResults || online != null, secondary = true, icon = Icons.Outlined.Tune,
-                ) { focusInitialRelease = false; filters = true }
-                if (searchPending && detailHeader == null && s.results.isEmpty() && anime == null) {
+                if (!compactSources) filterButton()
+                if (searchPending && detailHeader == null && s.results.isEmpty() && anime.isEmpty()) {
                     TextButton(onClick = model::back, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.watch_cancel)) }
                 } else if (activeFilters > 0) {
                     TextButton(onClick = { resetFilters() }, modifier = Modifier.tvFocusRing(tv)) { Text(appText(R.string.watch_clear_all)) }
                 }
             }
-            val badges = listOfNotNull(voice?.let(::releaseFacetLabel), source, appText(R.string.watch_has_seeders).takeIf { hasSeeders })
+            val badges = listOfNotNull(season?.takeIf { compactSources }?.let { appText(R.string.watch_season_1, it) },
+                voice?.let(::releaseFacetLabel), source, appText(R.string.watch_has_seeders).takeIf { hasSeeders })
+            if (requestedEpisode != null) {
+                Text(appText(R.string.watch_season_1_episode_2, requestedEpisode.season!!, requestedEpisode.episode!!),
+                    Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Box(Modifier.animateContentSize(tween(180))) {
                 if (badges.isNotEmpty()) {
                     FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1610,9 +1647,9 @@ private const val AnimeSourceKey = "external-source-animetka"
                 }
             }
             val status = when {
-                waitingForFirstResults && anime == null -> appText(R.string.watch_finding_releases)
-                filtering && anime == null -> appText(R.string.watch_applying_filters)
-                online != null -> appQuantityText(R.plurals.source_count, sourceCount, sourceCount)
+                waitingForFirstResults && anime.isEmpty() -> appText(R.string.watch_finding_releases)
+                filtering && anime.isEmpty() -> appText(R.string.watch_applying_filters)
+                online.isNotEmpty() -> appQuantityText(R.plurals.source_count, sourceCount, sourceCount)
                 else -> {
                     val count = appQuantityText(R.plurals.release_count, allReleases.size, allReleases.size)
                     if (tv) appText(R.string.watch_1_metadata_from_source, count) else count
@@ -1624,7 +1661,7 @@ private const val AnimeSourceKey = "external-source-animetka"
     }
     val scrollingHeader = !tv || detailHeader != null
     val directSeriesDownload = s.episodeDownload && s.releaseSeason != null
-    val showActions = !tv && (releases.isNotEmpty() || anime != null) && !directSeriesDownload
+    val showActions = !tv && (releases.isNotEmpty() || anime.isNotEmpty()) && !directSeriesDownload
     val navigationClearance = LocalFloatingNavigationClearance.current
     Column(Modifier.padding(bottom = navigationClearance)) {
         if (!scrollingHeader) Box(Modifier.padding(bottom = 12.dp)) { header() }
@@ -1636,11 +1673,13 @@ private const val AnimeSourceKey = "external-source-animetka"
         ) {
             if (detailHeader != null) item(key = "detail-header") { detailHeader() }
             if (scrollingHeader) item(key = "release-filters-header") { Box(Modifier.padding(horizontal = detailInset)) { header() } }
-            if (anime != null) item(key = AnimeSourceKey) {
+            items(anime, key = ::sourceKey) { row ->
                 Box(Modifier.padding(horizontal = detailInset)) {
-                    AnimeSourceCard(anime,tv,focusInitialRelease&&initialRelease==AnimeSourceKey,animeSelected,menuFocus) {
-                        selectedId=AnimeSourceKey
-                        if (tv) playAnime(anime)
+                    AnimeSourceCard(row, s.selectedMetadata?.kind == "tv", tv,
+                        focusInitialRelease && initialRelease == sourceKey(row), selectedAnime == row, menuFocus,
+                        onFocused = { selectedId = sourceKey(row) }) {
+                        selectedId = sourceKey(row)
+                        if (tv) playAnime(row)
                     }
                 }
             }
@@ -1680,7 +1719,7 @@ private const val AnimeSourceKey = "external-source-animetka"
             else if(s.more||pageCursor!=null||s.loadingMore) item(key=releasePageFooter(pageCursor)) {
                 Box(Modifier.padding(horizontal=detailInset)) {ReleasePageAction(s.copy(nextReleaseCursor=pageCursor),tv,onLoadMore,onRetrySearch)}
             }
-            else if(!filtering&&allReleases.isEmpty()&&(anime==null||s.failures.isNotEmpty())) item {Box(Modifier.padding(horizontal=detailInset)) {
+            else if(!filtering&&allReleases.isEmpty()&&(anime.isEmpty()||s.failures.isNotEmpty())) item {Box(Modifier.padding(horizontal=detailInset)) {
                 if(options?.rows.isNullOrEmpty()&&s.message.isNotBlank()&&s.selectedMetadata!=null) {
                     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text(s.message,modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
@@ -1698,7 +1737,6 @@ private const val AnimeSourceKey = "external-source-animetka"
             }}
         }
         val selected=if(filtering) null else releases.firstOrNull {it.id==selectedId}
-        val selectedAnime=anime.takeIf { animeSelected }
         AnimatedVisibility(
             visible = showActions,
             enter = expandVertically(tween(200), expandFrom = Alignment.Bottom) + fadeIn(tween(160)),
@@ -1729,7 +1767,9 @@ private const val AnimeSourceKey = "external-source-animetka"
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Action(appText(R.string.watch_watch), false, Modifier.weight(1f).testTag("source-continue"),
+                val label = if (selectedAnime != null && detailHeader != null && s.selectedMetadata?.kind == "tv")
+                    appText(R.string.watch_play_season, selectedAnime.season) else appText(R.string.watch_watch)
+                Action(label, false, Modifier.weight(1f).testTag("source-continue"),
                     enabled = selected != null || selectedAnime != null, icon = Icons.Outlined.PlayArrow) {
                     if (selectedAnime != null) playAnime(selectedAnime)
                     else selected?.let { model.playRelease(it, playbackSeason, fromDetailTab = detailHeader != null) }
@@ -1750,7 +1790,7 @@ private const val AnimeSourceKey = "external-source-animetka"
                         Icon(Icons.Outlined.Tv, appText(R.string.watch_watch_on_tv_1, target.name))
                     }
                 }
-                if (selectedAnime == null) FilledTonalIconButton(
+                if (selectedAnime == null || detailHeader != null && s.selectedMetadata?.kind == "tv") FilledTonalIconButton(
                     onClick = {
                         selected?.let { model.playRelease(it, playbackSeason, download = true, fromDetailTab = detailHeader != null) }
                     },

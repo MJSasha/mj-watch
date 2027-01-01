@@ -32,6 +32,19 @@ func (t fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		body := `{}`
 		if r.URL.Path == "/3/tv/209867" {
 			body = `{"id":209867,"name":"Провожающая в последний путь Фрирен","original_name":"葬送のフリーレン","original_language":"ja","first_air_date":"2023-09-29","genres":[{"id":16}],"external_ids":{"imdb_id":"tt22248376"},"seasons":[{"season_number":1,"episode_count":28},{"season_number":2,"episode_count":10}]}`
+		} else if r.URL.Path == "/3/tv/204832" {
+			body = `{"id":204832,"name":"Магия и мускулы","original_name":"マッシュル-MASHLE-","original_language":"ja","first_air_date":"2023-04-08","genres":[{"id":16}],"external_ids":{"imdb_id":"tt21209804","tvdb_id":421737},"seasons":[{"season_number":1,"episode_count":25,"air_date":"2023-04-08"}],"last_episode_to_air":{"season_number":1,"episode_number":24}}`
+		} else if r.URL.Path == "/3/tv/204832/season/1" {
+			dates := strings.Fields("2023-04-08 2023-04-15 2023-04-22 2023-04-29 2023-05-06 2023-05-13 2023-05-27 2023-06-03 2023-06-10 2023-06-17 2023-06-24 2023-07-01 " +
+				"2024-01-06 2024-01-13 2024-01-20 2024-01-27 2024-02-03 2024-02-17 2024-02-24 2024-03-02 2024-03-09 2024-03-16 2024-03-23 2024-03-30 2027-01-10")
+			episodes := make([]map[string]any, len(dates))
+			for i, date := range dates {
+				episodes[i] = map[string]any{"season_number": 1, "episode_number": i + 1, "air_date": date}
+			}
+			data, _ := json.Marshal(map[string]any{"season_number": 1, "episodes": episodes})
+			body = string(data)
+		} else if r.URL.Path == "/3/tv/73223" {
+			body = `{"id":73223,"name":"Чёрный клевер","original_name":"ブラッククローバー","original_language":"ja","first_air_date":"2017-10-03","genres":[{"id":16}],"external_ids":{"imdb_id":"tt7441658"},"seasons":[{"season_number":1,"episode_count":170,"air_date":"2017-10-03"}]}`
 		} else if r.URL.Path == "/3/tv/35935" {
 			body = `{"id":35935,"name":"Берсерк","original_name":"剣風伝奇ベルセルク","original_language":"ja","first_air_date":"1997-10-08","genres":[{"id":16}],"external_ids":{"imdb_id":"tt0318871","tvdb_id":73752},"seasons":[{"season_number":1,"episode_count":25}]}`
 		} else if r.URL.Path == "/3/tv/67842" {
@@ -117,6 +130,10 @@ func main() {
 		case "/api/v1/indexer":
 			io.WriteString(w, `[{"name":"fixture","protocol":"torrent","enable":true,"supportsSearch":true}]`)
 		case "/api/v1/search":
+			if os.Getenv("MJWATCH_FIXTURE_ANIME") == "1" {
+				io.WriteString(w, `[{"title":"Провожающая в последний путь Фрирен S01 1080p WEB-DL","indexer":"fixture","protocol":"torrent","magnetUrl":"magnet:?xt=urn:btih:0123456789012345678901234567890123456789","seeders":126},{"title":"Провожающая в последний путь Фрирен S02 720p BDRip","indexer":"fixture","protocol":"torrent","magnetUrl":"magnet:?xt=urn:btih:1123456789012345678901234567890123456789","seeders":54}]`)
+				return
+			}
 			if os.Getenv("MJWATCH_FIXTURE_PROWLARR") != "1" {
 				io.WriteString(w, `[{"title":"Managed fixture 720p","indexer":"fixture","protocol":"torrent","magnetUrl":"magnet:?xt=urn:btih:0123456789012345678901234567890123456789","seeders":1}]`)
 				return

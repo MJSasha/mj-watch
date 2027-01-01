@@ -62,6 +62,15 @@ private val listedReleaseEpisodes = Regex(
 private val episodeRangeSuffix = Regex("""[ ._]*[-–][ ._]*[Ee]?(\d{1,4})""")
 private val episodeListSuffix = Regex("""[Ee](\d{1,4})""")
 
+/** Season packs without an episode range remain candidates for the file picker. */
+fun releaseMayContainEpisode(title: String, episode: EpisodeNumber): Boolean {
+    val seasons = seasonNumbers(title)
+    if (seasons.isNotEmpty() && episode.season !in seasons) return false
+    if (!markedReleaseEpisodes.containsMatchIn(title) &&
+        (seasons.size != 1 || !listedReleaseEpisodes.containsMatchIn(title))) return true
+    return releaseContainsEpisode(title, episode)
+}
+
 internal fun releaseContainsEpisode(title: String, episode: EpisodeNumber): Boolean {
     val number = episode.episode ?: return false
     if (markedReleaseEpisodes.findAll(title).any { match ->

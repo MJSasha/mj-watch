@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -59,10 +60,12 @@ internal fun rememberAnimeSource(
 @Composable
 internal fun AnimeSourceCard(
     source: AnimeSource,
+    series: Boolean,
     tv: Boolean,
     focus: Boolean,
     selected: Boolean,
     menuFocus: FocusRequester,
+    onFocused: () -> Unit,
     onClick: () -> Unit,
 ) {
     val requester = remember { FocusRequester() }
@@ -76,15 +79,25 @@ internal fun AnimeSourceCard(
         Modifier.focusProperties { left = menuFocus }
     } else Modifier
     val colors = MaterialTheme.colorScheme
-    val detailColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val detailColor = if (selected) colors.onSurface else colors.onSurfaceVariant
     NativeCard(tv, Modifier.fillMaxWidth().focusRequester(requester).then(navigation)
+        .onFocusChanged { if (tv && it.isFocused) onFocused() }
         .testTag("external-source-animetka").semantics { this.selected = selected }, selected, onClick = onClick) {
         Column(Modifier.fillMaxWidth().padding(if (tv) 18.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(appText(R.string.watch_animetka), fontSize = if (tv) 17.sp else 16.sp,
-                    lineHeight = 22.sp, fontWeight = FontWeight.Bold)
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    val title = if (series) appText(R.string.watch_anime_season, source.season)
+                        else appText(R.string.watch_animetka)
+                    Text(title, fontSize = if (tv) 17.sp else 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
+                        color = if (selected) colors.primary else colors.onSurface)
+                    if (series) source.episodeCount?.let { count ->
+                        Text(appQuantityText(R.plurals.anime_episode_count, count, count),
+                            fontSize = if (tv) 16.sp else 13.sp, lineHeight = 18.sp, color = detailColor)
+                    }
+                }
                 if (selected) Icon(Icons.Outlined.Check, null, Modifier.size(20.dp), tint = colors.primary)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),

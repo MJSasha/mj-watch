@@ -24,4 +24,8 @@
         <item quantity="one">%d voice track</item>
         <item quantity="other">%d voice tracks</item>
     </plurals>
+    <plurals name="anime_episode_count">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
 </resources>

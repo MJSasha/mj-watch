@@ -198,15 +198,14 @@ func (s *Server) mappedAnime(ctx context.Context, k animeKey) ([]animePart, erro
 	if !ok {
 		return nil, errNoAnime
 	}
-	if !t.animated() {
-		return s.doramaParts(ctx, k, t)
-	}
-	return s.animeParts(ctx, k, t)
+	return s.availableParts(ctx, k, t)
 }
 
 func (s *Server) animeSource(w http.ResponseWriter, r *http.Request, path string, i identity) {
 	m := animeRoute.FindStringSubmatch(path)
-	if m == nil || r.URL.RawQuery != "" || r.Method != "GET" && r.Method != "POST" {
+	list := animeSeasonsRoute.FindStringSubmatch(path)
+	if (list == nil && (m == nil || r.URL.RawQuery != "" || r.Method != "GET" && r.Method != "POST")) ||
+		(list != nil && r.Method != "GET") {
 		fail(w, 400, "invalid_query")
 		return
 	}
@@ -216,6 +215,10 @@ func (s *Server) animeSource(w http.ResponseWriter, r *http.Request, path string
 	}
 	if !s.limit("anime:"+i.User, 45, time.Minute) {
 		fail(w, 429, "rate_limited")
+		return
+	}
+	if list != nil {
+		s.animeSeasons(w, r, list[1])
 		return
 	}
 	season, _ := strconv.Atoi(m[3])
@@ -234,7 +237,11 @@ func (s *Server) animeSource(w http.ResponseWriter, r *http.Request, path string
 		return
 	}
 	if r.Method == "GET" {
-		respond(w, 200, map[string]any{"season": season, "episode": n, "voices": len(o.Voices), "quality": o.Quality, "qualities": o.Qualities})
+		count := 0
+		if k.kind == "tv" {
+			count = len(s.animeEpisodes(ctx, parts, n))
+		}
+		respond(w, 200, animeSourceRow{season, n, count, len(o.Voices), o.Quality, o.Qualities})
 		return
 	}
 	var id string
@@ -250,26 +257,32 @@ func (s *Server) animeSource(w http.ResponseWriter, r *http.Request, path string
 }
 
 func (s *Server) writeAnimeQueue(ctx context.Context, w http.ResponseWriter, id, hash string, parts []animePart, confirmed int) {
-	var episodes []int
-	for _, part := range parts {
-		p := s.animePlaylist(ctx, part.material, 0, false)
-		available := map[string]int{}
-		for _, video := range p.List {
-			if len(video.variants()) > 0 {
-				available[video.ID]++
-			}
-		}
-		for n := part.first; n <= part.last; n++ {
-			if n == confirmed || available["s"+strconv.Itoa(part.local(n))] == 1 {
-				episodes = append(episodes, n)
-			}
-		}
-	}
+	episodes := s.animeEpisodes(ctx, parts, confirmed)
 	if len(episodes) == 0 {
 		fail(w, 404, "source_unavailable")
 		return
 	}
 	respond(w, 200, map[string]any{"id": id, "hash": hash, "episodes": episodes})
+}
+
+func (s *Server) animeEpisodes(ctx context.Context, parts []animePart, confirmed int) []int {
+	var episodes []int
+	for _, part := range parts {
+		p := s.animePlaylist(ctx, part.material, 0, false)
+		available := make(map[string]bool, len(p.List))
+		for _, video := range p.List {
+			// The options endpoint rejects duplicate sN entries even when
+			// just one of them has valid variants. Never count them as playable.
+			_, duplicate := available[video.ID]
+			available[video.ID] = !duplicate && len(video.variants()) > 0
+		}
+		for n := part.first; n <= part.last; n++ {
+			if n == confirmed || available["s"+strconv.Itoa(part.local(n))] {
+				episodes = append(episodes, n)
+			}
+		}
+	}
+	return episodes
 }
 
 func animeInteger(q url.Values, name string) int {

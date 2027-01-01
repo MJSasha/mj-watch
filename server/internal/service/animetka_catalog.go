@@ -21,9 +21,10 @@ var errNoAnime = errors.New("anime source unavailable")
 // negative matches or stream URLs in SQLite, diagnostics or the sync protocol.
 type animeCache struct {
 	sync.Mutex
-	client  *http.Client
-	entries map[string]*animeEntry
-	retryAt time.Time
+	client         *http.Client
+	entries        map[string]*animeEntry
+	retryAt        time.Time
+	mappingRetryAt time.Time
 }
 type animeEntry struct {
 	ready   chan struct{}
@@ -83,18 +84,24 @@ func (c *animeCache) read(ctx context.Context, key string, refresh bool, load fu
 
 func (s *Server) animeJSON(ctx context.Context, target string, refresh bool, out any) bool {
 	return s.anime.read(ctx, target, refresh, func() []byte {
+		if !allowAnimeLookup(ctx, target) {
+			return nil
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
 			return nil
 		}
 		client := s.Client
+		s.anime.Lock()
+		until := s.anime.retryAt
+		if req.URL.Host == "api.ani.zip" {
+			until = s.anime.mappingRetryAt
+		}
+		s.anime.Unlock()
+		if time.Now().Before(until) {
+			return nil
+		}
 		if req.URL.Host == animeProviderHost {
-			s.anime.Lock()
-			paused := time.Now().Before(s.anime.retryAt)
-			s.anime.Unlock()
-			if paused {
-				return nil
-			}
 			client = animeHTTPClient()
 			if s.anime.client != nil {
 				client = s.anime.client
@@ -109,18 +116,22 @@ func (s *Server) animeJSON(ctx context.Context, target string, refresh bool, out
 			return nil
 		}
 		defer resp.Body.Close()
-		if req.URL.Host == animeProviderHost && resp.StatusCode == http.StatusTooManyRequests {
+		if resp.StatusCode == http.StatusTooManyRequests {
 			until := retryDeadline(resp.Header.Get("Retry-After"), time.Now())
 			s.anime.Lock()
-			if until.After(s.anime.retryAt) {
-				s.anime.retryAt = until
+			retry := &s.anime.retryAt
+			if req.URL.Host == "api.ani.zip" {
+				retry = &s.anime.mappingRetryAt
+			}
+			if until.After(*retry) {
+				*retry = until
 			}
 			s.anime.Unlock()
 			return nil
 		}
-		// Cache only a definitive missing IMDb link. A timeout or upstream
+		// Cache a definitive missing IMDb or MAL link. A timeout or upstream
 		// failure must not silently change which catalogue record is used.
-		if resp.StatusCode == http.StatusNotFound && req.URL.Host == "api.ani.zip" && req.URL.Query().Has("imdb_id") {
+		if resp.StatusCode == http.StatusNotFound && req.URL.Host == "api.ani.zip" && (req.URL.Query().Has("imdb_id") || req.URL.Query().Has("mal_id")) {
 			return []byte("null")
 		}
 		if resp.StatusCode != 200 {
@@ -336,6 +347,8 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 	}
 	m := mapping.Mappings
 	offset := 0
+	mappedCount := count
+	continuous := continuousEdition(k, m.MAL, year)
 	if k.kind == "tv" {
 		previous := make(map[int]bool)
 		for _, season := range t.Seasons {
@@ -350,52 +363,32 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 		if len(previous) != k.season-1 {
 			return nil, errNoAnime
 		}
-		if offset+count > mapping.Count {
+		mappedCount = min(count, mapping.Count-offset)
+		if mappedCount < count {
 			if k.season > 1 && seasonDate != "" && m.TVDB > 0 {
-				return s.separateAnimeSeason(ctx, k, t, seasonDate, count, m.TVDB)
-			}
-			return nil, errNoAnime
-		}
-		// Long-running editions use continuous provider numbering. Season
-		// groupings differ across TVDB and TMDB, so verify *every* absolute
-		// number for the requested span and never count specials.
-		continuous := continuousEdition(k, m.MAL, year)
-		hits := 0
-		for n := 1; n <= count; n++ {
-			e, exists := mapping.Episodes[strconv.Itoa(offset+n)]
-			if !exists {
-				return nil, errNoAnime
-			}
-			if continuous {
-				if e.Absolute != offset+n {
-					return nil, errNoAnime
+				if parts, err := s.separateAnimeSeason(ctx, k, t, seasonDate, count, m.TVDB); err == nil {
+					return parts, nil
 				}
-				hits++
-				continue
 			}
-			if e.Season == 0 && e.Number == 0 && m.IMDb != "" && t.External.IMDb != "" {
-				continue
-			}
-			if e.Season != k.season || e.Number != n {
+			if continuous || mappedCount < 1 || !mapping.covers(k.season, mappedCount, offset, false, false) {
 				return nil, errNoAnime
 			}
-			hits++
 		}
-		if hits < min(2, count) {
+		if mappedCount == count && !mapping.covers(k.season, count, offset, continuous, m.IMDb != "" && t.External.IMDb != "") {
 			return nil, errNoAnime
 		}
 	} else if mapping.Count != 1 {
 		return nil, errNoAnime
 	}
 	rows := s.animeSearch(ctx, name)
-	found := 0
+	var found animeMaterial
 	for _, r := range rows {
 		if r.ID <= 0 || r.Year != year || r.Kind != k.kind || r.Shiki != m.MAL || r.Count < offset+1 || r.Count > mapping.Count+1 {
 			continue
 		}
 		// Steins;Gate includes an extra OVA after the 24 TV episodes.
 		extraOVA := k.id == "42509" && m.MAL == 9253 && r.Count == 25 && mapping.Count == 24
-		if r.Count != mapping.Count && !extraOVA && !continuousEdition(k, m.MAL, year) {
+		if r.Count != mapping.Count && !extraOVA && !continuous {
 			continue
 		}
 		matches := animeName(r.Local) == animeName(name) || animeName(r.Title) == animeName(name)
@@ -404,22 +397,52 @@ func (s *Server) animeParts(ctx context.Context, k animeKey, t animeTitle) ([]an
 				matches = true
 			}
 		}
-		if !matches || found != 0 {
+		if !matches || found.ID != 0 {
 			return nil, errNoAnime
 		}
-		found = r.ID
-		count = min(count, r.Count-offset)
+		found = r
 	}
-	if found == 0 {
+	if found.ID == 0 {
 		return nil, errNoAnime
 	}
-	return []animePart{{found, 1, count, offset}}, nil
+	part := animePart{found.ID, 1, min(mappedCount, found.Count-offset), offset}
+	if mappedCount < count {
+		return s.extendAnimeParts(ctx, k, t, count, *mapping, found, part, rows)
+	}
+	return []animePart{part}, nil
 }
+
+// Continuous editions can use different season groupings in TVDB and TMDB.
+// Otherwise validate the season-local coordinates, including every episode of a split prefix.
+func (m animeMap) covers(season, count, offset int, continuous, allowMissingCoordinates bool) bool {
+	hits := 0
+	for n := 1; n <= count; n++ {
+		e, exists := m.Episodes[strconv.Itoa(offset+n)]
+		if !exists {
+			return false
+		}
+		if continuous {
+			if e.Absolute != offset+n {
+				return false
+			}
+		} else {
+			if allowMissingCoordinates && e.Season == 0 && e.Number == 0 {
+				continue
+			}
+			if e.Season != season || e.Number != n {
+				return false
+			}
+		}
+		hits++
+	}
+	return hits >= min(2, count)
+}
+
+const animeMappingURL = "https://api.ani.zip/mappings?"
 
 // Some TV records lack an IMDb link on ani.zip. Require both TMDB and
 // TVDB in that case, and never fall back after an explicit ID conflict.
 func (s *Server) animeMapping(ctx context.Context, k animeKey, t animeTitle) (*animeMap, error) {
-	const endpoint = "https://api.ani.zip/mappings?"
 	imdb, tvdb := t.External.IMDb, t.External.TVDB
 	// Older TMDB snapshots can lack tvdb_id. Only use verified pairs of
 	// TMDB and IMDb IDs for these two shows, never override a supplied ID.
@@ -432,7 +455,7 @@ func (s *Server) animeMapping(ctx context.Context, k animeKey, t animeTitle) (*a
 		}
 	}
 	var mapping *animeMap
-	if imdb != "" && !s.animeJSON(ctx, endpoint+"imdb_id="+imdb, false, &mapping) {
+	if imdb != "" && !s.animeJSON(ctx, animeMappingURL+"imdb_id="+imdb, false, &mapping) {
 		return nil, errNoAnime
 	}
 	fallback := mapping == nil
@@ -440,7 +463,7 @@ func (s *Server) animeMapping(ctx context.Context, k animeKey, t animeTitle) (*a
 		if k.kind != "tv" || tvdb <= 0 {
 			return nil, errNoAnime
 		}
-		if !s.animeJSON(ctx, endpoint+"themoviedb_id="+k.id, false, &mapping) || mapping == nil {
+		if !s.animeJSON(ctx, animeMappingURL+"themoviedb_id="+k.id, false, &mapping) || mapping == nil {
 			return nil, errNoAnime
 		}
 	}
@@ -492,7 +515,7 @@ func (s *Server) separateAnimeSeason(ctx context.Context, k animeKey, t animeTit
 			return nil, errNoAnime
 		}
 		var m animeMap
-		if !s.animeJSON(ctx, "https://api.ani.zip/mappings?mal_id="+strconv.Itoa(candidate.Shiki), false, &m) {
+		if !s.animeJSON(ctx, animeMappingURL+"mal_id="+strconv.Itoa(candidate.Shiki), false, &m) {
 			return nil, errNoAnime
 		}
 		ids := m.Mappings
