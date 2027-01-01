@@ -28,6 +28,9 @@ abstract class ProwlarrUpdateFlow<A : ComponentActivity>(activity: Class<A>, pri
     private val latest = "3.2.1.5871"
 
     @get:Rule(order = 0) val setup = object : ExternalResource() {
+        private lateinit var config: Config
+        private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
         override fun before() {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
@@ -50,16 +53,20 @@ abstract class ProwlarrUpdateFlow<A : ComponentActivity>(activity: Class<A>, pri
                     }
                 }
             }
-            val context = InstrumentationRegistry.getInstrumentation().targetContext
             context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
-            val config = server.startMjServer()
+            config = server.startMjServer()
             runBlocking {
                 Settings(context).save(config)
                 Settings(context).destination("settings")
             }
         }
 
-        override fun after() = server.shutdown()
+        override fun after() {
+            server.shutdown()
+            // Sync saves the fixture in the account switcher even after the activity closes.
+            ManagedApi(config, SecretStore(context)).clearSession()
+            runBlocking { Settings(context).signOut(config) }
+        }
     }
 
     @get:Rule(order = 1) val compose = createAndroidComposeRule(activity)
