@@ -267,7 +267,7 @@ typealias WatchStartup = @Composable (
             val releaseSheet=!tv&&width<840&&state.page=="releases" && !state.episodeDownload && state.releaseEpisode == null
             val episodeSources = !tv && state.page == "releases" && state.releaseEpisode != null && !state.episodeDownload
             val releaseAnime = rememberAnimeSource(model,
-                state.selectedMetadata.takeIf { state.page == "releases" && !state.episodeDownload },
+                state.selectedMetadata.takeIf { state.page == "releases" },
                 state.config, state.releaseSeason, state.releaseEpisode)
             val releaseHeading = appText(if (releaseAnime == null) R.string.watch_choose_a_release else R.string.watch_choose_source)
             val downloadOverlay = !tv && state.downloadSelection && state.episodeDownload &&
@@ -1504,7 +1504,7 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
     val selectedSource=source
     val currentFilters=ReleaseListFilters(criteria,selectedSource,hasSeeders)
     val animetkaLabel = appText(R.string.watch_animetka)
-    val online = animeSources.takeIf { !s.episodeDownload && s.selectedMetadata != null &&
+    val online = animeSources.takeIf { s.selectedMetadata != null &&
         (s.episodeTargetId == null || remote.target?.video?.supportsAnime == true) }.orEmpty()
     val onlineQualities = online.flatMap { it.qualities }.distinct().map { "${it}p" }
     fun matchesOnline(row: AnimeSource, filters: ReleaseListFilters) =
@@ -1525,6 +1525,9 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         ?: anime.firstOrNull { it.season == resumes.keys.firstOrNull() } ?: anime.firstOrNull()
     fun playAnime(row: AnimeSource, onTv: Boolean = false) {
         s.selectedMetadata?.let { model.playAnime(it, row, onTv, detailHeader != null, resumes[row.season]) }
+    }
+    fun downloadAnime(row: AnimeSource, pick: Boolean = false) {
+        s.selectedMetadata?.let { model.downloadAnime(it, row, pick) }
     }
     var displayed by remember(s.query,s.selectedMetadata?.id) {mutableStateOf<VisibleReleaseList?>(null)}
     LaunchedEffect(indexedOptions,currentFilters,s.query,s.selectedMetadata?.id,requestedEpisode) {
@@ -1817,13 +1820,15 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     DownloadButton(label, Modifier.fillMaxWidth().testTag("source-continue"),
-                        enabled = selected != null && !s.config.demo, icon = Icons.Outlined.FileDownload) {
-                        selected?.let { model.playRelease(it, number, download = true) }
+                        enabled = (selected != null || selectedAnime != null) && !s.config.demo, icon = Icons.Outlined.FileDownload) {
+                        if (selectedAnime != null) downloadAnime(selectedAnime)
+                        else selected?.let { model.playRelease(it, number, download = true) }
                     }
                     if (number != null && s.releaseEpisode == null)
                         DownloadButton(appText(R.string.dl_pick), Modifier.fillMaxWidth().testTag("source-pick"),
-                            primary = false, enabled = selected != null && !s.config.demo) {
-                            selected?.let { model.playRelease(it, number, download = true, chooseEpisodes = true) }
+                            primary = false, enabled = (selected != null || selectedAnime != null) && !s.config.demo) {
+                            if (selectedAnime != null) downloadAnime(selectedAnime, pick = true)
+                            else selected?.let { model.playRelease(it, number, download = true, chooseEpisodes = true) }
                         }
                 }
                 return@Box
@@ -1873,12 +1878,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
                         Icon(Icons.Outlined.Tv, appText(R.string.watch_watch_on_tv_1, target.name))
                     }
                 }
-                if (selectedAnime == null || detailHeader != null && s.selectedMetadata?.kind == "tv") FilledTonalIconButton(
+                FilledTonalIconButton(
                     onClick = {
-                        selected?.let { model.playRelease(it, playbackSeason, download = true, fromDetailTab = detailHeader != null) }
+                        if (selectedAnime != null) downloadAnime(selectedAnime)
+                        else selected?.let { model.playRelease(it, playbackSeason, download = true, fromDetailTab = detailHeader != null) }
                     },
                     modifier = Modifier.size(52.dp).testTag("source-download"),
-                    enabled = selected != null && !s.config.demo,
+                    enabled = (selected != null || selectedAnime != null) && !s.config.demo,
                     shape = shape, colors = iconColors,
                 ) {
                     Icon(Icons.Outlined.FileDownload, appText(R.string.watch_download))
@@ -2124,13 +2130,13 @@ private data class VisibleReleaseList(val options:ReleaseOptions,val filters:Rel
         }
     }
     if (confirmationOnly) {
-        if (release != null && handle != null) DownloadReview(s, model, release, handle, queueing, downloadError) { files, count ->
-            enqueue { it.enqueueFiles(s.config, release, handle, files, s.selectedMetadata, s.releaseSeason, s.releaseEpisode, count) }
+        if (release != null && handle != null) DownloadReview(s, model, release, handle, queueing, downloadError) { files, count, anime ->
+            enqueue { it.enqueueFiles(s.config, release, handle, files, s.selectedMetadata, s.releaseSeason, s.releaseEpisode, count, anime) }
         }
         return
     }
     if (showDownloadSheet && seasonToDownload != null && handle != null && release != null) {
-        DownloadReview(s.copy(releaseSeason = seasonToDownload, releaseEpisode = null), model, release, handle, queueing, downloadError) { files, count ->
+        DownloadReview(s.copy(releaseSeason = seasonToDownload, releaseEpisode = null), model, release, handle, queueing, downloadError) { files, count, _ ->
             enqueue { it.enqueueFiles(s.config, release, handle, files, s.selectedMetadata, seasonToDownload, seasonCount = count) }
         }
         return

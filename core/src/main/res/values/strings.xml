@@ -1,4 +1,6 @@
 <resources>
+    <string name="core_hls_unsupported">Этот поток нельзя скачать. Выберите другую озвучку или качество.</string>
+    <string name="core_hls_unavailable">Для этого видео недоступны выбранная озвучка или качество.</string>
     <string name="core_release_notifications">Новые серии и фильмы</string>
     <string name="core_movie_release_available">Цифровой релиз уже доступен</string>
     <string name="core_episode_release_available">Доступна новая серия · Сезон %1$d, серия %2$d</string>

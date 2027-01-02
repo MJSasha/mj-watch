@@ -43,7 +43,8 @@ class OfflineDownloads internal constructor(
     private val supported get() = !app.packageName.endsWith(".tv") &&
         (app.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) != Configuration.UI_MODE_TYPE_TELEVISION
     private val dao by lazy { Room.databaseBuilder(app, OfflineDatabase::class.java, "offline.db")
-        .addMigrations(OfflineDatabase.MIGRATION_1_2, OfflineDatabase.MIGRATION_2_3, OfflineDatabase.MIGRATION_3_4).build().downloads() }
+        .addMigrations(OfflineDatabase.MIGRATION_1_2, OfflineDatabase.MIGRATION_2_3,
+            OfflineDatabase.MIGRATION_3_4, OfflineDatabase.MIGRATION_4_5).build().downloads() }
     private val secrets=SecretStore(app)
     private val directory get() = File(app.noBackupFilesDir, "offline-media")
     private val commands = Mutex()
@@ -90,28 +91,43 @@ class OfflineDownloads internal constructor(
 
     suspend fun enqueueFiles(
         config: Config, release: Release, handle: TorrentHandle, files: List<TorrentFile>,
-        metadata: Metadata? = null, season: Int? = null, episode: Int? = null, seasonCount: Int? = null
+        metadata: Metadata? = null, season: Int? = null, episode: Int? = null, seasonCount: Int? = null,
+        anime: AnimeDownload? = null,
     ): List<String> = withContext(Dispatchers.IO) {
         require(eligible(config)) { appTextOr(R.string.core_downloads_are_available_from_connected_sources_on, "Загрузка доступна для реального источника на мобильном устройстве") }
-        val byId = handle.files.groupBy { it.serverFileId }
-        require(files.isNotEmpty() && files.all { it.video && it.size > 0 && it.serverFileId > 0 &&
-            byId[it.serverFileId]?.singleOrNull() == it }) { appTextOr(R.string.core_choose_video_files_with_a_known_size, "Выберите видеофайлы с известным размером") }
-        require(handle.hash.matches(Regex("[a-zA-Z0-9_-]+")))
         val hash = requireNotNull(handle.contentHash)
+        val external = AnimeSeason.parse(hash)
+        if (external != null) {
+            require(anime != null && release.id == hash && metadata?.id == external.metadataId && handleId.matches(handle.hash))
+            val candidates = downloadCandidates(handle.files, release, season, episode, null).toSet()
+            require(files.isNotEmpty() && files.all { it in candidates })
+        } else {
+            require(anime == null && handle.hash.matches(Regex("[a-zA-Z0-9_-]+")))
+            val byId = handle.files.groupBy { it.serverFileId }
+            require(files.isNotEmpty() && files.all { !it.external && it.video && it.size > 0 && it.serverFileId > 0 &&
+                byId[it.serverFileId]?.singleOrNull() == it }) { appTextOr(R.string.core_choose_video_files_with_a_known_size, "Выберите видеофайлы с известным размером") }
+        }
         val source = source(config)
         val profile = profile(config, source)
         val posterPath = metadata?.poster?.let { offlinePosterPath(config, it) }
         val createdAt = System.currentTimeMillis()
         val records = files.map { file ->
-            val key = contentKey(hash, file.path, file.size)
-            val id = MessageDigest.getInstance("SHA-256").digest("$profile\u0000$key".toByteArray())
+            val key = external?.key(file.serverFileId) ?: contentKey(hash, file.path, file.size)
+            val variant = anime?.let { "|${it.voice.id}|${it.height}" }.orEmpty()
+            val id = MessageDigest.getInstance("SHA-256").digest("$profile\u0000$key$variant".toByteArray())
                 .joinToString("") { "%02x".format(it) }
-            val number = episodeNumber(file.path)
+            val number = when {
+                external == null -> episodeNumber(file.path)
+                external.movie -> EpisodeNumber(null, null)
+                else -> EpisodeNumber(external.season, file.serverFileId)
+            }
             val item = OfflineDownload(id, release.id, metadata?.title ?: release.title, metadata?.id,
                 file.serverFileId, file.path, key, number.season ?: season,
-                number.episode ?: episode, 0, file.size, OfflineState.QUEUED, null,
-                release.resolution.takeUnless { it == "Не указано" }, metadata?.runtimeMinutes, seasonCount)
-            OfflineRecord(item, profile, source, handle.hash, createdAt, posterPath)
+                number.episode ?: episode, 0, if (anime == null) file.size else 0, OfflineState.QUEUED, null,
+                anime?.let { "${it.height}p · ${it.voice.name}" } ?: release.resolution.takeUnless { it == "Не указано" },
+                metadata?.runtimeMinutes, seasonCount)
+            OfflineRecord(item, profile, source, handle.hash, createdAt, posterPath,
+                voiceId = anime?.voice?.id, videoHeight = anime?.height)
         }.distinctBy { it.item.id }
         commands.withLock {
             val existing = dao.recordsById(profile, records.map { it.item.id })
@@ -152,9 +168,10 @@ class OfflineDownloads internal constructor(
 
     // A transfer may finish its atomic rename before cancellation interrupts poster/segment retrieval.
     private suspend fun completedDuringStop(config: Config, row: OfflineRecord): Boolean {
-        if (entry(config, row.item.id)?.item?.state == OfflineState.READY) return true
-        if (verifiedFile(row.item) == null) return false
-        dao.ready(row.item.id, row.segments)
+        val latest = entry(config, row.item.id) ?: return false
+        if (latest.item.state == OfflineState.READY) return true
+        if (verifiedFile(latest.item) == null) return false
+        dao.ready(latest.item.id, latest.segments)
         return true
     }
 
@@ -169,10 +186,7 @@ class OfflineDownloads internal constructor(
                     if (row.item.state !in pending && row.item.state != OfflineState.FAILED) continue
                     stopTransfer(id)
                     if (completedDuringStop(config, row)) continue
-                    deleteFile(partial(id))
-                    deleteFile(media(row.item))
-                    deleteFile(poster(id))
-                    deleteFile(posterPart(id))
+                    deleteFiles(row.item)
                     if (keepForRetry) dao.update(id, OfflineState.CANCELLED, 0) else dao.delete(id)
                 }
             }
@@ -182,10 +196,7 @@ class OfflineDownloads internal constructor(
         commands.withLock {
             val row = entry(config, id) ?: return@withLock
             stopTransfer(id)
-            deleteFile(partial(id))
-            deleteFile(media(row.item))
-            deleteFile(poster(id))
-            deleteFile(posterPart(id))
+            deleteFiles(row.item)
             dao.delete(id)
         }
     }
@@ -225,9 +236,22 @@ class OfflineDownloads internal constructor(
         android.graphics.BitmapFactory.decodeFile(file.path, bounds)
         return file.takeIf { bounds.outWidth > 0 && bounds.outHeight > 0 }
     }
-    private fun media(item: OfflineDownload) = File(directory, "${item.id}.${item.path.substringAfterLast('.').lowercase()}")
+    private fun media(item: OfflineDownload): File {
+        val extension = if (AnimeSeason.parse(item.releaseId) != null) "ts" else item.path.substringAfterLast('.').lowercase()
+        return File(directory, "${item.id}.$extension")
+    }
     private fun partial(id: String) = File(directory, "$id.part")
-    private fun verifiedFile(item: OfflineDownload) = media(item).takeIf { it.isFile && it.length() == item.totalBytes }
+    private fun verifiedFile(item: OfflineDownload): File? {
+        val file = media(item)
+        if (item.totalBytes <= 0 || !file.isFile || file.length() != item.totalBytes) return null
+        if (AnimeSeason.parse(item.releaseId) == null) return file
+        return OfflineHls(directory, item.id).playlist.takeIf { it.isFile && it.length() > 0 }
+    }
+    private fun deleteFiles(item: OfflineDownload) {
+        val hls = OfflineHls(directory, item.id)
+        listOf(partial(item.id), media(item), poster(item.id), posterPart(item.id), hls.index, hls.playlist)
+            .forEach(::deleteFile)
+    }
     private fun deleteFile(file: File) {
         if (file.exists() && !file.delete()) throw OfflineProblem(appTextOr(R.string.core_the_local_file_could_not_be_deleted, "Не удалось удалить локальный файл"))
     }
@@ -295,10 +319,14 @@ class OfflineDownloads internal constructor(
     private suspend fun download(row: OfflineRecord, notify: (OfflineDownload) -> Unit) {
         val item = row.item
         val part = partial(item.id)
+        val anime = AnimeSeason.parse(item.releaseId)
+        var markers = row.segments
         try {
             if (!directory.isDirectory && !directory.mkdirs()) throw OfflineProblem(appTextOr(R.string.core_the_downloads_folder_could_not_be_created, "Не удалось создать папку загрузок"))
             // A process death can separate the atomic rename from the database commit.
             if (verifiedFile(item) == null) {
+                // A stale payload must never become playable with a new local playlist.
+                if (anime != null) deleteFile(media(item))
                 dao.update(item.id, OfflineState.DOWNLOADING, part.length())
                 notify(item.copy(state = OfflineState.DOWNLOADING, bytesDownloaded = part.length()))
                 val configs = Settings(app).config
@@ -316,7 +344,11 @@ class OfflineDownloads internal constructor(
                                 error = appTextOr(R.string.core_reconnecting, "Восстанавливаем соединение")))
                         }) {
                             try {
-                                fetch(config, row, part) { bytes ->
+                                if (anime != null) {
+                                    val updated = fetchAnime(config, row, anime, part, notify)
+                                    markers = updated.segments
+                                    dao.put(updated)
+                                } else fetch(config, row, part) { bytes ->
                                     dao.update(item.id, OfflineState.DOWNLOADING, bytes)
                                     notify(item.copy(bytesDownloaded = bytes, state = OfflineState.DOWNLOADING, error = null))
                                 }
@@ -330,11 +362,12 @@ class OfflineDownloads internal constructor(
                 }
                 Files.move(part.toPath(), media(item).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             }
+            if (anime != null) OfflineHls(directory, item.id).index.delete()
             val config = Settings(app).config.first()
             val segments = if (matches(config, row)) {
                 optionalOfflineMetadata { savePoster(config, row) }
-                optionalOfflineMetadata { downloadSegments(config, item, media(item)) }
-            } else null
+                if (anime != null) markers else optionalOfflineMetadata { downloadSegments(config, item, media(item)) }
+            } else markers
             dao.ready(item.id, segments)
         } catch (_:DownloadServerChanged) {
             dao.update(item.id,OfflineState.QUEUED,part.length())
@@ -400,6 +433,47 @@ class OfflineDownloads internal constructor(
         } ?: return null
         val segments = loadSkipSegments(config, secrets, metadataId, item.path, duration, item.season, item.episode)
         return encodeSegments(segments)
+    }
+
+    private suspend fun fetchAnime(config: Config, row: OfflineRecord, season: AnimeSeason, part: File,
+        notify: (OfflineDownload) -> Unit): OfflineRecord {
+        val api = ManagedApi(config, secrets)
+        val item = row.item
+        val tid = requireNotNull(row.voiceId)
+        val height = requireNotNull(row.videoHeight)
+        var handle = row.handle
+        val client = api.playbackClient().newBuilder().readTimeout(90, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS).build()
+        val hls = OfflineHls(directory, item.id)
+        for (attempt in 0..1) {
+            try {
+                val options = api.animeOptions(handle, item.fileId, tid)
+                val voice = options.voices.single { it.id == tid }
+                if (height !in voice.qualities) break
+                val root = api.base.child("api/v1/playback/$handle/stream").newBuilder()
+                    .addQueryParameter("file", item.fileId.toString()).addQueryParameter("tid", tid.toString())
+                    .addQueryParameter("quality", height.toString()).addQueryParameter("view", item.id).build()
+                var last = 0L
+                hls.transfer(client, root, part) { bytes, percent ->
+                    val now = System.nanoTime()
+                    if (now - last >= 750_000_000L || last == 0L) {
+                        dao.hlsProgress(item.id, bytes, percent)
+                        notify(item.copy(state = OfflineState.DOWNLOADING, bytesDownloaded = bytes, segmentPercent = percent))
+                        last = now
+                    }
+                }
+                return row.copy(handle = handle, segments = encodeSegments(voice.segments()),
+                    item = item.copy(state = OfflineState.DOWNLOADING, totalBytes = part.length(),
+                        bytesDownloaded = part.length(), segmentPercent = null, error = null, networkFailure = null))
+            } catch (e: HttpFailure) {
+                if (e.status != 404) throw e
+                if (attempt > 0) break
+                val fresh = api.authorized(season.route(item.fileId), "POST").animeHandle(season.releaseId)
+                if (fresh.files.none { it.serverFileId == item.fileId }) break
+                handle = fresh.hash
+            }
+        }
+        throw OfflineProblem(appTextOr(R.string.core_hls_unavailable, "Эта озвучка или качество недоступны для выбранной серии"))
     }
 
     internal suspend fun fetch(config: Config, row: OfflineRecord, part: File, progress: suspend (Long) -> Unit) {

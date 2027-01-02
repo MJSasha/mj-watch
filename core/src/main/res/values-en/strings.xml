@@ -1,4 +1,6 @@
 <resources>
+    <string name="core_hls_unsupported">This stream cannot be downloaded. Choose another voice track or quality.</string>
+    <string name="core_hls_unavailable">The selected voice track or quality is unavailable for this video.</string>
     <string name="core_release_notifications">New episodes and movies</string>
     <string name="core_movie_release_available">A digital release is available</string>
     <string name="core_episode_release_available">New episode available · Season %1$d, episode %2$d</string>

@@ -136,7 +136,7 @@ internal fun EpisodeNumbers(numbers: List<Int>) {
 @Composable
 internal fun SelectionFooter(count: Int, total: Int, bytes: Long, deleting: Boolean, onClick: () -> Unit) {
     Column(Modifier.padding(top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DownloadValue(appText(R.string.dl_selected, count, total), downloadSize(bytes),
+        DownloadValue(appText(R.string.dl_selected, count, total), if (count > 0 && bytes == 0L) "" else downloadSize(bytes),
             Modifier.testTag("selection-total").semantics { liveRegion = LiveRegionMode.Polite })
         val label = when { count == 0 -> R.string.dl_pick_empty; deleting -> R.string.dl_review; else -> R.string.dl_next }
         DownloadButton(appText(label), Modifier.fillMaxWidth().testTag(if (deleting) "offline-delete-selected" else "download-next"),
@@ -152,7 +152,7 @@ internal fun EpisodeCheck(label: String, bytes: Long, checked: Boolean, tag: Str
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = null, modifier = Modifier.size(24.dp))
         Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        Text(downloadSize(bytes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (bytes > 0) Text(downloadSize(bytes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -167,8 +167,8 @@ internal fun DownloadPreparation(s: WatchState, model: WatchModel) {
     }
     DownloadSheet(title, model::back, actions = {
         if (!s.busy) {
-            if (automatic && s.selectedMetadata != null) DownloadButton(appText(R.string.watch_choose_release),
-                Modifier.fillMaxWidth().testTag("download-manual"), onClick = model::findMovieDownloadReleases)
+            if (automatic && s.selectedMetadata != null) DownloadButton(appText(R.string.watch_choose_source),
+                Modifier.fillMaxWidth().testTag("download-manual"), onClick = model::changeDownloadSource)
             DownloadButton(appText(R.string.watch_retry), Modifier.fillMaxWidth().testTag("download-retry"),
                 primary = !automatic, onClick = model::retryPreparation)
         }
@@ -176,7 +176,7 @@ internal fun DownloadPreparation(s: WatchState, model: WatchModel) {
         if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("download-checking"))
         else {
             DownloadTitle(s, s.releaseSeason?.let(::seasonLabel) ?: appText(R.string.watch_movie))
-            Text(if (automatic) appText(R.string.dl_not_found_hint) else s.message)
+            Text(if (automatic && !model.animePreparation) appText(R.string.dl_not_found_hint) else s.message)
         }
     }
 }
@@ -184,8 +184,11 @@ internal fun DownloadPreparation(s: WatchState, model: WatchModel) {
 @Composable
 internal fun DownloadReview(
     s: WatchState, model: WatchModel, release: Release, handle: TorrentHandle,
-    queueing: Boolean, error: String, enqueue: (List<TorrentFile>, Int?) -> Unit,
+    queueing: Boolean, error: String, enqueue: (List<TorrentFile>, Int?, AnimeDownload?) -> Unit,
 ) {
+    val external = AnimeSeason.parse(release.id) != null
+    val sourceName = if (external) appText(R.string.watch_animetka) else release.downloadQuality()
+    fun numberOf(file: TorrentFile) = if (external) file.serverFileId else episodeNumber(file.path).episode
     val season = s.releaseSeason
     val episode = s.releaseEpisode
     val catalog = season?.let { number -> s.selectedMetadata?.let {
@@ -197,9 +200,9 @@ internal fun DownloadReview(
     var picking by rememberSaveable(handle.hash) { mutableStateOf(s.chooseEpisodes && episode == null && season != null) }
     var selected by rememberSaveable(handle.hash) { mutableStateOf(emptyList<Int>()) }
     var review by rememberSaveable(handle.hash) { mutableStateOf(false) }
-    val change = { if (model.isAutomaticPreparation && s.selectedMetadata != null) model.findMovieDownloadReleases() else model.back() }
-    val missing = catalog.orEmpty() - choices.mapNotNull { episodeNumber(it.path).episode }.toSet()
-    if (choices.isEmpty() || !picking && episode == null && missing.isNotEmpty()) {
+    val change = { if (model.isAutomaticPreparation && s.selectedMetadata != null) model.changeDownloadSource() else model.back() }
+    val missing = catalog.orEmpty() - choices.mapNotNull(::numberOf).toSet()
+    if (choices.isEmpty() || !external && !picking && episode == null && missing.isNotEmpty()) {
         val title = when {
             episode != null -> appText(R.string.dl_no_episode, episode)
             !catalog.isNullOrEmpty() -> appText(R.string.dl_incomplete, choices.size, catalog.size)
@@ -209,7 +212,7 @@ internal fun DownloadReview(
             DownloadButton(appText(R.string.dl_release_other), Modifier.fillMaxWidth().testTag("download-switch"), onClick = change)
             DownloadButton(appText(R.string.watch_cancel_2), Modifier.fillMaxWidth(), primary = false, onClick = model::back)
         }) {
-            DownloadTitle(s, listOfNotNull(season?.let(::seasonLabel), release.downloadQuality()).joinToString(" · "))
+            DownloadTitle(s, listOfNotNull(season?.let(::seasonLabel), sourceName).joinToString(" · "))
             val number = episode ?: missing.firstOrNull()
             Text(if (number == null) appText(R.string.dl_ambiguous) else appText(R.string.dl_missing, number))
         }
@@ -229,7 +232,7 @@ internal fun DownloadReview(
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)).testTag("download-episodes")) {
                 item {
-                    DownloadTitle(s, "${seasonLabel(season)} · ${release.downloadQuality()}")
+                    DownloadTitle(s, "${seasonLabel(season)} · $sourceName")
                     Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (choices.size > 3) SourceChip(appText(R.string.dl_first, 3), false, "download-first") {
                             selected = choices.take(3).map { it.serverFileId }
@@ -240,7 +243,7 @@ internal fun DownloadReview(
                     }
                 }
                 items(choices, key = { it.serverFileId }) { file ->
-                    val number = episodeNumber(file.path).episode!!
+                    val number = requireNotNull(numberOf(file))
                     val checked = file.serverFileId in selected
                     val top = if (file == choices.first()) 20.dp else 0.dp
                     val bottom = if (file == choices.last()) 20.dp else 0.dp
@@ -258,6 +261,26 @@ internal fun DownloadReview(
         if (!review) return
     }
     val store = OfflineDownloads.get(LocalContext.current)
+    val sampleId = files.firstOrNull()?.serverFileId
+    var track by rememberSaveable(handle.hash, sampleId) { mutableIntStateOf(0) }
+    var height by rememberSaveable(handle.hash, sampleId) { mutableIntStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
+    var voices by remember(handle.hash, sampleId) { mutableStateOf(emptyList<AnimeVoice>()) }
+    var options by remember(handle.hash, sampleId, track, retry) { mutableStateOf<AnimeOptions?>(null) }
+    var failed by remember(handle.hash, sampleId, track, retry) { mutableStateOf(false) }
+    if (external && sampleId != null) LaunchedEffect(handle.hash, sampleId, track, retry) {
+        try {
+            val result = model.downloadOptions(s.config, handle.hash, sampleId, track)
+            voices = (voices + result.voices).distinctBy { it.id }
+            options = result
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) { failed = true }
+    }
+    val variant = options?.takeIf { it.downloads }?.let { data ->
+        val voice = data.voices.single { it.id == data.tid }
+        AnimeDownload(voice, height.takeIf { it in voice.qualities } ?: data.quality)
+    }
     val free by produceState<Long?>(null, handle.hash, files) {
         while (true) {
             value = store.availableBytes()
@@ -302,6 +325,7 @@ internal fun DownloadReview(
             val label = when {
                 picking -> appText(R.string.watch_download)
                 season != null && episode == null -> appText(R.string.watch_download_1, files.size)
+                external -> appText(R.string.watch_download)
                 else -> appText(R.string.watch_download_size, downloadSize(bytes))
             }
             val tag = when {
@@ -310,11 +334,13 @@ internal fun DownloadReview(
                 season == null -> "confirm-movie-download"
                 else -> "confirm-season-download"
             }
-            DownloadButton(label, Modifier.fillMaxWidth().testTag(tag), enabled = available != null && !queueing,
-                icon = Icons.Outlined.FileDownload) { enqueue(files, catalog?.size) }
+            DownloadButton(label, Modifier.fillMaxWidth().testTag(tag),
+                enabled = available != null && !queueing && files.isNotEmpty() && (!external || variant != null),
+                icon = Icons.Outlined.FileDownload) { enqueue(files, catalog?.size, variant) }
             if (s.selectedMetadata != null) {
                 val secondary = when {
                     picking -> R.string.dl_change
+                    external && (episode != null || season == null) -> R.string.watch_choose_source
                     season == null -> R.string.watch_change_download_version
                     episode != null -> R.string.dl_release_change
                     else -> R.string.dl_pick
@@ -334,11 +360,47 @@ internal fun DownloadReview(
             }
         }
     }) {
-        DownloadTitle(s, if (short && season == null) "${release.downloadQuality()} · ${downloadSize(bytes)}" else subtitle)
-        if (picking) EpisodeNumbers(files.mapNotNull { episodeNumber(it.path).episode })
+        DownloadTitle(s, when {
+            external -> "$sourceName · $subtitle"
+            short && season == null -> "$sourceName · ${downloadSize(bytes)}"
+            else -> subtitle
+        })
+        if (picking) EpisodeNumbers(files.mapNotNull(::numberOf))
         if (!short || season != null) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
+        if (external) {
+            if (!picking && episode == null && missing.isNotEmpty())
+                Text(appText(R.string.dl_external_available, choices.size, catalog.orEmpty().size))
+            when {
+                failed -> {
+                    Text(appText(R.string.watch_anime_unavailable))
+                    TextButton({ track = 0; retry++ }) { Text(appText(R.string.watch_retry)) }
+                }
+                options?.downloads == false -> Text(appText(R.string.dl_external_update))
+                variant == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                else -> {
+                    Text(appText(R.string.watch_voice_tracks), style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        voices.forEach { voice ->
+                            SourceChip(voice.name, voice.id == variant.voice.id, "download-voice-${voice.id}") {
+                                if (!queueing && voice.id != variant.voice.id) track = voice.id
+                            }
+                        }
+                    }
+                    Text(appText(R.string.watch_quality), style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        variant.voice.qualities.forEach { quality ->
+                            SourceChip("${quality}p", quality == variant.height, "download-quality-$quality") {
+                                if (!queueing) height = quality
+                            }
+                        }
+                    }
+                }
+            }
+            Text(appText(if (files.size > 1) R.string.dl_external_batch else R.string.dl_external_size),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!short || season != null) {
+            if (!external && (!short || season != null)) {
                 DownloadValue(appText(R.string.watch_quality), release.downloadQuality())
                 DownloadValue(appText(R.string.dl_size), downloadSize(bytes), Modifier.testTag("download-size"))
             }

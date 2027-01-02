@@ -508,7 +508,7 @@ private fun DetailHero(
                         }
                     }
                     if (downloading != null) TextButton(onClick = model::openDownloads) {
-                        val percent = (100.0 * downloading.bytesDownloaded / downloading.totalBytes.coerceAtLeast(1L)).toInt().coerceIn(0, 100)
+                        val percent = downloading.percent
                         Text(if (downloading.state == OfflineState.PAUSED) appText(R.string.dl_pause) else if (downloading.state == OfflineState.QUEUED) appText(R.string.watch_queued)
                             else appText(R.string.watch_downloading_1, "$percent%"))
                     }

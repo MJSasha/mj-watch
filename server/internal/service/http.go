@@ -47,7 +47,7 @@ type identity struct {
 	LastSeen                    int64
 }
 
-var Version = "0.1.51"
+var Version = "0.1.52"
 
 type Server struct {
 	animeHLS           animeHLSCache

@@ -36,8 +36,9 @@ internal class OfflineDownloadNotification(private val context: Context) {
     @Synchronized
     fun build(item: OfflineDownload? = null): Notification {
         val total = item?.totalBytes ?: 0
-        val bytes = item?.bytesDownloaded?.coerceIn(0, total) ?: 0
-        val percent = if (total > 0) (bytes.toDouble() / total * 100).toInt().coerceAtMost(99) else 0
+        val bytes = item?.bytesDownloaded ?: 0
+        val percent = item?.percent?.coerceAtMost(99) ?: 0
+        val preparing = total == 0L && item?.segmentPercent == null
         val speed = if (item != null) measureSpeed(item, bytes) else null
         val eta = speed?.let { (total - bytes) / it }?.takeIf { it in 5L..3600L }?.let {
             if (it < 60) appText(R.string.core_s, (it + 4) / 5 * 5) else appText(R.string.core_min, (it + 30) / 60)
@@ -45,7 +46,8 @@ internal class OfflineDownloadNotification(private val context: Context) {
         val details = if (total > 0) {
             listOfNotNull("$percent%", appText(R.string.core_of, format(bytes), format(total)),
                 item?.error ?: speed?.let { appText(R.string.core_s_175, format(it)) }, eta).joinToString(" · ")
-        } else appText(R.string.core_preparing_download)
+        } else if (preparing) appText(R.string.core_preparing_download)
+        else listOfNotNull("$percent%", format(bytes), item?.error).joinToString(" · ")
         val title = item?.let { download -> listOfNotNull(download.title,
             download.episode?.let { appText(R.string.core_episode, it) }).joinToString(" · ") } ?: appText(R.string.core_downloading_video)
         val builder = Notification.Builder(context, CHANNEL)
@@ -66,9 +68,9 @@ internal class OfflineDownloadNotification(private val context: Context) {
             builder.setStyle(Notification.ProgressStyle()
                 .setProgressSegments(listOf(Notification.ProgressStyle.Segment(100).setColor(accent)))
                 .setProgress(percent)
-                .setProgressIndeterminate(total == 0L)
+                .setProgressIndeterminate(preparing)
                 .setProgressTrackerIcon(Icon.createWithResource("android", android.R.drawable.ic_media_play)))
-        } else builder.setProgress(100, percent, total == 0L)
+        } else builder.setProgress(100, percent, preparing)
         return builder.build()
     }
 

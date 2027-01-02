@@ -1,4 +1,8 @@
 <resources>
+    <string name="dl_external_update">Update the MJ Watch server to version 0.1.52 or later to download from Animetka.</string>
+    <string name="dl_external_available">Available episodes in this season: %1$d of %2$d.</string>
+    <string name="dl_external_size">The file size will be known after download.</string>
+    <string name="dl_external_batch">Options are for the first selected episode. If a track or quality is unavailable for another episode, you can choose a different version. The size will be known after download.</string>
     <string name="dl_choose">Choose release</string>
     <string name="dl_pick">Choose episodes</string>
     <string name="dl_picker">Select episodes</string>

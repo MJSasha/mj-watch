@@ -762,6 +762,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private data class AutomaticPlayback(
         val config: Config, val title: Metadata?, val release: Release?, val season: Int?, val episode: Int?,
         val tv: Pair<String, String>?, val download: Boolean = false, val animeOnly: Boolean = false,
+        val downloadSource: AnimeSource? = null, val pickEpisodes: Boolean = false,
     )
     private var automaticPlayback: AutomaticPlayback? = null
     internal val isAutomaticPreparation get() = automaticPlayback != null
@@ -875,7 +876,7 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     private suspend fun prepareAnime(request: AutomaticPlayback, item: Metadata): TorrentHandle? {
         if (request.tv != null && remote.value.target?.video?.supportsAnime != true) return null
         val season = AnimeSeason(item.id, request.season ?: 1)
-        val episode = request.episode ?: 1
+        val episode = request.downloadSource?.episode ?: request.episode ?: 1
         if (!request.animeOnly && animeSource(item, season.season, episode) == null) return null
         return try {
             withContext(Dispatchers.IO) {
@@ -899,9 +900,37 @@ class WatchModel(app:Application): AndroidViewModel(app) {
     internal fun downloadMovie(title: Metadata?, release: Release?) {
         val current = state.value
         if (current.busy || current.config.demo || title == null && release == null) return
+        if (title?.canCheckAnimetka() == true && title.kind == "movie") {
+            findMovieDownloadReleases()
+            return
+        }
         detailOrigin = DetailOrigin(current.selected, current.focusKey)
         startAutomaticPlayback(AutomaticPlayback(current.config, title, release, null, null, null, download = true))
     }
+
+    internal fun downloadAnime(title: Metadata, source: AnimeSource, pickEpisodes: Boolean = false) {
+        val current = state.value
+        if (isTv || !current.config.historyEnabled || !title.canCheckAnimetka()) return
+        val season = source.season.takeIf { title.kind == "tv" }
+        val episode = current.releaseEpisode?.takeIf { current.releaseSeason == season }
+        if (episode != null && source.episode != episode) return
+        detailOrigin = DetailOrigin(current.selected, current.focusKey)
+        startAutomaticPlayback(AutomaticPlayback(current.config, title, null, season, episode, null,
+            download = true, animeOnly = true, downloadSource = source, pickEpisodes = pickEpisodes))
+    }
+
+    internal fun changeDownloadSource() {
+        val current = state.value
+        val title = current.selectedMetadata ?: return back()
+        val number = current.releaseSeason ?: return findMovieDownloadReleases()
+        playerClosed()
+        findSeriesReleases(title, number, current.releaseEpisode, download = true)
+    }
+
+    internal suspend fun downloadOptions(config: Config, handle: String, file: Int, tid: Int) =
+        withContext(Dispatchers.IO) {
+            ManagedApi(config, secrets).animeOptions(handle, file, tid, preferred = tid == 0)
+        }
 
     internal fun retryPreparation() {
         val retry = automaticPlayback.takeIf { detailOrigin != null && it?.config == state.value.config }
@@ -919,12 +948,12 @@ class WatchModel(app:Application): AndroidViewModel(app) {
         update { it.copy(page = "preparing", busy = true, message = "", handle = null, automaticFileId = null,
             selectedMetadata = title, releaseSeason = request.season, releaseEpisode = request.episode,
             resumePath = null, resumeNext = false, remotePlayback = target != null, downloadSelection = request.download,
-            episodeDownload = request.download,
+            episodeDownload = request.download, chooseEpisodes = request.pickEpisodes,
             preparation = if (search) PlaybackPreparation.Finding else PlaybackPreparation.Connecting) }
         work = viewModelScope.launch {
             try {
                 val (repository, gateway) = repositories(config)
-                val anime = title?.takeIf { !request.download && !config.demo &&
+                val anime = title?.takeIf { (!request.download || request.downloadSource != null) && !config.demo &&
                     (request.animeOnly || it.canCheckAnimetka()) }?.let {
                     async { prepareAnime(request, it) }
                 }
@@ -958,9 +987,9 @@ class WatchModel(app:Application): AndroidViewModel(app) {
                         appText(R.string.watch_the_target_changed_start_playback_on_the)
                     }
                     val release = Release(requireNotNull(matched.contentHash), title.title, "Animetka")
-                    recordOpening(config, release, title)
+                    if (!request.download) recordOpening(config, release, title)
                     update { it.copy(page = "files", busy = false, selected = release, handle = matched,
-                        preparation = PlaybackPreparation.Connecting, automaticFileId = request.episode ?: 1) }
+                        preparation = PlaybackPreparation.Connecting, automaticFileId = if (request.download) null else request.episode ?: 1) }
                     return@launch
                 }
                 anime?.cancel()

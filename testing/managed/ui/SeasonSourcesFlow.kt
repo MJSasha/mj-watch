@@ -99,7 +99,7 @@ abstract class SeasonSourcesFlow<A : ComponentActivity>(activity: Class<A>, priv
             ui.onNodeWithTag("episode-sources").performClick()
             waitFor(hasTestTag("quality-1080p"))
             ui.onNodeWithTag("season-all").assertDoesNotExist()
-            ui.onNodeWithTag("source-download").assertIsNotEnabled()
+            ui.onNodeWithTag("source-download").assertIsEnabled()
             waitFor(hasTestTag("detail-tab-releases") and hasText("3"))
             shot("episode-sources")
             UiDevice.getInstance(instrument).pressBack()
@@ -135,7 +135,7 @@ abstract class SeasonSourcesFlow<A : ComponentActivity>(activity: Class<A>, priv
         } else {
             val action = ui.onNodeWithTag("source-continue")
             action.assertTextEquals(appText(DesignR.string.watch_play_season, 2))
-            ui.onNodeWithTag("source-download").assertIsNotEnabled()
+            ui.onNodeWithTag("source-download").assertIsEnabled()
             fun tap(tag: String) { waitFor(hasTestTag(tag)); ui.onNodeWithTag(tag).performClick() }
             fun count(value: Int) = waitFor(hasTestTag("detail-tab-releases") and hasText(value.toString()))
             tap("season-1")

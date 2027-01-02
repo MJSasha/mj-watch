@@ -31,7 +31,11 @@ data class OfflineDownload(
     val runtimeMinutes: Int? = null,
     val seasonCount: Int? = null,
     val networkFailure: Boolean? = null,
-)
+    val segmentPercent: Int? = null,
+) {
+    val percent get() = if (totalBytes > 0) (bytesDownloaded * 100.0 / totalBytes).toInt().coerceIn(0, 100)
+        else if (bytesDownloaded > 0) segmentPercent ?: 0 else 0
+}
 
 // Keep the source coordinates, never a stream URL, release magnet or authorization header.
 @Entity(tableName = "downloads", primaryKeys = ["id"])
@@ -42,7 +46,9 @@ internal data class OfflineRecord(
     val handle: String,
     val createdAt: Long,
     val posterPath: String? = null,
-    val segments: String? = null
+    val segments: String? = null,
+    val voiceId: Int? = null,
+    val videoHeight: Int? = null,
 )
 
 @Dao
@@ -69,6 +75,9 @@ internal interface OfflineDao {
     @Query("UPDATE downloads SET state = 'READY', bytesDownloaded = totalBytes, error = NULL, segments = :segments WHERE id = :id")
     suspend fun ready(id: String, segments: String?)
 
+    @Query("UPDATE downloads SET bytesDownloaded = :bytes, segmentPercent = :percent WHERE id = :id")
+    suspend fun hlsProgress(id: String, bytes: Long, percent: Int)
+
     @Query("UPDATE downloads SET state = :state, bytesDownloaded = :bytes, error = :error, networkFailure = :networkFailure WHERE id = :id")
     suspend fun update(id: String, state: OfflineState, bytes: Long, error: String? = null, networkFailure: Boolean? = null)
 
@@ -76,11 +85,18 @@ internal interface OfflineDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [OfflineRecord::class], version = 4, exportSchema = false)
+@Database(entities = [OfflineRecord::class], version = 5, exportSchema = false)
 internal abstract class OfflineDatabase : RoomDatabase() {
     abstract fun downloads(): OfflineDao
 
     companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN voiceId INTEGER")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN videoHeight INTEGER")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN segmentPercent INTEGER")
+            }
+        }
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE downloads ADD COLUMN quality TEXT")

@@ -2,9 +2,6 @@ package dev.mjwatch.playback
 
 import dev.mjwatch.core.AnimeOptions
 import dev.mjwatch.core.AnimeSeason
-import dev.mjwatch.core.AnimeVoice
-import dev.mjwatch.core.SegmentKind
-import dev.mjwatch.core.SkipSegment
 import dev.mjwatch.core.child
 import dev.mjwatch.core.origin
 import okhttp3.HttpUrl
@@ -67,15 +64,4 @@ internal fun AnimeOptions.selection(previousQuality: Int? = null): AnimeSelectio
 internal suspend fun AnimeOptions.withLocalVoice(localTid: Int, load: suspend (Int) -> AnimeOptions?): AnimeOptions {
     if ((preferredTid ?: 0) > 0 || localTid <= 0 || localTid == tid || voices.none { it.id == localTid }) return this
     return load(localTid)?.takeIf { it.tid == localTid } ?: this
-}
-
-internal fun AnimeVoice.segments(): List<SkipSegment> = buildList {
-    val openingStart = openingStartMs
-    val openingEnd = openingEndMs
-    if (openingStart != null && openingEnd != null && openingStart >= 0 && openingEnd > openingStart)
-        add(SkipSegment(SegmentKind.INTRO, openingStart, openingEnd))
-    val endingStart = endingStartMs
-    val endingEnd = endingEndMs
-    if (endingStart != null && endingEnd != null && endingStart >= 0 && endingEnd > endingStart)
-        add(SkipSegment(SegmentKind.OUTRO, endingStart, endingEnd))
 }

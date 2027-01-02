@@ -368,8 +368,9 @@ func (s *Server) animeHandle(w http.ResponseWriter, r *http.Request, user, id, h
 	}
 	respond(w, 200, struct {
 		animeOptions
-		PreferredTID int `json:"preferredTid"`
-	}{o, preferred})
+		PreferredTID int  `json:"preferredTid"`
+		Downloads    bool `json:"downloads"`
+	}{o, preferred, true})
 }
 
 func (s *Server) animeStream(w http.ResponseWriter, r *http.Request, id, hash string, index int) {
@@ -382,6 +383,9 @@ func (s *Server) animeStream(w http.ResponseWriter, r *http.Request, id, hash st
 	}
 	season, _ := strconv.Atoi(m[3])
 	key := id + ":" + strconv.Itoa(index) + ":" + strconv.Itoa(tid) + ":" + strconv.Itoa(quality) + ":" + q.Get("view")
+	if q.Get("download") == "1" {
+		key = "download:" + key
+	}
 	s.serveAnimeHLS(w, r, key, func(ctx context.Context, refresh bool) (string, error) {
 		parts, err := s.mappedAnime(ctx, animeKey{m[1], m[2], season})
 		if err != nil {

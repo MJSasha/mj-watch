@@ -230,7 +230,11 @@ func (s *Server) playback(w http.ResponseWriter, r *http.Request, path string, i
 		return
 	}
 	if anime {
-		if roomAllowed != nil || !s.tmdbPublic().Enabled || r.URL.Query().Has("download") {
+		q := r.URL.Query()
+		invalidDownload := q.Has("download") && (len(parts) != 3 || parts[2] != "stream" ||
+			len(q["download"]) != 1 || q.Get("download") != "1" || animeInteger(q, "tid") <= 0 ||
+			animeInteger(q, "quality") <= 0 || len(q["view"]) != 1 || q.Get("view") == "")
+		if roomAllowed != nil || !s.tmdbPublic().Enabled || invalidDownload {
 			fail(w, 404, "not_found")
 			return
 		}

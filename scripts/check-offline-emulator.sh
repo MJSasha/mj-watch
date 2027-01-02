@@ -19,6 +19,7 @@ run_phase() {
   echo "$result"
   grep -Eq '^OK \(1 test\)' <<< "$result"
 }
+run_phase externalEpisodePlaysWithServerStopped
 run_phase downloadDecisionsAndQueue
 run_phase downloadMovieAndSeason
 adb shell cmd statusbar collapse

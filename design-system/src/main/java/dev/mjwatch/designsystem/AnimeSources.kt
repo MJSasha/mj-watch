@@ -49,10 +49,13 @@ internal fun rememberAnimeSource(
 ): AnimeSource? {
     if (item == null || config.demo || !item.canCheckAnimetka()) return null
     val number = if (item.kind == "tv") season ?: return null else 1
-    val index = if (item.kind == "tv") episode ?: return null else 1
+    val index = if (item.kind == "tv") episode else 1
     var source by remember(model, item.id, config, number, index) { mutableStateOf<AnimeSource?>(null) }
     LaunchedEffect(model, item.id, config, number, index) {
-        source = model.animeSource(item, number, index)?.takeIf { it.season == number && it.episode == index }
+        source = if (index == null) {
+            model.animeSeasons(item, emptyMap())?.singleOrNull { it.season == number }
+                ?: model.animeSource(item, number, 1)
+        } else model.animeSource(item, number, index)?.takeIf { it.season == number && it.episode == index }
     }
     return source
 }

@@ -52,7 +52,8 @@ import kotlinx.coroutines.launch
 
 private val OfflineDownload.ready get() = state == OfflineState.READY
 private val OfflineDownload.pending get() = state in setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING, OfflineState.PAUSED)
-private val OfflineDownload.percent get() = (bytesDownloaded * 100.0 / totalBytes.coerceAtLeast(1)).toInt().coerceIn(0, 100)
+private fun OfflineDownload.byteProgress() = if (totalBytes > 0)
+    appText(R.string.dl_of, downloadSize(bytesDownloaded), downloadSize(totalBytes)) else downloadSize(bytesDownloaded)
 private val OfflineDownload.groupKey get() = if (season != null || metadataId?.startsWith("tmdb:tv:") == true)
     "${metadataId ?: releaseId}:season:$season" else id
 
@@ -337,7 +338,7 @@ private fun DownloadGroup(
                 }
                 Text(status, Modifier.weight(1f), color = if (ready == group.size) colors.primary else colors.onSurface,
                     style = MaterialTheme.typography.labelLarge)
-                Text(downloadSize(group.sumOf { it.totalBytes }), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(downloadSize(group.sumOf { it.totalBytes.takeIf { total -> total > 0 } ?: it.bytesDownloaded }), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 if (!single && !picking) Icon(if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
                     appText(if (expanded) R.string.watch_collapse_episodes else R.string.watch_show_episodes))
             }
@@ -349,7 +350,8 @@ private fun DownloadGroup(
             LazyColumn(Modifier.heightIn(max = maxListHeight).testTag("offline-episodes"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(group, key = { it.id }) { item ->
-                    val label = item.episode?.let { appText(R.string.watch_episode_1, it) } ?: fileLabel(item.path)
+                    val number = item.episode?.let { appText(R.string.watch_episode_1, it) } ?: fileLabel(item.path)
+                    val label = if (AnimeSeason.parse(item.releaseId) != null && !single) "$number · ${item.quality}" else number
                     if (picking) EpisodeCheck(label, item.totalBytes, item.id in selection.orEmpty(),
                         "offline-select-${item.id}") { toggle(listOf(item.id)) }
                     else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
@@ -360,14 +362,14 @@ private fun DownloadGroup(
                         }
                         Column(Modifier.weight(1f)) {
                             Text(label, style = MaterialTheme.typography.labelLarge)
-                            val size = downloadSize(item.totalBytes)
+                            val size = if (item.totalBytes > 0) downloadSize(item.totalBytes) else appText(R.string.watch_animetka)
                             val details = when (item.state) {
                                 OfflineState.READY -> size
                                 OfflineState.CANCELLED -> appText(R.string.watch_canceled) + " · " + size
                                 OfflineState.FAILED -> item.error ?: appText(R.string.watch_download_failed)
                                 OfflineState.QUEUED -> appText(R.string.watch_queued) + " · " + size
                                 OfflineState.PAUSED -> appText(R.string.dl_pause) + " · ${item.percent} %"
-                                OfflineState.DOWNLOADING -> "${item.percent} % · " + appText(R.string.dl_of, downloadSize(item.bytesDownloaded), size)
+                                OfflineState.DOWNLOADING -> "${item.percent} % · " + item.byteProgress()
                             }
                             Text(details, style = MaterialTheme.typography.bodySmall,
                                 color = when(item.state) {
@@ -428,7 +430,7 @@ private fun DownloadGroup(
 
 @Composable
 private fun DownloadBar(item: OfflineDownload) {
-    LinearProgressIndicator(progress = { (item.bytesDownloaded.toFloat() / item.totalBytes.coerceAtLeast(1)).coerceIn(0f, 1f) },
+    LinearProgressIndicator(progress = { item.percent / 100f },
         modifier = Modifier.fillMaxWidth().height(6.dp), trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         gapSize = 0.dp, drawStopIndicator = {})
 }
@@ -456,7 +458,7 @@ private fun MovieProgress(item: OfflineDownload) {
                 else -> colors.onSurface
             })
         }
-        Text(if (showProgress) "${item.percent} %" else downloadSize(item.totalBytes),
+        Text(if (showProgress) "${item.percent} %" else if (item.totalBytes > 0) downloadSize(item.totalBytes) else appText(R.string.watch_animetka),
             style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
     }
     if (showProgress) {
@@ -471,7 +473,7 @@ private fun MovieProgress(item: OfflineDownload) {
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(appText(R.string.dl_of, downloadSize(item.bytesDownloaded), downloadSize(item.totalBytes)),
+            Text(item.byteProgress(),
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             if (active) {
                 speed?.let { Text(appText(R.string.dl_per_second, downloadSize(it)), style = MaterialTheme.typography.bodyMedium) }

@@ -51,7 +51,7 @@ class OfflineDownloadsTest {
         old.version = 2
         old.close()
         val upgraded = androidx.room.Room.databaseBuilder(app, OfflineDatabase::class.java, name)
-            .addMigrations(OfflineDatabase.MIGRATION_2_3, OfflineDatabase.MIGRATION_3_4).build()
+            .addMigrations(OfflineDatabase.MIGRATION_2_3, OfflineDatabase.MIGRATION_3_4, OfflineDatabase.MIGRATION_4_5).build()
         try {
             val row = upgraded.downloads().observe("owner").first().single().item
             assertEquals(OfflineState.READY, row.state)

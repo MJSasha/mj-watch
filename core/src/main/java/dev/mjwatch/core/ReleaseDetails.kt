@@ -170,6 +170,15 @@ fun downloadCandidates(
     files: List<TorrentFile>, release: Release, season: Int?, episode: Int?, catalog: List<Int>?,
 ): List<TorrentFile> {
     val ids = files.groupingBy { it.serverFileId }.eachCount()
+    AnimeSeason.parse(release.id)?.let { source ->
+        if (source.movie != (season == null) || source.season != (season ?: 1)) return emptyList()
+        return files.filter {
+            val n = it.serverFileId
+            it.external && n in 1..9999 && ids[n] == 1 && it.path == source.path(n) &&
+                (!source.movie || n == 1) && (episode == null || episode == n) &&
+                (episode != null || catalog == null || n in catalog)
+        }.sortedBy { it.serverFileId }
+    }
     val eligible = files.filter { !it.external && ids[it.serverFileId] == 1 }
     if (season == null) return listOfNotNull(automaticPlaybackFile(eligible, release, null, null, false))
     val matches = seasonDownloadFiles(eligible, release.title, season).ifEmpty {

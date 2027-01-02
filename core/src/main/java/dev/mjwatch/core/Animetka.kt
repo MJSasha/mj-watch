@@ -45,10 +45,11 @@ data class AnimeOptions(
     val voices: List<AnimeVoice>, val tid: Int, val quality: Int,
     // Absent on older servers. Zero means no voice has been selected yet.
     val preferredTid: Int? = null,
+    val downloads: Boolean = false,
 )
 
 private val animeId = Regex("animetka:(tmdb:(tv|movie):[1-9][0-9]{0,9}):([1-9][0-9]{0,2})")
-private val handleId = Regex("[A-Za-z0-9_-]{43}")
+internal val handleId = Regex("[A-Za-z0-9_-]{43}")
 
 /** The season is the release. The progress key also includes the TMDB episode,
  * never a provider material, track, transport handle or signed URL. */
@@ -134,9 +135,24 @@ suspend fun ManagedApi.animeOptions(
         }
     }
     val saved = result.optInt("preferredTid", -1).takeIf { it >= 0 }
-    return AnimeOptions(tracks, result.getInt("tid"), result.getInt("quality"), saved).also { selected ->
+    return AnimeOptions(tracks, result.getInt("tid"), result.getInt("quality"), saved, result.optBoolean("downloads")).also { selected ->
         require(selected.tid > 0 && (tid == 0 || tid == selected.tid))
         require(!remember || selected.preferredTid == tid)
         require(selected.quality in tracks.single { it.id == selected.tid }.qualities)
     }
+}
+
+data class AnimeDownload(val voice: AnimeVoice, val height: Int) {
+    init { require(voice.id > 0 && height in voice.qualities && height in 100..4320) }
+}
+
+fun AnimeVoice.segments(): List<SkipSegment> = buildList {
+    val openingStart = openingStartMs
+    val openingEnd = openingEndMs
+    if (openingStart != null && openingEnd != null && openingStart >= 0 && openingEnd > openingStart)
+        add(SkipSegment(SegmentKind.INTRO, openingStart, openingEnd))
+    val endingStart = endingStartMs
+    val endingEnd = endingEndMs
+    if (endingStart != null && endingEnd != null && endingStart >= 0 && endingEnd > endingStart)
+        add(SkipSegment(SegmentKind.OUTRO, endingStart, endingEnd))
 }

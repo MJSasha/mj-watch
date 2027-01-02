@@ -1,4 +1,8 @@
 <resources>
+    <string name="dl_external_update">Для скачивания из Animetka обновите сервер MJ Watch до версии 0.1.52 или новее.</string>
+    <string name="dl_external_available">Доступно серий в сезоне: %1$d из %2$d.</string>
+    <string name="dl_external_size">Размер станет известен после скачивания.</string>
+    <string name="dl_external_batch">Варианты показаны для первой выбранной серии. Если у другой серии нет такой озвучки или качества, можно будет выбрать другой вариант. Размер станет известен после скачивания.</string>
     <string name="dl_choose">Выбор раздачи</string>
     <string name="dl_pick">Выбрать серии</string>
     <string name="dl_picker">Выбор серий</string>

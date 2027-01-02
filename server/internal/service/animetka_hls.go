@@ -85,7 +85,11 @@ func (cache *animeHLSCache) session(key string, create bool) *animeHLSSession {
 }
 
 func (s *Server) serveAnimeHLS(w http.ResponseWriter, r *http.Request, key string, resolve func(context.Context, bool) (string, error)) {
-	s.animeHLS.serve(w, r, key, animeHTTPClient(), resolve)
+	client := s.anime.client
+	if client == nil {
+		client = animeHTTPClient()
+	}
+	s.animeHLS.serve(w, r, key, client, resolve)
 }
 
 func (cache *animeHLSCache) serve(w http.ResponseWriter, r *http.Request, key string, client *http.Client, resolve func(context.Context, bool) (string, error)) {

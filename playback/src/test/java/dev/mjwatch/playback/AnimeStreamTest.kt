@@ -1,5 +1,6 @@
 package dev.mjwatch.playback
 
+import dev.mjwatch.core.segments
 import dev.mjwatch.core.AnimeOptions
 import dev.mjwatch.core.AnimeVoice
 import dev.mjwatch.core.SegmentKind

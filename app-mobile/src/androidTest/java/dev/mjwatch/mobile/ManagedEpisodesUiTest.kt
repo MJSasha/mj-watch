@@ -72,7 +72,7 @@ class ManagedEpisodesUiTest {
         ui.onNodeWithText("Внешний источник").assertIsDisplayed()
         ui.onNodeWithText("4 озвучки").assertIsDisplayed()
         ui.onNodeWithTag("source-continue").assertIsEnabled()
-        ui.onNodeWithTag("source-download").assertIsNotEnabled()
+        ui.onNodeWithTag("source-download").assertIsEnabled()
         ui.waitUntil(10000) { !model.state.value.busy }
         ui.onNodeWithTag("external-source-animetka").assertIsDisplayed()
         ui.onNodeWithTag("source-continue").assertIsEnabled()
@@ -82,7 +82,8 @@ class ManagedEpisodesUiTest {
         ui.onNodeWithTag("episode-menu-3").performClick()
         ui.onNodeWithTag("episode-download").performClick()
         ui.waitUntil(10000) { model.state.value.page == "releases" && model.state.value.episodeDownload }
-        ui.onNodeWithTag("external-source-animetka").assertDoesNotExist()
+        ui.waitUntil(10000) { ui.onAllNodesWithTag("external-source-animetka").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("external-source-animetka").assertIsDisplayed()
         // The same episode number occurs in two seasons of one release. The file picker
         // must preselect only S02E03, including when preparing a download.
         val pack = Release("fixture:two-seasons","Тихая орбита S01-S02","Fixture")

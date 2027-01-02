@@ -110,6 +110,10 @@ func newAnimeAPIFixture(t *testing.T, data animeAPIData) animeAPIFixture {
 		checkUpstream(r, "")
 		f.calls[r.URL.Path]++
 		switch r.URL.Host + r.URL.Path {
+		case "p13.solodcdn.com/fourth":
+			return animeTestResponse(200, nil, "#EXTM3U\n#EXTINF:4,\nchunk.ts\n#EXT-X-ENDLIST\n")
+		case "p13.solodcdn.com/chunk.ts":
+			return animeTestResponse(200, http.Header{"Content-Type": {"video/mp2t"}}, "test-segment")
 		case "animetka.com/api/anime/search":
 			q := r.URL.Query()
 			if r.Method != "GET" || !slices.Equal(q["name"], []string{title.Name}) ||
@@ -223,10 +227,39 @@ func TestAnimetkaAPIPlaybackSelectionAndPrivacy(t *testing.T) {
 	}
 	before := f.calls["/api/anime/playlist"]
 	f.request(t, "GET", playback+"/options?file=1&download=1", f.token, http.StatusNotFound, nil)
-	// Keep the test offline even if a regression allows the download through.
 	f.request(t, "GET", playback+"/stream?file=1&quality=4320&download=1", f.token, http.StatusNotFound, nil)
 	if f.calls["/api/anime/playlist"] != before {
 		t.Fatal("unsupported downloads fetched another playlist")
+	}
+}
+
+func TestAnimetkaDownloadUsesSelectedTrackAndPrivateStream(t *testing.T) {
+	f := newAnimeAPIFixture(t, animeAPIData{title: animeFixtureTitle, mapping: animeFixtureMap, candidates: "[" + animeFixtureMaterial + "]"})
+	var queue struct{ ID string }
+	f.request(t, "POST", animeFixtureSource, f.token, http.StatusOK, &queue)
+	base := "playback/" + queue.ID
+	var options struct{ Downloads bool }
+	f.request(t, "GET", base+"/options?file=1&preferred=1", f.token, http.StatusOK, &options)
+	if !options.Downloads {
+		t.Fatal("server did not advertise offline support")
+	}
+	stream := base + "/stream?file=1&tid=11&quality=720&view=offline&download=1"
+	f.request(t, "GET", stream, "", http.StatusUnauthorized, nil)
+	f.request(t, "GET", stream+"&download=1", f.token, http.StatusNotFound, nil)
+	f.request(t, "GET", strings.Replace(stream, "tid=11", "tid=0", 1), f.token, http.StatusNotFound, nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/"+stream, nil)
+	r.Header.Set("Authorization", "Bearer "+f.token)
+	w := httptest.NewRecorder()
+	f.server.ServeHTTP(w, r)
+	parts := animeTestParts(w.Body.String())
+	if w.Code != 200 || len(parts) != 1 || strings.Contains(w.Body.String(), animeFixtureMediaToken) {
+		t.Fatalf("invalid local playlist, HTTP %d", w.Code)
+	}
+	part := strings.TrimPrefix(parts[0], "/api/v1/")
+	f.request(t, "GET", part, f.token, http.StatusNotFound, nil)
+	f.request(t, "GET", part+"&download=1", f.token, http.StatusOK, nil)
+	if f.calls["/chunk.ts"] != 1 {
+		t.Fatal("missing or duplicate segment request")
 	}
 }
 

@@ -388,6 +388,97 @@ class OfflinePlaybackUiTest {
     }
 
 
+    @Test fun externalEpisodePlaysWithServerStopped() {
+        val title = Metadata("tmdb:tv:62718", "Полярная ночь", null, null, kind = "tv",
+            animation = true, originalLanguage = "ja")
+        val season = AnimeSeason(title.id, 3)
+        val episode = 7
+        // Three seconds of silent H.264, generated from a solid colour.
+        val ts = instrumentation.context.assets.open("offline-segment.mpegts").use { it.readBytes() }
+        val store = OfflineDownloads.get(context)
+        val parts = java.util.concurrent.atomic.AtomicInteger()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                request.accountResponse()?.let { return it }
+                val url = requireNotNull(request.requestUrl)
+                val response = MockResponse()
+                return when (url.encodedPath) {
+                    searchPath -> response.setBody(searchResults().toString())
+                    "/api/v1/${season.route(episode)}" -> response.setBody(if (request.method == "POST")
+                        """{"hash":"${season.releaseId}","id":"$fixtureHandle","episodes":[4,7,8]}"""
+                        else """{"season":3,"episode":7,"voices":2,"quality":720,"qualities":[720,360]}""")
+                    "$playbackPath/$fixtureHandle/options" -> {
+                        val tid = url.queryParameter("tid") ?: "42"
+                        response.setBody("""{"tid":$tid,"quality":720,"downloads":true,"voices":[
+                            {"id":42,"name":"Луна","qualities":[720]},
+                            {"id":73,"name":"Заря","qualities":[720,360],"openingEndMs":1500}]}""")
+                    }
+                    fixtureStreamPath -> {
+                        if (url.queryParameter("download") != "1" || url.queryParameter("file") != "7" ||
+                            url.queryParameter("tid") != "73" || url.queryParameter("quality") != "360" ||
+                            request.getHeader("Authorization") != "Bearer fixture-access") return response.setResponseCode(400)
+                        val link = "$fixtureStreamPath?file=7&tid=73&quality=360&view=${url.queryParameter("view")}&part="
+                        if (url.queryParameter("part") == null) response.setBody(
+                            "#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXTINF:3,\n$link${"a".repeat(22)}\n" +
+                                "#EXT-X-DISCONTINUITY\n#EXTINF:3,\n$link${"b".repeat(22)}\n#EXT-X-ENDLIST\n")
+                        else {
+                            parts.incrementAndGet()
+                            response.setBody(Buffer().write(ts))
+                        }
+                    }
+                    else -> response.setResponseCode(404)
+                }
+            }
+        }
+        val config = server.startMjServer()
+        runBlocking {
+            context.getSharedPreferences("updates", 0).edit().putBoolean("automatic", false).commit()
+            context.getSharedPreferences("playback-preferences", 0).edit().remove("quality").commit()
+            Settings(context).let { it.handleLegacyHistory(); it.save(config); it.destination("home") }
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                awaitTag("app-content")
+                scenario.onActivity {
+                    val model = ViewModelProvider(it)[WatchModel::class.java]
+                    model.metadata(title, cache = false)
+                    model.findSeriesReleases(title, 3, episode, download = true)
+                }
+                fun tap(tag: String) {
+                    awaitTag(tag)
+                    ui.onNodeWithTag(tag).assertIsEnabled().performClick()
+                }
+                tap("external-source-animetka")
+                tap("source-continue")
+                tap("download-voice-73")
+                tap("download-quality-360")
+                tap("confirm-episode-download")
+                val item = runBlocking { withTimeout(30_000) {
+                    store.observe(config).first { rows ->
+                        rows.any { it.state == OfflineState.READY || it.state == OfflineState.FAILED }
+                    }.single()
+                } }
+                assertEquals(item.error, OfflineState.READY, item.state)
+                assertEquals(season.key(episode), item.contentKey)
+                assertEquals("360p · Заря", item.quality)
+                assertEquals(2, parts.get())
+                assertEquals(ts.size * 2L, item.totalBytes)
+                val file = runBlocking { requireNotNull(store.localFile(config, item.id)) }
+                assertFalse(file.readText().contains("part="))
+                server.shutdown()
+                scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].openDownloads() }
+                tap("offline-play-${item.id}")
+                awaitPlaying(episode, file)
+                leavePlayer()
+                awaitTag("offline-list")
+                runBlocking { store.remove(config, item.id) }
+                assertFalse(file.exists())
+                assertFalse(File(file.parentFile, "${item.id}.ts").exists())
+            }
+        } finally { server.shutdown() }
+    }
+
     @Test fun downloadMovieAndSeason() {
         val selectSubset=viewport=="phone"
         val unselectedEpisode=42 to "Северный сигнал S01E03.mp4"
