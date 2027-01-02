@@ -40,6 +40,7 @@ class OfflineHlsTest {
                 List(server.requestCount) { server.takeRequest().path })
             assertArrayEquals(packets + packets, file.readBytes())
             val playlist = hls.playlist.readText()
+            assertEquals(9100L, hls.durationMs())
             assertFalse("part=" in playlist || "playback" in playlist)
             assertTrue("#EXT-X-BYTERANGE:752@752\nepisode.ts" in playlist)
             assertTrue(playlist.endsWith("#EXT-X-ENDLIST\n"))

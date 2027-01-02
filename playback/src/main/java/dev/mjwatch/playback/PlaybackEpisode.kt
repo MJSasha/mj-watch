@@ -1,6 +1,7 @@
 package dev.mjwatch.playback
 
 import dev.mjwatch.core.appText
+import dev.mjwatch.core.OfflineDownload
 import android.util.AtomicFile
 import java.io.File
 import java.util.UUID
@@ -19,6 +20,8 @@ data class PlaybackEpisode(
     val endingEndMs: Long? = null,
     val title: String? = null,
     val still: String? = null,
+    // Download queues are rebuilt from the active profile on launch, never serialized into stream queues.
+    val download: OfflineDownload? = null,
 ) {
     companion object {
         fun encode(episodes: List<PlaybackEpisode>): String = JSONArray().apply {

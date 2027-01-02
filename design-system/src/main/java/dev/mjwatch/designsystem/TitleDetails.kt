@@ -129,8 +129,22 @@ private fun DetailContent(
     val linkedIds = remember(entries,metadata?.id) {
         entries.filter { metadata != null && it.metadataId == metadata.id }.mapTo(mutableSetOf()) { it.id }
     }
-    val titleProgress = remember(progress,linkedIds,release?.id) {
-        progress.filter { it.releaseId == release?.id || it.releaseId in linkedIds }
+    val context = LocalContext.current
+    val titleDownloads = if (!tv) key(s.config, id, offlineOnly) {
+        val store = remember(context) { OfflineDownloads.get(context) }
+        val downloads by remember(store, s.config, offlineOnly, series != null) {
+            store.observe(s.config, readyOnly = offlineOnly || series != null)
+        }.collectAsState(initial = emptyList())
+        downloads.filter { item ->
+            when {
+                metadata != null && item.metadataId != null -> item.metadataId == metadata.id
+                else -> item.releaseId == release?.id || item.releaseId in linkedIds
+            }
+        }
+    } else emptyList()
+    val titleProgress = remember(progress,linkedIds,release?.id,titleDownloads) {
+        val keys = titleDownloads.mapTo(mutableSetOf()) { it.contentKey }
+        progress.filter { it.releaseId == release?.id || it.releaseId in linkedIds || it.key in keys }
     }
     val latest = titleProgress.filter { it.completed || it.positionMs > 0 }.maxByOrNull { it.updatedAt }
     val saved = latest?.takeIf { it.canResume }
@@ -149,27 +163,32 @@ private fun DetailContent(
         else seasons ?: listOfNotNull(anime)
     val completedEpisode = latest?.takeIf { it.completed && (showEpisodes ||
         (metadata == null && episodeNumber(it.path).episode != null)) }
-    val movieDownloads = if (!tv && series == null) {
-        val context = LocalContext.current
-        key(s.config) {
-            val store = remember(context) { OfflineDownloads.get(context) }
-            val downloads by remember(store, s.config, offlineOnly) {
-                store.observe(s.config, readyOnly = offlineOnly)
-            }.collectAsState(initial = emptyList())
-            downloads.filter { item ->
-                item.episode == null &&
-                    (item.releaseId == release?.id || metadata?.id?.let { it == item.metadataId } == true ||
-                        item.releaseId in linkedIds)
-            }
-        }
-    } else emptyList()
+    val movieDownloads = if (series == null) titleDownloads.filter { it.episode == null } else emptyList()
+    val localEpisodes = remember(titleDownloads, latest) {
+        downloadedEpisodes(titleDownloads, titleDownloads.firstOrNull { it.contentKey == latest?.key })
+    }
     val offline = movieDownloads.firstOrNull { it.state == OfflineState.READY }
+        ?: localEpisodes.episodeToPlay(latest) ?: localEpisodes.firstOrNull().takeIf { offlineOnly }
     val downloading = movieDownloads.firstOrNull { it.state in setOf(OfflineState.QUEUED, OfflineState.DOWNLOADING, OfflineState.PAUSED) }
     val offlinePosition = offline?.let { item ->
         val key = item.contentKey.ifBlank { "${item.releaseId}|${item.path}" }
         progress.filter {
             it.key == key && it.positionMs > 0 && !it.completed
         }.maxByOrNull { it.updatedAt }
+    }
+    val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    val scope = rememberCoroutineScope()
+    fun playDownload(item: OfflineDownload) {
+        scope.launch {
+            try {
+                val intent = offlinePlaybackIntent(context, s.config, item, mobile = true)
+                if (model.state.value.config == s.config) player.launch(intent)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, safeError(e), Toast.LENGTH_LONG).show()
+            }
+        }
     }
     val bookmarked = entries.any { it.id == id && it.bookmarked }
     val primaryFocus = remember { FocusRequester() }
@@ -183,6 +202,8 @@ private fun DetailContent(
             DetailHero(
                 s, model, title, series != null, bookmarked, saved, offline, offlinePosition, tv, wide, panelWidth, inset, primaryFocus,
                 completedEpisode, downloading, offlineOnly, tvHeader,
+                onPlayDownload = ::playDownload,
+                otherDownload = localEpisodes.firstOrNull().takeIf { offline == null },
                 onSeriesDownload = if (showEpisodes) ({
                     val number = downloadSeason
                     if (number != null && series != null) model.findSeriesReleases(series, number, null, download = true)
@@ -223,6 +244,7 @@ private fun DetailContent(
         tabStates.SaveableStateProvider(tab) {
             when {
                 tab == appText(R.string.watch_episodes) && series != null -> ManagedEpisodes(series,s.config,model,tv,titleProgress,
+                    downloads = localEpisodes, onPlayDownload = ::playDownload,
                     restoreEpisode=restoreEpisode,menuFocus=menuFocus,
                     onFocusPlaced={restoreEpisode=null},
                     onOpenEpisode={lastEpisode=it},header=header,
@@ -282,12 +304,10 @@ private fun DetailHero(
     state: WatchState, model: WatchModel, title: String, series: Boolean, bookmarked: Boolean,
     saved: Progress?, offline: OfflineDownload?, offlinePosition: Progress?, tv: Boolean, wide: Boolean, width: Dp, inset: Dp, focus: FocusRequester,
     completedEpisode: Progress?, downloading: OfflineDownload?, offlineOnly: Boolean, tvHeader: (@Composable (Boolean) -> Unit)?,
+    otherDownload: OfflineDownload?, onPlayDownload: (OfflineDownload) -> Unit,
     seasonHint: String?, sourceTab: Boolean, seasonCount: Int?, onSeriesDownload: (() -> Unit)?, onMovieSources: (() -> Unit)?,
 ) {
     val context = LocalContext.current
-    val player = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    val scope = rememberCoroutineScope()
-    var offlineError by remember(state.config, state.selectedMetadata?.id, state.selected?.id) { mutableStateOf("") }
     val m = state.selectedMetadata
     val r = state.selected
     val remote = if (tv || offlineOnly) null else model.remote.collectAsState().value
@@ -441,6 +461,7 @@ private fun DetailHero(
                     if (!sourceTab) FlowRow(Modifier.padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(if(wide) 8.dp else 6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                         val episode = saved?.let { episodeNumber(it.path).episode }
                         val label = when {
+                            offlinePosition != null && offline?.episode != null -> appText(R.string.watch_resume_episode_1, offline.episode)
                             offlinePosition != null -> appText(R.string.watch_continue)
                             offline != null -> appText(R.string.watch_watch_downloaded_video)
                             completedEpisode != null -> appText(R.string.watch_next_episode)
@@ -457,19 +478,8 @@ private fun DetailHero(
                         val primaryModifier = Modifier.focusRequester(focus).testTag(primaryTag)
                         val loading = offline == null && state.busy && state.page == "detail"
                         val play = {
-                            if (offline != null) {
-                                offlineError = ""
-                                scope.launch {
-                                    try {
-                                        val intent = offlinePlaybackIntent(context, state.config, offline, mobile = true)
-                                        if (model.state.value.config == state.config) player.launch(intent)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        offlineError = safeError(e)
-                                    }
-                                }
-                            } else if (completedEpisode != null) model.resume(completedEpisode, nextEpisode = true)
+                            if (offline != null) onPlayDownload(offline)
+                            else if (completedEpisode != null) model.resume(completedEpisode, nextEpisode = true)
                             else if (saved != null) model.resume(saved)
                             else model.watchAutomatically(m, r, season = 1.takeIf { series }, episode = 1.takeIf { series })
                             Unit
@@ -507,6 +517,12 @@ private fun DetailHero(
                                 ratingAction, primary = false, wide = wide) { editRating = true }
                         }
                     }
+                    if (otherDownload != null && !sourceTab) {
+                        TextButton(onClick = { onPlayDownload(otherDownload) }, modifier = Modifier.testTag("detail-offline")) {
+                            Icon(Icons.Outlined.PlayArrow, null)
+                            Text(appText(R.string.watch_watch_downloaded_video))
+                        }
+                    }
                     if (downloading != null) TextButton(onClick = model::openDownloads) {
                         val percent = downloading.percent
                         Text(if (downloading.state == OfflineState.PAUSED) appText(R.string.dl_pause) else if (downloading.state == OfflineState.QUEUED) appText(R.string.watch_queued)
@@ -515,7 +531,6 @@ private fun DetailHero(
                     if (remote?.connected == true && (playingOnTv || remote.message.isNotBlank())) {
                         RemoteStatus(remote, playingTitle = playingOnTv)
                     }
-                    if (offlineError.isNotEmpty()) OperationMessage(offlineError, error = true)
                 }
             }
         }

@@ -311,9 +311,9 @@ private fun DownloadGroup(
             if (it < 60) appText(R.string.watch_1_min, it) else appText(R.string.watch_1_h_2_min, it / 60, it % 60)
         }
     ).joinToString(" · ")
+    val showBody = visible && (series || !picking)
     Column(Modifier.fillMaxWidth().testTag(if (series) "offline-season" else "offline-movie-${first.id}")
-        .background(colors.surface, MaterialTheme.shapes.large).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        .clip(MaterialTheme.shapes.large).background(colors.surface)) {
         val action = when {
             picking -> Modifier.testTag(if (series) "offline-select-season" else "offline-select-${first.id}")
                 .toggleable(selection.orEmpty().containsAll(ids), role = Role.Checkbox) { toggle(ids) }
@@ -321,7 +321,9 @@ private fun DownloadGroup(
             !single -> Modifier.testTag("offline-expand").clickable { expanded = !expanded }
             else -> Modifier
         }
-        Column(Modifier.fillMaxWidth().then(action), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().then(action)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (showBody) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 DownloadPoster(store, config, group, offline)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -343,86 +345,89 @@ private fun DownloadGroup(
                     appText(if (expanded) R.string.watch_collapse_episodes else R.string.watch_show_episodes))
             }
         }
-        if (series && visible) {
-            if (single && pending) DownloadBar(first)
-            else HorizontalDivider(color = colors.surfaceContainerHigh)
-            val maxListHeight = (LocalConfiguration.current.screenHeightDp.dp - 404.dp).coerceAtLeast(144.dp)
-            LazyColumn(Modifier.heightIn(max = maxListHeight).testTag("offline-episodes"),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(group, key = { it.id }) { item ->
-                    val number = item.episode?.let { appText(R.string.watch_episode_1, it) } ?: fileLabel(item.path)
-                    val label = if (AnimeSeason.parse(item.releaseId) != null && !single) "$number · ${item.quality}" else number
-                    if (picking) EpisodeCheck(label, item.totalBytes, item.id in selection.orEmpty(),
-                        "offline-select-${item.id}") { toggle(listOf(item.id)) }
-                    else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(72.dp, 48.dp).background(colors.surfaceContainerHigh, RoundedCornerShape(8.dp)),
-                            contentAlignment = Alignment.Center) {
-                            Text(item.episode?.toString()?.padStart(2, '0') ?: "—", color = colors.onSurfaceVariant)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(label, style = MaterialTheme.typography.labelLarge)
-                            val size = if (item.totalBytes > 0) downloadSize(item.totalBytes) else appText(R.string.watch_animetka)
-                            val details = when (item.state) {
-                                OfflineState.READY -> size
-                                OfflineState.CANCELLED -> appText(R.string.watch_canceled) + " · " + size
-                                OfflineState.FAILED -> item.error ?: appText(R.string.watch_download_failed)
-                                OfflineState.QUEUED -> appText(R.string.watch_queued) + " · " + size
-                                OfflineState.PAUSED -> appText(R.string.dl_pause) + " · ${item.percent} %"
-                                OfflineState.DOWNLOADING -> "${item.percent} % · " + item.byteProgress()
+        if (showBody) Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (series) {
+                if (single && pending) DownloadBar(first)
+                else HorizontalDivider(color = colors.surfaceContainerHigh)
+                val maxListHeight = (LocalConfiguration.current.screenHeightDp.dp - 404.dp).coerceAtLeast(144.dp)
+                LazyColumn(Modifier.heightIn(max = maxListHeight).testTag("offline-episodes"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(group, key = { it.id }) { item ->
+                        val number = item.episode?.let { appText(R.string.watch_episode_1, it) } ?: fileLabel(item.path)
+                        val label = if (AnimeSeason.parse(item.releaseId) != null && !single) "$number · ${item.quality}" else number
+                        if (picking) EpisodeCheck(label, item.totalBytes, item.id in selection.orEmpty(),
+                            "offline-select-${item.id}") { toggle(listOf(item.id)) }
+                        else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(Modifier.size(72.dp, 48.dp).background(colors.surfaceContainerHigh, RoundedCornerShape(8.dp)),
+                                contentAlignment = Alignment.Center) {
+                                Text(item.episode?.toString()?.padStart(2, '0') ?: "—", color = colors.onSurfaceVariant)
                             }
-                            Text(details, style = MaterialTheme.typography.bodySmall,
-                                color = when(item.state) {
-                                    OfflineState.DOWNLOADING -> colors.primary
-                                    OfflineState.FAILED -> colors.error
-                                    else -> colors.onSurfaceVariant
-                                })
-                            if (item.state == OfflineState.DOWNLOADING) DownloadEstimate(item.id, item.totalBytes, item.bytesDownloaded)
-                        }
-                        if (!single) {
-                            val active = item.state == OfflineState.DOWNLOADING || item.state == OfflineState.QUEUED
-                            val prefix = when { item.ready -> "play"; active -> "cancel"; else -> "retry" }
-                            IconButton({
-                                when { item.ready -> play(item); active -> cancel(item); else -> retry(item) }
-                            }, Modifier.size(48.dp).testTag("offline-$prefix-${item.id}")
-                                .background(if (item.ready) colors.primaryContainer else colors.surfaceContainerHigh, CircleShape)) {
-                                Icon(when {
-                                    item.ready -> Icons.Outlined.PlayArrow
-                                    item.state == OfflineState.QUEUED -> Icons.Outlined.FileDownload
-                                    active -> Icons.Outlined.Close
-                                    else -> Icons.Outlined.Refresh
-                                }, when {
-                                    item.ready -> appText(R.string.dl_play_episode, item.episode)
-                                    active -> appText(R.string.dl_cancel_episode, item.episode)
-                                    else -> appText(R.string.watch_retry)
-                                }, tint = if (item.ready) colors.primary else colors.onSurface)
+                            Column(Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.labelLarge)
+                                val size = if (item.totalBytes > 0) downloadSize(item.totalBytes) else appText(R.string.watch_animetka)
+                                val details = when (item.state) {
+                                    OfflineState.READY -> size
+                                    OfflineState.CANCELLED -> appText(R.string.watch_canceled) + " · " + size
+                                    OfflineState.FAILED -> item.error ?: appText(R.string.watch_download_failed)
+                                    OfflineState.QUEUED -> appText(R.string.watch_queued) + " · " + size
+                                    OfflineState.PAUSED -> appText(R.string.dl_pause) + " · ${item.percent} %"
+                                    OfflineState.DOWNLOADING -> "${item.percent} % · " + item.byteProgress()
+                                }
+                                Text(details, style = MaterialTheme.typography.bodySmall,
+                                    color = when(item.state) {
+                                        OfflineState.DOWNLOADING -> colors.primary
+                                        OfflineState.FAILED -> colors.error
+                                        else -> colors.onSurfaceVariant
+                                    })
+                                if (item.state == OfflineState.DOWNLOADING) DownloadEstimate(item.id, item.totalBytes, item.bytesDownloaded)
+                            }
+                            if (!single) {
+                                val active = item.state == OfflineState.DOWNLOADING || item.state == OfflineState.QUEUED
+                                val prefix = when { item.ready -> "play"; active -> "cancel"; else -> "retry" }
+                                IconButton({
+                                    when { item.ready -> play(item); active -> cancel(item); else -> retry(item) }
+                                }, Modifier.size(48.dp).testTag("offline-$prefix-${item.id}")
+                                    .background(if (item.ready) colors.primaryContainer else colors.surfaceContainerHigh, CircleShape)) {
+                                    Icon(when {
+                                        item.ready -> Icons.Outlined.PlayArrow
+                                        item.state == OfflineState.QUEUED -> Icons.Outlined.FileDownload
+                                        active -> Icons.Outlined.Close
+                                        else -> Icons.Outlined.Refresh
+                                    }, when {
+                                        item.ready -> appText(R.string.dl_play_episode, item.episode)
+                                        active -> appText(R.string.dl_cancel_episode, item.episode)
+                                        else -> appText(R.string.watch_retry)
+                                    }, tint = if (item.ready) colors.primary else colors.onSurface)
+                                }
                             }
                         }
+                        if (item != group.last()) HorizontalDivider(Modifier.padding(top = 12.dp), color = colors.surfaceContainerHigh)
                     }
-                    if (item != group.last()) HorizontalDivider(Modifier.padding(top = 12.dp), color = colors.surfaceContainerHigh)
                 }
             }
-        }
-        if (!picking && visible) {
-            if (!series) MovieProgress(first)
-            if (single) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                when {
-                    first.ready -> DownloadButton(appText(R.string.watch_watch), Modifier.weight(1f).testTag("offline-play-${first.id}"),
-                        icon = Icons.Outlined.PlayArrow) { play(first) }
-                    first.state == OfflineState.DOWNLOADING || first.state == OfflineState.QUEUED ->
-                        DownloadButton(appText(R.string.watch_pause), Modifier.weight(1f).testTag("offline-pause"), primary = false) { pause(first) }
-                    else -> DownloadButton(appText(if (first.state == OfflineState.PAUSED) R.string.watch_continue else R.string.watch_retry),
-                        Modifier.weight(1f).testTag("offline-retry")) { retry(first) }
+            if (!picking) {
+                if (!series) MovieProgress(first)
+                if (single) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when {
+                        first.ready -> DownloadButton(appText(R.string.watch_watch), Modifier.weight(1f).testTag("offline-play-${first.id}"),
+                            icon = Icons.Outlined.PlayArrow) { play(first) }
+                        first.state == OfflineState.DOWNLOADING || first.state == OfflineState.QUEUED ->
+                            DownloadButton(appText(R.string.watch_pause), Modifier.weight(1f).testTag("offline-pause"), primary = false) { pause(first) }
+                        else -> DownloadButton(appText(if (first.state == OfflineState.PAUSED) R.string.watch_continue else R.string.watch_retry),
+                            Modifier.weight(1f).testTag("offline-retry")) { retry(first) }
+                    }
+                    if (pending || first.state == OfflineState.FAILED)
+                        DownloadButton(appText(R.string.watch_cancel), Modifier.weight(1f).testTag("offline-cancel"), primary = false) { cancel(first) }
+                    else DownloadButton(appText(R.string.watch_delete), Modifier.weight(1f).testTag("offline-remove"), primary = false, danger = true) { remove(group) }
+                } else if (pending) {
+                    DownloadButton(appText(R.string.dl_cancel_group), Modifier.fillMaxWidth().testTag("offline-cancel-group"),
+                        primary = false, onClick = cancelGroup)
+                } else {
+                    DownloadButton(appText(if (first.seasonCount == group.size) R.string.dl_delete_season else R.string.dl_delete_other),
+                        Modifier.fillMaxWidth().testTag("offline-remove-group"), primary = false, danger = true) { remove(group) }
                 }
-                if (pending || first.state == OfflineState.FAILED)
-                    DownloadButton(appText(R.string.watch_cancel), Modifier.weight(1f).testTag("offline-cancel"), primary = false) { cancel(first) }
-                else DownloadButton(appText(R.string.watch_delete), Modifier.weight(1f).testTag("offline-remove"), primary = false, danger = true) { remove(group) }
-            } else if (pending) {
-                DownloadButton(appText(R.string.dl_cancel_group), Modifier.fillMaxWidth().testTag("offline-cancel-group"),
-                    primary = false, onClick = cancelGroup)
-            } else {
-                DownloadButton(appText(if (first.seasonCount == group.size) R.string.dl_delete_season else R.string.dl_delete_other),
-                    Modifier.fillMaxWidth().testTag("offline-remove-group"), primary = false, danger = true) { remove(group) }
             }
         }
     }

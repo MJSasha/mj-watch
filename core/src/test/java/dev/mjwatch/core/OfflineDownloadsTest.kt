@@ -11,6 +11,26 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35], manifest = org.robolectric.annotation.Config.NONE)
 class OfflineDownloadsTest {
+    @Test fun episodeQueueStaysWithinProfileAndSeriesOrUncataloguedRelease() = runBlocking {
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(), OfflineDatabase::class.java
+        ).build()
+        try {
+            val dao = db.downloads()
+            fun row(id: String, release: String, metadata: String?, profile: String = "alice") = OfflineRecord(
+                OfflineDownload(id, release, "Остров", metadata, 1, "video.mp4", id, 3, 5, 100, 100,
+                    OfflineState.READY, null), profile, "https://mj.example", "handle", 0
+            )
+            val title = "tmdb:tv:8112"
+            dao.put(listOf(row("a", "one", title), row("b", "two", title), row("c", "one", "tmdb:tv:8100"),
+                row("d", "one", title, "bob"), row("e", "one", null), row("f", "two", null),
+                row("g", "one", title)))
+            dao.update("g", OfflineState.PAUSED, 4)
+            assertEquals(listOf("a", "b"), dao.readyEpisodes("alice", title, "one").map { it.item.id })
+            assertEquals(listOf("e"), dao.readyEpisodes("alice", null, "one").map { it.item.id })
+        } finally { db.close() }
+    }
+
     @Test fun seasonLookupsAreBoundedAndNeverReadAnotherProfile() = runBlocking {
         val reads = java.util.concurrent.atomic.AtomicInteger()
         val db = androidx.room.Room.inMemoryDatabaseBuilder(

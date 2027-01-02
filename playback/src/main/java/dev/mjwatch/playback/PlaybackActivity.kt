@@ -272,7 +272,15 @@ class PlaybackActivity : ComponentActivity() {
         androidx.core.view.WindowCompat.getInsetsController(window,root).apply {hide(androidx.core.view.WindowInsetsCompat.Type.systemBars());systemBarsBehavior=androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}
         onBackPressedDispatcher.addCallback(this,object: OnBackPressedCallback(true) { override fun handleOnBackPressed() = handlePlaybackBack() })
         startupJob=scope.launch {
+            val config=Settings(applicationContext).config.first();playbackConfig=config
+            val downloadId = intent.getStringExtra("offlineDownloadId")?.takeIf { offline }
             episodes=withContext(Dispatchers.IO) {
+                if (downloadId != null) {
+                    return@withContext OfflineDownloads.get(applicationContext).localEpisodes(config, downloadId)
+                        .map { (item, file) ->
+                            PlaybackEpisode(Uri.fromFile(file).toString(), item.path, item.fileId, item.contentKey, download = item)
+                        }
+                }
                 val stored=queue
                 val loaded=if(stored==null) PlaybackEpisode.decode(intent.getStringExtra("episodes")) else try {
                     stored.read()
@@ -282,8 +290,9 @@ class PlaybackActivity : ComponentActivity() {
                 }
                 if(offline)loaded.filter {isLocalFile(it.uri)} else loaded
             }
-            episodeIndex=episodes.indexOfFirst {it.path==path&&it.fileId==fileId}
-            val config=Settings(applicationContext).config.first();playbackConfig=config
+            episodeIndex=episodes.indexOfFirst {
+                if (downloadId != null) it.download?.id == downloadId else it.path==path&&it.fileId==fileId
+            }
             val uri=intent.getStringExtra("uri") ?: return@launch finish()
             if (anime && config.historyEnabled) {
                 animeStream = runCatching {
@@ -778,6 +787,11 @@ class PlaybackActivity : ComponentActivity() {
         intent.putExtra("uri",episode.uri).putExtra("path",path).putExtra("fileId",fileId).putExtra("contentKey",contentIdentity)
         intent.removeExtra("segmentSeason")
         intent.removeExtra("segmentEpisode")
+        episode.download?.let { item ->
+            releaseId = item.releaseId
+            intent.putExtra("releaseId", releaseId).putExtra("offlineDownloadId", item.id)
+                .putExtra("segmentSeason", item.season ?: -1).putExtra("segmentEpisode", item.episode ?: -1)
+        }
         intent.removeExtra("artSeasonPoster")
         if (!offline) loadArtwork(config)
         intent.removeExtra(EXTRA_FILE_BYTES)
@@ -1154,6 +1168,7 @@ class PlaybackActivity : ComponentActivity() {
     }
 
     private fun episodeIdentity(index: Int): EpisodeNumber {
+        episodes[index].download?.let { return EpisodeNumber(it.season, it.episode) }
         val parsed = episodeNumber(episodes[index].path)
         val explicitSeason = intent.getIntExtra("segmentSeason", -1).takeIf { it >= 0 && index == episodeIndex }
         val explicitEpisode = intent.getIntExtra("segmentEpisode", -1).takeIf { it >= 0 && index == episodeIndex }
@@ -1267,7 +1282,7 @@ class PlaybackActivity : ComponentActivity() {
         val options = animeOptions ?: return skipSegments
         val tid = animeSelection?.tid ?: options.tid
         val source = options.voices.firstOrNull { it.id == tid }?.segments().orEmpty()
-        return source + skipSegments.filter { segment -> source.none { it.kind == segment.kind } }
+        return source.withFallbackSegments(skipSegments)
     }
 
     private fun showAnimeVoices(refresh: Boolean = true) {

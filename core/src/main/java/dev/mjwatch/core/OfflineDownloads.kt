@@ -211,6 +211,21 @@ class OfflineDownloads internal constructor(
         }
     }
 
+    suspend fun localEpisodes(config: Config, id: String): List<LocalEpisode> = withContext(Dispatchers.IO) {
+        val selected = entry(config, id)?.takeIf { it.item.episode != null && it.item.state == OfflineState.READY }
+            ?: return@withContext emptyList()
+        val item = selected.item
+        val files = dao.readyEpisodes(selected.profile, item.metadataId, item.releaseId).mapNotNull { row ->
+            val candidate = row.item
+            if ((candidate.season == null || item.season == null) &&
+                (candidate.season != item.season || candidate.releaseId != item.releaseId)) return@mapNotNull null
+            verifiedFile(candidate)?.let { LocalEpisode(candidate, it) }
+        }
+        if (files.none { it.item.id == id }) return@withContext emptyList()
+        val byId = files.associateBy { it.item.id }
+        downloadedEpisodes(files.map { it.item }, item).map { byId.getValue(it.id) }
+    }
+
     suspend fun localPoster(config: Config, ids: List<String>, allowNetwork: Boolean): File? = withContext(Dispatchers.IO) {
         if (!eligible(config) || ids.isEmpty()) return@withContext null
         val byId = dao.recordsById(profile(config), ids)
@@ -366,7 +381,12 @@ class OfflineDownloads internal constructor(
             val config = Settings(app).config.first()
             val segments = if (matches(config, row)) {
                 optionalOfflineMetadata { savePoster(config, row) }
-                if (anime != null) markers else optionalOfflineMetadata { downloadSegments(config, item, media(item)) }
+                val source = decodeSegments(markers)
+                var primary = emptyList<SkipSegment>()
+                val fallback = optionalOfflineMetadata {
+                    downloadSegments(config, item) { primary = it }
+                } ?: primary
+                encodeSegments(source.withFallbackSegments(fallback))
             } else markers
             dao.ready(item.id, segments)
         } catch (_:DownloadServerChanged) {
@@ -422,17 +442,23 @@ class OfflineDownloads internal constructor(
         }
     }
 
-    private suspend fun downloadSegments(config: Config, item: OfflineDownload, file: File): String? {
-        val metadataId = item.metadataId?.takeIf { it.startsWith("tmdb:tv:") } ?: return null
+    private suspend fun downloadSegments(
+        config: Config, item: OfflineDownload, onPrimary: suspend (List<SkipSegment>) -> Unit,
+    ): List<SkipSegment> {
+        val metadataId = item.metadataId?.takeIf { it.startsWith("tmdb:tv:") } ?: return emptyList()
+        val duration = if (AnimeSeason.parse(item.releaseId) != null) OfflineHls(directory, item.id).durationMs()
+            else videoDurationMs(media(item)) ?: return emptyList()
+        return loadSkipSegments(config, secrets, metadataId, item.path, duration, item.season, item.episode, onPrimary)
+    }
+
+    private fun videoDurationMs(file: File): Long? {
         val retriever = MediaMetadataRetriever()
-        val duration = try {
+        return try {
             retriever.setDataSource(file.absolutePath)
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
         } finally {
             retriever.release()
-        } ?: return null
-        val segments = loadSkipSegments(config, secrets, metadataId, item.path, duration, item.season, item.episode)
-        return encodeSegments(segments)
+        }
     }
 
     private suspend fun fetchAnime(config: Config, row: OfflineRecord, season: AnimeSeason, part: File,

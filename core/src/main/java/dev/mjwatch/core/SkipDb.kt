@@ -124,6 +124,9 @@ internal fun parseAnimeSkipSegments(response: JSONObject, durationMs: Long): Lis
     }
 }
 
+fun List<SkipSegment>.withFallbackSegments(fallback: List<SkipSegment>): List<SkipSegment> =
+    this + fallback.filter { segment -> none { it.kind == segment.kind } }
+
 fun parseSkipSegments(response: JSONObject, durationMs: Long): List<SkipSegment> {
     val segments = response.optJSONObject("segments") ?: return emptyList()
     val matches = SegmentKind.entries.mapNotNull { kind ->

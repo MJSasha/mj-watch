@@ -16,6 +16,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import kotlin.math.ceil
+import kotlin.math.roundToLong
 
 private const val MAX_PLAYLIST = 4L * 1024 * 1024
 private const val MAX_SEGMENT = 128L * 1024 * 1024
@@ -137,6 +138,12 @@ private suspend fun ResponseBody.appendSegment(file: RandomAccessFile, directory
 internal class OfflineHls(private val directory: File, private val id: String) {
     val playlist = File(directory, "$id.m3u8")
     val index = File(directory, "$id.idx")
+
+    // The transport stream can restart its timestamps at every discontinuity.
+    fun durationMs(): Long = playlist.useLines { lines ->
+        (lines.filter { it.startsWith("#EXTINF:") }
+            .sumOf { it.substringAfter(':').substringBefore(',').toDouble() } * 1000).roundToLong()
+    }
 
     suspend fun transfer(client: OkHttpClient, root: HttpUrl, partial: File, progress: suspend (Long, Int) -> Unit) {
         val parts = client.newBuilder().cache(null).followRedirects(false).followSslRedirects(false).build()

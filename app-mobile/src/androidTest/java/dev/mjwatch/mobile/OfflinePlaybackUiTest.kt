@@ -405,6 +405,9 @@ class OfflinePlaybackUiTest {
                 val response = MockResponse()
                 return when (url.encodedPath) {
                     searchPath -> response.setBody(searchResults().toString())
+                    "/api/v1/metadata/tv/62718" -> response.setBody("""{"external_ids":{"imdb_id":"tt9182541"}}""")
+                    "/api/v1/metadata/segments/series/tt9182541/3/7/6" -> response.setBody(
+                        """{"segments":{"outro":{"start_ms":1000,"end_ms":6000,"match":"exact","confidence":1}}}""")
                     "/api/v1/${season.route(episode)}" -> response.setBody(if (request.method == "POST")
                         """{"hash":"${season.releaseId}","id":"$fixtureHandle","episodes":[4,7,8]}"""
                         else """{"season":3,"episode":7,"voices":2,"quality":720,"qualities":[720,360]}""")
@@ -412,7 +415,7 @@ class OfflinePlaybackUiTest {
                         val tid = url.queryParameter("tid") ?: "42"
                         response.setBody("""{"tid":$tid,"quality":720,"downloads":true,"voices":[
                             {"id":42,"name":"Луна","qualities":[720]},
-                            {"id":73,"name":"Заря","qualities":[720,360],"openingEndMs":1500}]}""")
+                            {"id":73,"name":"Заря","qualities":[720,360],"openingEndMs":1000}]}""")
                     }
                     fixtureStreamPath -> {
                         if (url.queryParameter("download") != "1" || url.queryParameter("file") != "7" ||
@@ -467,6 +470,8 @@ class OfflinePlaybackUiTest {
                 val file = runBlocking { requireNotNull(store.localFile(config, item.id)) }
                 assertFalse(file.readText().contains("part="))
                 server.shutdown()
+                assertEquals(listOf(SkipSegment(SegmentKind.INTRO, 0, 1000), SkipSegment(SegmentKind.OUTRO, 1000, 6000)),
+                    runBlocking { store.localSegments(config, item.id) })
                 scenario.onActivity { ViewModelProvider(it)[WatchModel::class.java].openDownloads() }
                 tap("offline-play-${item.id}")
                 awaitPlaying(episode, file)
@@ -493,6 +498,14 @@ class OfflinePlaybackUiTest {
                     request.accountResponse()?.let { return it }
                     val url=request.requestUrl ?: return MockResponse().setResponseCode(400)
                     return when {
+                        url.encodedPath.endsWith("/metadata/tv/24") -> MockResponse().setBody(
+                            """{"id":24,"name":"${series.title}","external_ids":{"imdb_id":"tt6810923"},"seasons":[{"season_number":1}]}""")
+                        url.encodedPath.endsWith("/metadata/tv/24/seasons/1") -> MockResponse().setBody(
+                            """{"episodes":[{"episode_number":1},{"episode_number":2},{"episode_number":3}]}""")
+                        url.encodedPath.endsWith("/segments/series/tt6810923/1/1/10") -> MockResponse().setBody(
+                            """{"segments":{"intro":{"start_ms":0,"end_ms":8000,"match":"exact","confidence":1}}}""")
+                        url.encodedPath.endsWith("/segments/series/tt6810923/1/2/10") -> MockResponse().setBody(
+                            """{"segments":{"recap":{"start_ms":0,"end_ms":7000,"match":"exact","confidence":1}}}""")
                         url.encodedPath==searchPath -> {
                             val query = url.queryParameter("query").orEmpty()
                             val media = listOf(film, series).firstOrNull { query.contains(it.title, ignoreCase = true) }
@@ -701,6 +714,29 @@ class OfflinePlaybackUiTest {
                     }
                 }
             }
+            val store = OfflineDownloads.get(context)
+            val episodes = runBlocking { store.observe(config, readyOnly = true).first() }.filter { it.episode != null }
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                awaitTag("app-content")
+                scenario.onActivity {
+                    ViewModelProvider(it)[WatchModel::class.java].metadata(
+                        Metadata("tmdb:tv:24", series.title, null, null, kind = "tv"), cache = false)
+                }
+                awaitTag("detail-offline")
+                capture("$viewport-downloaded-series")
+                ui.onNodeWithTag("detail-offline").performClick()
+                awaitDownload(config, episodes.single { it.episode == 1 })
+                leavePlayer()
+                awaitTag("detail-episode-grid")
+                val grid = ui.onNodeWithTag("detail-episode-grid")
+                grid.performScrollToNode(hasTestTag("episode-menu-2"))
+                ui.onNodeWithTag("episode-menu-2").performClick()
+                awaitTag("episode-offline")
+                device.pressBack()
+                ui.onNodeWithTag("episode-2").performClick()
+                awaitDownload(config, episodes.single { it.episode == 2 })
+                leavePlayer()
+            }
             assertEquals(fileIds.toSet(),streamed.toSet())
             assertEquals("Only the selected files were requested once",fileIds.size,streamed.size)
         }
@@ -730,8 +766,20 @@ class OfflinePlaybackUiTest {
                 useUnmergedTree=true).assertIsDisplayed()
             list.performScrollToIndex(0)
             capture("$viewport-ready")
-            ui.onNodeWithTag("offline-expand").performClick()
+            val header = ui.onNodeWithTag("offline-expand")
+            val card = ui.onNodeWithTag("offline-season")
+            fun pressHeader(state: String) {
+                val bounds = card.getUnclippedBoundsInRoot()
+                header.assertWidthIsEqualTo(bounds.right - bounds.left)
+                header.performTouchInput { down(centerLeft + androidx.compose.ui.geometry.Offset(8.dp.toPx(), 0f)) }
+                capture("$viewport-header-$state")
+                header.performTouchInput { up() }
+            }
+            pressHeader("collapsed")
             capture("$viewport-ready-expanded")
+            pressHeader("expanded")
+            ui.onNodeWithTag("offline-episodes").assertDoesNotExist()
+            header.performClick()
             list.performScrollToNode(hasTestTag("offline-remove-group"))
             ui.onNodeWithTag("offline-remove-group").performClick()
             capture("$viewport-mixed-series")
@@ -758,6 +806,20 @@ class OfflinePlaybackUiTest {
                 } else ui.onNodeWithTag(button).performClick()
                 awaitPlaying(id,file)
                 assertNull(connectivity.activeNetwork)
+                if (id == seriesEpisodes.first().fileId) {
+                    ui.onNodeWithTag("player-episodes").assertIsDisplayed()
+                    ui.onNodeWithTag("player-previous-episode").assertIsNotEnabled()
+                    assertSkip(SegmentKind.INTRO)
+                    ui.onNodeWithTag("player-next-episode").performClick()
+                    awaitDownload(config, seriesEpisodes.last())
+                    ui.onNodeWithTag("player-next-episode").assertIsNotEnabled()
+                    assertSkip(SegmentKind.RECAP)
+                    capture("$viewport-downloaded-switch")
+                    ui.onNodeWithTag("player-previous-episode").performClick()
+                    awaitDownload(config, seriesEpisodes.first())
+                    assertSkip(SegmentKind.INTRO)
+                    assertNull(connectivity.activeNetwork)
+                }
                 if (id == 17) {
                     // A fresh Android emulator may display the system immersive-mode tutorial.
                     device.findObject(androidx.test.uiautomator.By.text("Got it"))?.click()
@@ -844,6 +906,25 @@ class OfflinePlaybackUiTest {
                 runBlocking {Settings(context).save(previous)}
             }
         }
+    }
+
+    private fun awaitDownload(config: Config, item: OfflineDownload) {
+        val file = runBlocking { requireNotNull(OfflineDownloads.get(context).localFile(config, item.id)) }
+        awaitPlaying(item.fileId, file)
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<PlaybackActivity>().single()
+            assertEquals(item.id, activity.intent.getStringExtra("offlineDownloadId"))
+            assertEquals(item.contentKey, activity.intent.getStringExtra("contentKey"))
+            assertEquals(item.releaseId, activity.intent.getStringExtra("releaseId"))
+            assertEquals(item.episode, activity.intent.getIntExtra("segmentEpisode", -1))
+        }
+    }
+
+    private fun assertSkip(kind: SegmentKind) {
+        awaitTag("player-skip")
+        ui.onNodeWithTag("player-skip").assertIsDisplayed()
+        ui.onNodeWithTag("player-timeline").assert(hasContentDescription(kind.label, substring = true))
     }
 
     private fun leavePlayer() {

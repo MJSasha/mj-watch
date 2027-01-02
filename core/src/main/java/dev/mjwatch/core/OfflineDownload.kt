@@ -59,6 +59,11 @@ internal interface OfflineDao {
     @Query("SELECT * FROM downloads WHERE profile = :profile AND id = :id")
     suspend fun get(profile: String, id: String): OfflineRecord?
 
+    @Query("""SELECT * FROM downloads WHERE profile = :profile AND state = 'READY' AND episode IS NOT NULL
+        AND (metadataId = :metadataId OR (:metadataId IS NULL AND metadataId IS NULL AND releaseId = :releaseId))
+        ORDER BY createdAt DESC, id""")
+    suspend fun readyEpisodes(profile: String, metadataId: String?, releaseId: String): List<OfflineRecord>
+
     @Query("SELECT * FROM downloads WHERE profile = :profile AND id IN (:ids)")
     suspend fun records(profile: String, ids: List<String>): List<OfflineRecord>
 

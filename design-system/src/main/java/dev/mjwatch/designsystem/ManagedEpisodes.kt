@@ -84,6 +84,7 @@ private fun episodeStill(path: String, config: Config): String? =
 
 @Composable internal fun ManagedEpisodes(
     item: Metadata, config: Config, model: WatchModel, tv: Boolean, progress: List<Progress> = emptyList(),
+    downloads: List<OfflineDownload>, onPlayDownload: (OfflineDownload) -> Unit,
     restoreEpisode: Int?, menuFocus: FocusRequester,
     onFocusPlaced: () -> Unit, onOpenEpisode: (Int) -> Unit,
     header: @Composable () -> Unit = {},
@@ -100,7 +101,11 @@ private fun episodeStill(path: String, config: Config): String? =
     val anime = rememberAnimeSource(model, item.takeIf { menu != null }, config, season, menu?.number)
     val sourceLabel = appText(if (anime == null) R.string.watch_releases else R.string.watch_sources)
     val sourceHint = appText(if (anime == null) R.string.watch_choose_release else R.string.watch_online_and_releases)
-    val positions = remember(progress) { progress.sortedBy { it.updatedAt }.associateBy { episodeNumber(it.path) } }
+    val local = remember(downloads) { downloads.associateBy { EpisodeNumber(it.season, it.episode) } }
+    val positions = remember(progress, downloads) {
+        val numbers = downloads.associate { it.contentKey to EpisodeNumber(it.season, it.episode) }
+        progress.sortedBy { it.updatedAt }.associateBy { numbers[it.key] ?: episodeNumber(it.path) }
+    }
 
     LaunchedEffect(item.id, config, season, retry) {
         message = ""
@@ -239,7 +244,9 @@ private fun episodeStill(path: String, config: Config): String? =
                     Row(loadingItem().width(contentWidth).padding(horizontal = inset).padding(top = if (index == 0) 12.dp else 0.dp),
                         horizontalArrangement = Arrangement.spacedBy(gap)) {
                         group.forEach { episode ->
-                            val position = positions[EpisodeNumber(season, episode.number)]
+                            val identity = EpisodeNumber(season, episode.number)
+                            val position = positions[identity]
+                            val download = local[identity]
                             val navigation = if (tv) Modifier
                                 .then(if (index == 0 && episode == group.first()) Modifier.focusRequester(firstEpisodeFocus) else Modifier)
                                 .then(if (episode.number == restoreEpisode) Modifier.focusRequester(returnFocus) else Modifier)
@@ -251,11 +258,19 @@ private fun episodeStill(path: String, config: Config): String? =
                                 }
                                 else Modifier
                             EpisodeTile(item, episode, position, catalog.demo, tv, tileWidth, Modifier.weight(1f).then(navigation),
+                                downloaded = download != null,
                                 menuExpanded = menu == episode,
                                 onMenu = { menu = episode },
                                 onDismissMenu = { menu = null },
                                 menuContent = {
-                                    if (position != null && !position.completed && position.positionMs > 0) {
+                                    if (download != null) {
+                                        TitleMenuAction(appText(R.string.watch_watch_downloaded_video), download.quality,
+                                            Icons.Outlined.PlayArrow, Modifier.testTag("episode-offline")) {
+                                            menu = null
+                                            onPlayDownload(download)
+                                        }
+                                        HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                                    } else if (position != null && !position.completed && position.positionMs > 0) {
                                         TitleMenuAction(appText(R.string.watch_continue), time(position.positionMs),
                                             Icons.Outlined.PlayArrow, Modifier) {
                                             menu = null
@@ -280,7 +295,9 @@ private fun episodeStill(path: String, config: Config): String? =
                                     }
                                 },
                                 onPlay = {
-                                    if (position != null && !position.completed && position.positionMs > 0) {
+                                    if (download != null) {
+                                        onPlayDownload(download)
+                                    } else if (position != null && !position.completed && position.positionMs > 0) {
                                         if (tv) onOpenEpisode(episode.number)
                                         model.resume(position)
                                     } else season?.let { number ->
@@ -327,7 +344,7 @@ private fun episodeStill(path: String, config: Config): String? =
 }
 
 @Composable private fun EpisodeTile(item: Metadata, episode: Episode, position: Progress?, demo: Boolean, tv: Boolean,
-    tileWidth: Dp, modifier: Modifier, menuExpanded: Boolean, onMenu: () -> Unit, onDismissMenu: () -> Unit,
+    tileWidth: Dp, modifier: Modifier, downloaded: Boolean, menuExpanded: Boolean, onMenu: () -> Unit, onDismissMenu: () -> Unit,
     menuContent: @Composable ColumnScope.() -> Unit, onPlay: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val number = episode.number
@@ -364,11 +381,15 @@ private fun episodeStill(path: String, config: Config): String? =
                     Row(Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 10.dp)
                         .background(if (watched) colors.primaryContainer else Color(0xCC161B24), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clearAndSetSemantics { contentDescription = appText(R.string.watch_episode_1, number) },
+                        .clearAndSetSemantics {
+                            contentDescription = appText(R.string.watch_episode_1, number)
+                            if (downloaded) stateDescription = appText(R.string.dl_downloaded)
+                        },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(number.toString().padStart(2, '0'), color = badgeInk, fontSize = 14.sp,
                             lineHeight = 18.sp, fontWeight = FontWeight.Bold)
                         if (watched) Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = badgeInk)
+                        if (downloaded) Icon(Icons.Outlined.DownloadDone, null, Modifier.size(16.dp), tint = badgeInk)
                     }
                     if (!tv) Box(Modifier.align(Alignment.TopEnd)) {
                         IconButton(onClick = onMenu, modifier = Modifier.testTag("episode-menu-$number")) {

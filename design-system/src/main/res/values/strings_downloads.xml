@@ -1,4 +1,5 @@
 <resources>
+    <string name="dl_downloaded">Скачано</string>
     <string name="dl_external_update">Для скачивания из Animetka обновите сервер MJ Watch до версии 0.1.52 или новее.</string>
     <string name="dl_external_available">Доступно серий в сезоне: %1$d из %2$d.</string>
     <string name="dl_external_size">Размер станет известен после скачивания.</string>
